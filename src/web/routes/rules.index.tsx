@@ -14,8 +14,14 @@ import {
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { describeRuleFriendly, formatRawRuleLine } from '../../domain/rules/friendly';
+import { accessStateToFlags, rulesetAccessState, type RulesetAccessState } from '../../shared/ruleset-access';
 import type { DomainRule, RuleCategory } from '../../types/domain-rules';
 import type { CreateRuleCategoryInput } from '../components/rulesets/RuleCategoryDialog';
+import {
+  rulesetAccessBadgeVariant,
+  rulesetAccessLabelKey,
+  RULESET_ACCESS_STATES,
+} from '../components/rulesets/RulesetAccessControl';
 import {
   formatFriendlyRuleInline,
   formatFriendlyRuleType,
@@ -28,6 +34,8 @@ import {
   type SortDirection,
 } from '../components/rulesets/rule-library-helpers';
 import { CategoryIcon } from '../components/subscriptions/CategoryIcon';
+import { ActionMenu } from '../components/ui/action-menu';
+import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { CollapsibleDetails } from '../components/ui/collapsible';
@@ -38,6 +46,7 @@ import { loadPageTranslations, useI18n, type MessageKey } from '../i18n';
 import { api, formatApiError, readApiJson } from '../lib/api';
 import { isTelegramSession, requireAuthBeforeLoad } from '../lib/auth-guard';
 import { primeSharedElements, SHARED_ELEMENT_NAMES, staggerStyle } from '../lib/shared-element';
+import { useMediaQuery } from '../lib/use-media-query';
 import {
   authMeQueryOptions,
   invalidateRulesets,
@@ -447,6 +456,179 @@ function RulesIndexPage() {
     }));
   };
 
+  const updateAccessMutation = useMutation({
+    mutationFn: async ({ id, state }: { id: string; state: RulesetAccessState }) =>
+      readApiJson<RulesetSummaryPayload>(
+        await api.api.rulesets[':id'].$patch({ param: { id }, json: accessStateToFlags(state) }),
+      ),
+    onSuccess: async () => {
+      await invalidateRulesets(queryClient);
+      notify({ title: t('rulesetAccess.updatedToast'), variant: 'success' });
+    },
+    onError: (error) => {
+      notify({ title: formatApiError(error, locale), variant: 'danger' });
+    },
+  });
+
+  // Desktop sections are collapsible; phones show one section at a time via the
+  // same four filter choices (design r3 §3.5.2).
+  const isCompact = useMediaQuery('(max-width: 639px)');
+  const [accessFilter, setAccessFilter] = useState<'all' | RulesetAccessState>('all');
+  const [rulesetQuery, setRulesetQuery] = useState('');
+
+  const categoriesWithAccess = useMemo(() => {
+    return sortedCategories.map((category) => ({ category, state: rulesetAccessState(category) }));
+  }, [sortedCategories]);
+
+  const accessCounts = useMemo(() => {
+    const counts: Record<'all' | RulesetAccessState, number> = { all: 0, public: 0, private: 0, blocked: 0 };
+    for (const entry of categoriesWithAccess) {
+      counts.all += 1;
+      counts[entry.state] += 1;
+    }
+    return counts;
+  }, [categoriesWithAccess]);
+
+  const needle = rulesetQuery.trim().toLowerCase();
+  const visibleCategories = useMemo(
+    () =>
+      categoriesWithAccess.filter(
+        (entry) =>
+          (accessFilter === 'all' || entry.state === accessFilter) &&
+          (!needle ||
+            entry.category.name.toLowerCase().includes(needle) ||
+            (entry.category.description ?? '').toLowerCase().includes(needle)),
+      ),
+    [accessFilter, categoriesWithAccess, needle],
+  );
+
+  const visibleStates: RulesetAccessState[] = accessFilter === 'all' ? [...RULESET_ACCESS_STATES] : [accessFilter];
+
+  const accessFilterOptions: Array<{ value: 'all' | RulesetAccessState; labelKey: MessageKey }> = [
+    { value: 'all', labelKey: 'rulesetAccess.filterAll' },
+    ...RULESET_ACCESS_STATES.map((state) => ({ value: state, labelKey: rulesetAccessLabelKey(state) })),
+  ];
+
+  const renderRulesetCard = (
+    { category, state }: { category: RuleCategory; state: RulesetAccessState },
+    index: number,
+  ) => {
+    const sourceCount = category.sources?.length ?? 0;
+    const syncedTime = formatSyncTimestamp(category.lastSyncedAt);
+    const subtext =
+      sourceCount > 0
+        ? syncedTime
+          ? `${sourceCount} ${t('ruleLibrary.upstreamsPrefix')} ${syncedTime}`
+          : `${sourceCount} ${t('ruleLibrary.upstreamsNeverSynced')}`
+        : category.description?.trim() || t('ruleLibrary.noDescription');
+    const blocked = state === 'blocked';
+    const badgeLabel = t(rulesetAccessLabelKey(state));
+
+    return (
+      <div
+        key={category.id}
+        data-testid={`ruleset-row-${category.id}`}
+        style={staggerStyle(index)}
+        className="motion-card motion-stagger-item group flex items-center gap-2 rounded-[var(--radius-md)] border border-border bg-surface p-3.5 hover:border-primary/50 hover:bg-surface-muted/40"
+      >
+        <Link
+          to="/rules/$id"
+          params={{ id: category.id }}
+          data-testid={`ruleset-item-${category.id}`}
+          onClick={(event) =>
+            primeSharedElements(event, {
+              icon: SHARED_ELEMENT_NAMES.rulesIcon,
+              title: SHARED_ELEMENT_NAMES.rulesTitle,
+            })
+          }
+          className="flex min-w-0 flex-1 items-center gap-3.5 focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          <span data-shared-icon className="inline-flex shrink-0">
+            <CategoryIcon icon={category.icon} name={category.name} size={44} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div data-shared-title className="truncate text-sm font-semibold text-text group-hover:text-primary">
+              {category.name}
+            </div>
+            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+              <Badge
+                variant={rulesetAccessBadgeVariant(state)}
+                data-testid={`ruleset-access-badge-${category.id}`}
+                className="shrink-0 px-2 py-0 text-[11px]"
+              >
+                {badgeLabel}
+              </Badge>
+              <span className="min-w-0 truncate text-xs text-text-muted">{subtext}</span>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-full border border-border bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-text">
+            {(category.ruleCount ?? category.rules.length).toLocaleString()}
+          </span>
+        </Link>
+
+        {blocked ? (
+          <button
+            type="button"
+            disabled
+            aria-label={`${t('ruleLibrary.copyLink')} ${category.name}`}
+            title={t('rulesetAccess.copyDisabled')}
+            data-testid={`ruleset-copy-link-${category.id}`}
+            data-disabled="true"
+            className="inline-flex h-8 w-8 shrink-0 cursor-not-allowed items-center justify-center rounded-[var(--radius-sm)] text-text-muted opacity-40"
+          >
+            <Link2 className="h-4 w-4" />
+          </button>
+        ) : (
+          <Link
+            to="/subscriptions/$id"
+            params={{ id: category.id }}
+            aria-label={`${t('ruleLibrary.copyLink')} ${category.name}`}
+            title={t('ruleLibrary.copyLink')}
+            data-testid={`ruleset-copy-link-${category.id}`}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-text-muted transition-colors hover:bg-surface-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <Link2 className="h-4 w-4" />
+          </Link>
+        )}
+
+        <ActionMenu
+          align="end"
+          menuTestId={`ruleset-access-menu-${category.id}`}
+          trigger={({ toggle }) => (
+            <button
+              type="button"
+              disabled={isTelegram || updateAccessMutation.isPending}
+              aria-label={`${t('rulesetAccess.changeState')} ${category.name}`}
+              title={t('rulesetAccess.changeState')}
+              data-testid={`ruleset-access-switch-${category.id}`}
+              onClick={toggle}
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-text-muted transition-colors hover:bg-surface-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ChevronDown className="h-4 w-4" />
+            </button>
+          )}
+          items={RULESET_ACCESS_STATES.map((nextState) => ({
+            key: nextState,
+            label: t(rulesetAccessLabelKey(nextState)),
+            testId: `ruleset-access-option-${nextState}-${category.id}`,
+            disabled: nextState === state,
+            onSelect: () => updateAccessMutation.mutate({ id: category.id, state: nextState }),
+          }))}
+        />
+
+        <Link
+          to="/rules/$id"
+          params={{ id: category.id }}
+          aria-hidden="true"
+          tabIndex={-1}
+          className="hidden shrink-0 items-center text-text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary sm:inline-flex"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Link>
+      </div>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-5" data-testid="rules-page">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -547,6 +729,53 @@ function RulesIndexPage() {
         </CardHeader>
 
         <CardContent>
+          <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div
+              role="tablist"
+              aria-label={t('rulesetAccess.filterLabel')}
+              data-testid="ruleset-access-filters"
+              className={`grid grid-cols-4 gap-1 rounded-[var(--radius-md)] border border-border bg-surface-muted p-1 ${
+                isCompact ? 'w-full' : 'sm:inline-flex sm:w-auto'
+              }`}
+            >
+              {accessFilterOptions.map((option) => {
+                const active = accessFilter === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`ruleset-access-filter-${option.value}`}
+                    onClick={() => setAccessFilter(option.value)}
+                    className={`motion-press inline-flex cursor-pointer flex-col items-center justify-center gap-0 rounded-[var(--radius-sm)] px-2 py-1.5 text-xs font-medium sm:flex-row sm:gap-1 ${
+                      active ? 'bg-surface text-primary shadow-sm' : 'text-text-muted hover:text-text'
+                    }`}
+                  >
+                    <span className="truncate">{t(option.labelKey)}</span>
+                    <span
+                      className="tabular-nums text-[11px] opacity-70"
+                      data-testid={`ruleset-access-count-${option.value}`}
+                    >
+                      {accessCounts[option.value]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
+              <Input
+                value={rulesetQuery}
+                onChange={(event) => setRulesetQuery(event.target.value)}
+                placeholder={t('rulesetAccess.searchPlaceholder')}
+                data-testid="ruleset-access-search"
+                className="pl-9"
+              />
+            </div>
+          </div>
+
           <SkeletonSwap
             loading={summaryQuery.isLoading}
             testId="rules-categories-swap"
@@ -570,75 +799,73 @@ function RulesIndexPage() {
                   ) : undefined
                 }
               />
-            ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2" data-testid="rulesets-list">
-                {sortedCategories.map((category, index) => {
-                  const sourceCount = category.sources?.length ?? 0;
-                  const syncedTime = formatSyncTimestamp(category.lastSyncedAt);
-                  const subtext =
-                    sourceCount > 0
-                      ? syncedTime
-                        ? `${sourceCount} ${t('ruleLibrary.upstreamsPrefix')} ${syncedTime}`
-                        : `${sourceCount} ${t('ruleLibrary.upstreamsNeverSynced')}`
-                      : category.description?.trim() || t('ruleLibrary.noDescription');
-
+            ) : visibleCategories.length === 0 ? (
+              <p
+                className="rounded-[var(--radius-md)] border border-border bg-surface-muted/40 px-4 py-8 text-center text-xs text-text-muted"
+                data-testid="ruleset-access-empty"
+              >
+                {t('rulesetAccess.emptyFilter')}
+              </p>
+            ) : isCompact ? (
+              <div className="flex flex-col gap-3" data-testid="rulesets-list">
+                {visibleStates.map((state) => {
+                  const entries = visibleCategories.filter((entry) => entry.state === state);
+                  if (entries.length === 0) return null;
                   return (
-                    <div
-                      key={category.id}
-                      data-testid={`ruleset-row-${category.id}`}
-                      style={staggerStyle(index)}
-                      className="motion-card motion-stagger-item group flex items-center gap-2 rounded-[var(--radius-md)] border border-border bg-surface p-3.5 hover:border-primary/50 hover:bg-surface-muted/40"
+                    <section
+                      key={state}
+                      data-testid={`ruleset-access-section-${state}`}
+                      className="flex flex-col gap-2 rounded-[var(--radius-md)] border border-border bg-surface-muted/20 p-2.5"
                     >
-                      <Link
-                        to="/rules/$id"
-                        params={{ id: category.id }}
-                        data-testid={`ruleset-item-${category.id}`}
-                        onClick={(event) =>
-                          primeSharedElements(event, {
-                            icon: SHARED_ELEMENT_NAMES.rulesIcon,
-                            title: SHARED_ELEMENT_NAMES.rulesTitle,
-                          })
-                        }
-                        className="flex min-w-0 flex-1 items-center gap-3.5 focus-visible:outline-2 focus-visible:outline-primary"
-                      >
-                        <span data-shared-icon className="inline-flex shrink-0">
-                          <CategoryIcon icon={category.icon} name={category.name} size={44} />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div
-                            data-shared-title
-                            className="truncate text-sm font-semibold text-text group-hover:text-primary"
-                          >
-                            {category.name}
-                          </div>
-                          <div className="mt-0.5 truncate text-xs text-text-muted">{subtext}</div>
+                      <div className="flex items-center justify-between px-1">
+                        <h3 className="text-xs font-semibold text-text">{t(rulesetAccessLabelKey(state))}</h3>
+                        <span className="text-xs tabular-nums text-text-muted">{entries.length}</span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3">
+                        {entries.map((entry, index) => renderRulesetCard(entry, index))}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3" data-testid="rulesets-list">
+                {visibleStates.map((state) => {
+                  const entries = visibleCategories.filter((entry) => entry.state === state);
+                  return (
+                    <CollapsibleDetails
+                      key={state}
+                      defaultOpen
+                      data-testid={`ruleset-access-section-${state}`}
+                      className="rounded-[var(--radius-md)] border border-border bg-surface-muted/20"
+                      summaryClassName="gap-3 px-3.5 py-2.5"
+                      summary={(expanded) => (
+                        <>
+                          <span className="flex min-w-0 items-center gap-2">
+                            <strong className="truncate text-sm font-semibold text-text">
+                              {t(rulesetAccessLabelKey(state))}
+                            </strong>
+                            <span className="rounded-full border border-border bg-surface px-2 py-0 text-[11px] font-semibold tabular-nums text-text">
+                              {entries.length}
+                            </span>
+                          </span>
+                          <ChevronDown
+                            className={`h-4 w-4 shrink-0 text-text-muted transition-transform duration-[var(--motion-base)] ease-[var(--ease-out)] ${
+                              expanded ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </>
+                      )}
+                      contentClassName="border-t border-border p-2.5"
+                    >
+                      {entries.length === 0 ? (
+                        <p className="py-3 text-center text-xs text-text-muted">{t('rulesetAccess.sectionEmpty')}</p>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                          {entries.map((entry, index) => renderRulesetCard(entry, index))}
                         </div>
-                        <span className="shrink-0 rounded-full border border-border bg-surface-muted px-2.5 py-0.5 text-xs font-semibold tabular-nums text-text">
-                          {(category.ruleCount ?? category.rules.length).toLocaleString()}
-                        </span>
-                      </Link>
-
-                      <Link
-                        to="/subscriptions/$id"
-                        params={{ id: category.id }}
-                        aria-label={`${t('ruleLibrary.copyLink')} ${category.name}`}
-                        title={t('ruleLibrary.copyLink')}
-                        data-testid={`ruleset-copy-link-${category.id}`}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-text-muted transition-colors hover:bg-surface-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
-                      >
-                        <Link2 className="h-4 w-4" />
-                      </Link>
-
-                      <Link
-                        to="/rules/$id"
-                        params={{ id: category.id }}
-                        aria-hidden="true"
-                        tabIndex={-1}
-                        className="inline-flex shrink-0 items-center text-text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </Link>
-                    </div>
+                      )}
+                    </CollapsibleDetails>
                   );
                 })}
               </div>

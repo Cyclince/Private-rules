@@ -1113,6 +1113,25 @@ export const en: Messages = {
   'ruleLibrary.updatedCategoryToast': 'Rule updated',
   'ruleLibrary.deletedCategoryToast': 'Rule deleted',
 
+  // Ruleset three-state access (design r3 §3.5)
+  'rulesetAccess.controlLabel': 'Access state',
+  'rulesetAccess.title': 'Access state',
+  'rulesetAccess.subtitle': 'Decides whether others can pull this rule through a link.',
+  'rulesetAccess.public': 'Public',
+  'rulesetAccess.private': 'Private',
+  'rulesetAccess.blocked': 'No access',
+  'rulesetAccess.publicDescription': 'Anyone with the link can pull it',
+  'rulesetAccess.privateDescription': 'Only token links can pull it',
+  'rulesetAccess.blockedDescription': 'Links stop working, but templates can still use these rules',
+  'rulesetAccess.updatedToast': 'Access state updated',
+  'rulesetAccess.changeState': 'Change state',
+  'rulesetAccess.copyDisabled': 'Blocked rules have no usable link',
+  'rulesetAccess.searchPlaceholder': 'Search rule names',
+  'rulesetAccess.filterLabel': 'Filter by access state',
+  'rulesetAccess.filterAll': 'All',
+  'rulesetAccess.emptyFilter': 'No rules match this filter',
+  'rulesetAccess.sectionEmpty': 'No rules in this section yet',
+
   // Create / Edit Rule Dialog (1.0.7)
   'ruleDialog.createTitle': 'New rule',
   'ruleDialog.createSubtitle': 'Build from scratch or use continuously maintained upstream rules',

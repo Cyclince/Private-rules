@@ -1,3 +1,4 @@
+import { accessStateToFlags, rulesetAccessState } from '../../../shared/ruleset-access';
 import type { ClientId, ClientLink, RuleCategory } from '../../../types/domain-rules';
 import type { MessageKey } from '../../i18n';
 
@@ -27,30 +28,24 @@ const SORT_STORAGE_KEY = 'private-rules-sort-subscriptions';
 const VALID_SORT_KEYS = new Set<CategorySortKey>(['alpha', 'count', 'created', 'modified']);
 
 /**
- * Resolves the display/effective access policy for a ruleset following 1.0.7
- * links-panel.tsx precedence: tokenLinksEnabled !== false -> token, else
- * publicLinksEnabled !== false -> public, else disabled.
+ * Resolves the display/effective access policy for a ruleset with the same
+ * three-state mapping as the rules page (token wins, matching 1.0.7).
  */
 export function resolveAccessPolicy(
   category: Pick<RuleCategory, 'tokenLinksEnabled' | 'publicLinksEnabled'>,
 ): AccessPolicy {
-  if (category.tokenLinksEnabled !== false) return 'token';
-  if (category.publicLinksEnabled !== false) return 'public';
+  const state = rulesetAccessState(category);
+  if (state === 'private') return 'token';
+  if (state === 'public') return 'public';
   return 'disabled';
 }
 
-/**
- * Converts a selected access policy to the PATCH payload matching 1.0.7
- * links-panel.tsx line 50.
- */
+/** Converts a selected access policy to the canonical three-state PATCH payload. */
 export function accessPolicyToPatch(policy: AccessPolicy): {
   tokenLinksEnabled: boolean;
   publicLinksEnabled: boolean;
 } {
-  return {
-    tokenLinksEnabled: policy === 'token',
-    publicLinksEnabled: policy === 'public',
-  };
+  return accessStateToFlags(policy === 'token' ? 'private' : policy === 'public' ? 'public' : 'blocked');
 }
 
 export function readStoredSubscriptionSort(): { key: CategorySortKey; direction: SortDirection } {

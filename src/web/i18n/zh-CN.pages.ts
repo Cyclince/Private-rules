@@ -968,6 +968,25 @@ export const zhCNPages = {
   'ruleLibrary.updatedCategoryToast': '规则已更新',
   'ruleLibrary.deletedCategoryToast': '规则已删除',
 
+  // Ruleset three-state access (design r3 §3.5)
+  'rulesetAccess.controlLabel': '访问状态',
+  'rulesetAccess.title': '访问状态',
+  'rulesetAccess.subtitle': '决定别人能不能通过链接拉到这组规则。',
+  'rulesetAccess.public': '公开',
+  'rulesetAccess.private': '私密',
+  'rulesetAccess.blocked': '禁止访问',
+  'rulesetAccess.publicDescription': '拿到链接的人都能拉取',
+  'rulesetAccess.privateDescription': '只能用带密钥的链接拉取',
+  'rulesetAccess.blockedDescription': '链接一律打不开，但模板仍可使用这些规则',
+  'rulesetAccess.updatedToast': '访问状态已更新',
+  'rulesetAccess.changeState': '切换状态',
+  'rulesetAccess.copyDisabled': '禁止访问的规则没有可用链接',
+  'rulesetAccess.searchPlaceholder': '搜索规则名称',
+  'rulesetAccess.filterLabel': '按访问状态筛选',
+  'rulesetAccess.filterAll': '全部',
+  'rulesetAccess.emptyFilter': '没有符合筛选条件的规则',
+  'rulesetAccess.sectionEmpty': '这个分区还没有规则',
+
   // Create / Edit Rule Dialog (1.0.7)
   'ruleDialog.createTitle': '新建规则',
   'ruleDialog.createSubtitle': '选择从零构建或引用持续维护的上游规则',

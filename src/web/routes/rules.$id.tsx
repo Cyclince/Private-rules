@@ -28,6 +28,7 @@ import {
 } from '../../domain/rules/friendly';
 import type { ManualRuleFormValues } from '../../shared/schemas/rule';
 import type { SourceFormValues } from '../../shared/schemas/source';
+import { accessStateToFlags, rulesetAccessState, type RulesetAccessState } from '../../shared/ruleset-access';
 import type {
   DomainRule,
   DomainRuleType,
@@ -37,6 +38,7 @@ import type {
   RuleSource,
 } from '../../types/domain-rules';
 import type { EditRuleCategoryInput } from '../components/rulesets/RuleCategoryDialog';
+import { RulesetAccessControl } from '../components/rulesets/RulesetAccessControl';
 import {
   formatFriendlyRuleInline,
   formatFriendlyRuleType,
@@ -463,7 +465,14 @@ function RuleDetailPage() {
   // --- Category Mutations ---
   const updateCategoryMutation = useMutation({
     mutationFn: async (args: {
-      patch: Partial<{ name: string; description: string; icon: string; enabled: boolean }>;
+      patch: Partial<{
+        name: string;
+        description: string;
+        icon: string;
+        enabled: boolean;
+        publicLinksEnabled: boolean;
+        tokenLinksEnabled: boolean;
+      }>;
       silent?: boolean;
     }) =>
       readApiJson<RulesetSummaryPayload>(
@@ -973,6 +982,12 @@ function RuleDetailPage() {
   const customIconPackNames = settingsQuery.data?.settings.customIconPackNames ?? {};
 
   const bulkConflictCount = bulkPreview?.conflicts?.length ?? 0;
+  const accessState = rulesetAccessState(category);
+
+  const changeAccessState = (next: RulesetAccessState) => {
+    if (next === accessState) return;
+    updateCategoryMutation.mutate({ patch: accessStateToFlags(next) });
+  };
 
   return (
     <div className="flex flex-col gap-5" data-testid="rule-detail-page">
@@ -1061,6 +1076,21 @@ function RuleDetailPage() {
           </Button>
         </div>
       </div>
+
+      <Card data-testid="ruleset-access-card">
+        <CardContent className="flex flex-col gap-3 p-5">
+          <div>
+            <h3 className="text-base font-semibold tracking-tight text-text">{t('rulesetAccess.title')}</h3>
+            <p className="mt-0.5 text-sm text-text-muted">{t('rulesetAccess.subtitle')}</p>
+          </div>
+          <RulesetAccessControl
+            value={accessState}
+            onChange={changeAccessState}
+            disabled={isTelegram || updateCategoryMutation.isPending}
+            testIdPrefix="ruleset-access-detail"
+          />
+        </CardContent>
+      </Card>
 
       {/* Section 1: Upstream sync */}
       <Card data-testid="sources-panel">
@@ -1952,6 +1982,8 @@ function RuleDetailPage() {
                   name: input.name,
                   description: input.description,
                   icon: input.icon,
+                  publicLinksEnabled: input.publicLinksEnabled,
+                  tokenLinksEnabled: input.tokenLinksEnabled,
                 },
               });
             }}

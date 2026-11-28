@@ -2,6 +2,7 @@ import { Check, Database, Globe, Link2, PenLine, Plus, Search, Sparkles, X } fro
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { CatalogItem, ListCatalogResult } from '../../../application/catalog';
 import { validateCategoryName } from '../../../domain/rules/slug';
+import { accessStateToFlags, rulesetAccessState, type RulesetAccessState } from '../../../shared/ruleset-access';
 import type { GeoSourceSuggestion, RuleCategory, RuleOptimizationMode } from '../../../types/domain-rules';
 import { useI18n } from '../../i18n';
 import { api, readApiJson } from '../../lib/api';
@@ -10,6 +11,7 @@ import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { IconPicker } from './IconPicker';
+import { RulesetAccessControl } from './RulesetAccessControl';
 import { SYNC_INTERVAL_OPTIONS, splitNonEmptyLines } from './rule-library-helpers';
 
 const DEFAULT_USER_AGENT = 'clash-verge/v2.5.1';
@@ -33,6 +35,8 @@ export type EditRuleCategoryInput = {
   name: string;
   description: string;
   icon: string;
+  publicLinksEnabled: boolean;
+  tokenLinksEnabled: boolean;
 };
 
 type RuleCategoryDialogProps = {
@@ -125,6 +129,7 @@ export function RuleCategoryDialog({
   const [userAgent, setUserAgent] = useState(DEFAULT_USER_AGENT);
   const [syncIntervalMinutes, setSyncIntervalMinutes] = useState(60);
   const [ruleOptimization, setRuleOptimization] = useState<RuleOptimizationMode>('none');
+  const [accessState, setAccessState] = useState<RulesetAccessState>('private');
 
   // Geo database search state
   const [geoQuery, setGeoQuery] = useState('');
@@ -145,6 +150,7 @@ export function RuleCategoryDialog({
       setName(initial.name);
       setDescription(initial.description ?? '');
       setIcon(initial.icon ?? '');
+      setAccessState(rulesetAccessState(initial));
     } else {
       setCreateMode('manual');
       setUpstreamKind('url');
@@ -155,6 +161,7 @@ export function RuleCategoryDialog({
       setUserAgent(DEFAULT_USER_AGENT);
       setSyncIntervalMinutes(60);
       setRuleOptimization('none');
+      setAccessState('private');
       setGeoQuery('');
       setGeoResults([]);
       setSelectedGeosites([]);
@@ -164,6 +171,12 @@ export function RuleCategoryDialog({
       setSelectedCommunity([]);
     }
   }, [open, mode, initial]);
+
+  // Creating from scratch starts private; upstream-backed rules start public.
+  useEffect(() => {
+    if (!open || mode !== 'create') return;
+    setAccessState(createMode === 'manual' ? 'private' : 'public');
+  }, [open, mode, createMode]);
 
   // Debounced GeoSite / GeoIP search
   useEffect(() => {
@@ -283,6 +296,7 @@ export function RuleCategoryDialog({
         name: name === initial?.name ? name : name.trim(),
         description: description.trim(),
         icon: icon.trim(),
+        ...accessStateToFlags(accessState),
       });
       return;
     }
@@ -307,8 +321,7 @@ export function RuleCategoryDialog({
       syncIntervalMinutes,
       userAgent: userAgent.trim() || DEFAULT_USER_AGENT,
       ruleOptimization: createMode === 'upstream' && upstreamKind !== 'geo' ? ruleOptimization : 'none',
-      tokenLinksEnabled: createMode === 'manual',
-      publicLinksEnabled: createMode === 'upstream',
+      ...accessStateToFlags(accessState),
     });
   };
 
@@ -419,6 +432,16 @@ export function RuleCategoryDialog({
             customPackNames={customIconPackNames}
             onChange={setIcon}
           />
+
+          <fieldset className="flex flex-col gap-2">
+            <legend className="text-xs font-medium text-text">{t('rulesetAccess.controlLabel')}</legend>
+            <RulesetAccessControl
+              value={accessState}
+              onChange={setAccessState}
+              disabled={submitting}
+              testIdPrefix="ruleset-access-dialog"
+            />
+          </fieldset>
 
           {mode === 'create' && createMode === 'upstream' ? (
             <div className="flex flex-col gap-3.5">
