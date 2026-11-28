@@ -30,6 +30,8 @@ type TemplateImportWizardDialogProps = {
   defaultFormat?: ImportSourceFormat;
   onOpenChange: (open: boolean) => void;
   onImported: (template: TemplateRecord, report: ImportCompatibilityReport) => void;
+  /** B4-W9a: hand-written configs can continue in the two-pane pro editor instead. */
+  onOpenPro?: () => void;
 };
 
 export function TemplateImportWizardDialog({
@@ -38,6 +40,7 @@ export function TemplateImportWizardDialog({
   defaultFormat = 'acl4ssr-ini',
   onOpenChange,
   onImported,
+  onOpenPro,
 }: TemplateImportWizardDialogProps) {
   const { t, locale } = useI18n();
   const [step, setStep] = useState<'input' | 'report'>('input');
@@ -287,6 +290,21 @@ export function TemplateImportWizardDialog({
               <p role="alert" data-testid="import-error" className="text-xs text-danger">
                 {error}
               </p>
+            ) : null}
+
+            {onOpenPro && !readOnly ? (
+              <button
+                type="button"
+                data-testid="import-open-pro-btn"
+                onClick={() => {
+                  onOpenChange(false);
+                  onOpenPro();
+                }}
+                className="flex cursor-pointer flex-col items-start gap-0.5 rounded-[var(--radius-md)] border border-dashed border-border bg-surface-muted px-3 py-2 text-left transition-colors hover:bg-surface"
+              >
+                <span className="text-xs font-medium text-primary">{t('templates.importOpenProBtn')}</span>
+                <span className="text-[11px] text-text-muted">{t('templates.importOpenProHint')}</span>
+              </button>
             ) : null}
 
             <DialogFooter>

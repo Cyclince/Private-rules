@@ -1,35 +1,13 @@
 import { z } from 'zod';
+import { RULE_INPUT_TYPE_VALUES, RULE_TYPE_VALUES, type RuleType } from './rule-types';
 
-/**
- * Canonical rule types stored in the database (design §9.1).
- * `SRC-PORT` is kept for 1.0.x compatibility; IPv6 CIDR rules are stored under
- * `IP-CIDR` so upgraded 1.0.x subscriptions remain byte-compatible and clients
- * split IPv4/IPv6 at output time.
- */
-export const RULE_TYPE_VALUES = [
-  'DOMAIN',
-  'DOMAIN-SUFFIX',
-  'DOMAIN-KEYWORD',
-  'DOMAIN-REGEX',
-  'IP-CIDR',
-  'SRC-IP-CIDR',
-  'IP-ASN',
-  'DST-PORT',
-  'SRC-PORT',
-  'GEOSITE',
-  'GEOIP',
-  'PROCESS-NAME',
-  'USER-AGENT',
-  'URL-REGEX',
-  'NETWORK',
-] as const;
-
-/** Input rule types accepted on import; `IP-CIDR6` normalizes to `IP-CIDR`. */
-export const RULE_INPUT_TYPE_VALUES = [...RULE_TYPE_VALUES, 'IP-CIDR6'] as const;
+// The canonical rule types live in the zod-free `./rule-types` module so browser bundles that
+// only need the constants (mihomo importer, client capability tables) never load zod.
+// Re-exported here so every existing `schemas/rule` import path keeps working unchanged.
+export { RULE_INPUT_TYPE_VALUES, RULE_TYPE_VALUES };
+export type { RuleInputType, RuleType } from './rule-types';
 
 export const storedRuleTypeSchema = z.enum(RULE_TYPE_VALUES);
-export type RuleType = z.infer<typeof storedRuleTypeSchema>;
-export type RuleInputType = (typeof RULE_INPUT_TYPE_VALUES)[number];
 
 export const ruleTypeSchema = z
   .enum(RULE_INPUT_TYPE_VALUES)

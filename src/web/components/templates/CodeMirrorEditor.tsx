@@ -26,7 +26,8 @@ type CodeMirrorEditorProps = {
   ariaLabel?: string;
 };
 
-const mikuEditorTheme = EditorView.theme({
+/** Shared CodeMirror theme for every YAML editor in the admin UI (reused by the pro editor). */
+export const mikuEditorTheme = EditorView.theme({
   '&': {
     backgroundColor: 'var(--bg)',
     color: 'var(--text)',

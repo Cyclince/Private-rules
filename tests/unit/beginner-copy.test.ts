@@ -56,6 +56,10 @@ const NORMAL_FILES = [
   'src/web/routes/welcome.tsx',
   'src/web/components/onboarding/FirstRunChoice.tsx',
   'src/web/components/settings/ExperienceModeCard.tsx',
+  // B4-W9a: the pro two-pane editor is an advanced-only screen. It is scanned like every other
+  // normal file; only its own `templates.pro.` prefix is exempted below.
+  'src/web/components/templates/pro/TemplateProEditor.tsx',
+  'src/web/components/templates/pro/ProYamlEditor.tsx',
 ];
 const NORMAL_PREFIXES = [
   'dashboard.',
@@ -99,6 +103,11 @@ const ALLOWED_TECHNICAL_PREFIXES = [
   'cards.', // Policy-group editor vocabulary (matcher kinds, rule syntax placeholders).
   'catalog.', // Community scene/rule library examples.
   'templates.editor',
+  // B4-W9a 专业编辑 (`/templates/pro`) is an advanced-only screen whose whole job is raw
+  // mihomo YAML: the left pane is literally the user's YAML text, and the 「问题」 tab explains
+  // YAML syntax errors ("第 42 行缩进不一致"). So "YAML" / "语法" / "格式" must be allowed there
+  // and nowhere else — hence the trailing dot, which keeps `templates.listProEntryBtn` scanned.
+  'templates.pro.',
   'templates.probe',
   'templates.version',
   'templates.rebase',
@@ -201,5 +210,9 @@ describe('F7 ordinary-page Chinese copy', () => {
         ['ruleTypeDesc.IP-CIDR', 'IP-CIDR 原文'],
       ]),
     ).toEqual([]);
+    // The pro editor may talk about YAML syntax; ordinary template copy still may not.
+    expect(violations([['templates.pro.pastePlaceholder', '在这里粘贴 mihomo 配置（YAML）…']])).toEqual([]);
+    expect(violations([['templates.pro.syntax.badIndent', '第 42 行缩进不一致']])).toEqual([]);
+    expect(violations([['templates.listProEntryBtn', '专业编辑 YAML']])).toHaveLength(1);
   });
 });

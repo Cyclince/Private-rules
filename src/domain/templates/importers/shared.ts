@@ -10,7 +10,9 @@ import type {
   RemoteRuleFormat,
   Stage,
 } from '../../../shared/schemas/card';
-import { RULE_TYPE_VALUES, type RuleType } from '../../../shared/schemas/rule';
+// Runtime constants only: importing `schemas/rule` would pull zod into the browser bundle
+// (the professional editor at /templates/pro uses the importer on the client).
+import { RULE_TYPE_VALUES, type RuleType } from '../../../shared/schemas/rule-types';
 import { detectNodeRegions, findRegionByQuery } from '../../nodes';
 import { inferCardStage } from '../stages';
 

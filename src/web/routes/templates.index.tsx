@@ -10,6 +10,7 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
+  SquareTerminal,
   Trash2,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
@@ -325,6 +326,16 @@ function TemplatesListPage() {
               <span>{t('templates.importConfigBtn')}</span>
             </Button>
           ) : null}
+
+          {/* B4-W9a: two-pane pro editor entry (design §5.0). */}
+          <Link
+            to="/templates/pro"
+            data-testid="templates-pro-btn"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 text-sm font-medium text-text transition-colors hover:bg-surface-muted"
+          >
+            <SquareTerminal className="h-4 w-4 text-text-muted" />
+            <span>{t('templates.listProEntryBtn')}</span>
+          </Link>
         </div>
       </div>
 
@@ -624,6 +635,7 @@ function TemplatesListPage() {
               notify({ title: t('templates.importedToast'), variant: 'success' });
               void navigate({ to: '/templates/$id', params: { id: importedTemplate.id } });
             }}
+            onOpenPro={() => void navigate({ to: '/templates/pro', search: {} })}
           />
         </Suspense>
       ) : null}

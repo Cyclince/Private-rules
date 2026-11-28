@@ -1,6 +1,8 @@
 import type { TemplateClientId } from '../../shared/clients';
 import type { GroupType, RemoteRuleFormat } from '../../shared/schemas/card';
-import { RULE_TYPE_VALUES, type RuleType } from '../../shared/schemas/rule';
+// Runtime constants only: `schemas/rule` would pull zod into browser bundles that use the
+// capability table (e.g. the pro editor's lint panel).
+import { RULE_TYPE_VALUES, type RuleType } from '../../shared/schemas/rule-types';
 import type { RulesetBehavior } from '../formatters/behavior-split';
 
 export type GeositeSupport = 'native' | 'partial' | 'ruleset' | 'none';

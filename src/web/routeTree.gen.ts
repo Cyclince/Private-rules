@@ -26,6 +26,7 @@ import { Route as TemplatesIndexRouteImport } from './routes/templates.index'
 import { Route as TemplatesIdRouteImport } from './routes/templates.$id'
 import { Route as TemplatesGroupsRouteImport } from './routes/templates.groups'
 import { Route as TemplatesNewRouteImport } from './routes/templates.new'
+import { Route as TemplatesProRouteImport } from './routes/templates.pro'
 import { Route as TemplatesScenesRouteImport } from './routes/templates.scenes'
 import { Route as TemplatesPoolsIndexRouteImport } from './routes/templates.pools.index'
 import { Route as TemplatesPoolsIdRouteImport } from './routes/templates.pools.$id'
@@ -115,6 +116,11 @@ const TemplatesNewRoute = TemplatesNewRouteImport.update({
   path: '/templates/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TemplatesProRoute = TemplatesProRouteImport.update({
+  id: '/templates/pro',
+  path: '/templates/pro',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TemplatesScenesRoute = TemplatesScenesRouteImport.update({
   id: '/templates/scenes',
   path: '/templates/scenes',
@@ -146,6 +152,7 @@ export interface FileRoutesByFullPath {
   '/templates/$id': typeof TemplatesIdRoute
   '/templates/groups': typeof TemplatesGroupsRoute
   '/templates/new': typeof TemplatesNewRoute
+  '/templates/pro': typeof TemplatesProRoute
   '/templates/scenes': typeof TemplatesScenesRoute
   '/rules/': typeof RulesIndexRoute
   '/subscriptions/': typeof SubscriptionsIndexRoute
@@ -168,6 +175,7 @@ export interface FileRoutesByTo {
   '/templates/$id': typeof TemplatesIdRoute
   '/templates/groups': typeof TemplatesGroupsRoute
   '/templates/new': typeof TemplatesNewRoute
+  '/templates/pro': typeof TemplatesProRoute
   '/templates/scenes': typeof TemplatesScenesRoute
   '/rules': typeof RulesIndexRoute
   '/subscriptions': typeof SubscriptionsIndexRoute
@@ -191,6 +199,7 @@ export interface FileRoutesById {
   '/templates/$id': typeof TemplatesIdRoute
   '/templates/groups': typeof TemplatesGroupsRoute
   '/templates/new': typeof TemplatesNewRoute
+  '/templates/pro': typeof TemplatesProRoute
   '/templates/scenes': typeof TemplatesScenesRoute
   '/rules/': typeof RulesIndexRoute
   '/subscriptions/': typeof SubscriptionsIndexRoute
@@ -215,6 +224,7 @@ export interface FileRouteTypes {
     | '/templates/$id'
     | '/templates/groups'
     | '/templates/new'
+    | '/templates/pro'
     | '/templates/scenes'
     | '/rules/'
     | '/subscriptions/'
@@ -237,6 +247,7 @@ export interface FileRouteTypes {
     | '/templates/$id'
     | '/templates/groups'
     | '/templates/new'
+    | '/templates/pro'
     | '/templates/scenes'
     | '/rules'
     | '/subscriptions'
@@ -259,6 +270,7 @@ export interface FileRouteTypes {
     | '/templates/$id'
     | '/templates/groups'
     | '/templates/new'
+    | '/templates/pro'
     | '/templates/scenes'
     | '/rules/'
     | '/subscriptions/'
@@ -282,6 +294,7 @@ export interface RootRouteChildren {
   TemplatesIdRoute: typeof TemplatesIdRoute
   TemplatesGroupsRoute: typeof TemplatesGroupsRoute
   TemplatesNewRoute: typeof TemplatesNewRoute
+  TemplatesProRoute: typeof TemplatesProRoute
   TemplatesScenesRoute: typeof TemplatesScenesRoute
   RulesIndexRoute: typeof RulesIndexRoute
   SubscriptionsIndexRoute: typeof SubscriptionsIndexRoute
@@ -411,6 +424,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TemplatesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/templates/pro': {
+      id: '/templates/pro'
+      path: '/templates/pro'
+      fullPath: '/templates/pro'
+      preLoaderRoute: typeof TemplatesProRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/templates/scenes': {
       id: '/templates/scenes'
       path: '/templates/scenes'
@@ -450,6 +470,7 @@ const rootRouteChildren: RootRouteChildren = {
   TemplatesIdRoute: TemplatesIdRoute,
   TemplatesGroupsRoute: TemplatesGroupsRoute,
   TemplatesNewRoute: TemplatesNewRoute,
+  TemplatesProRoute: TemplatesProRoute,
   TemplatesScenesRoute: TemplatesScenesRoute,
   RulesIndexRoute: RulesIndexRoute,
   SubscriptionsIndexRoute: SubscriptionsIndexRoute,

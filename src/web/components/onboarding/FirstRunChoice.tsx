@@ -213,6 +213,8 @@ export function FirstRunChoice() {
           setImportOpen(false);
           await navigate({ to: '/templates/$id', params: { id: template.id } });
         }}
+        // B4-W9a: 「我会写配置」 can continue in the two-pane pro editor.
+        onOpenPro={() => void navigate({ to: '/templates/pro', search: {} })}
       />
     </div>
   );
