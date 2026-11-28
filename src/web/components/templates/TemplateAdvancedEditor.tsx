@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Blocks,
   Code2,
-  History,
   Layers,
   RotateCcw,
   Save,
@@ -29,7 +28,6 @@ import {
   catalogListQueryOptions,
   invalidateTemplates,
   templateDetailQueryOptions,
-  templateVersionsQueryOptions,
 } from '../../lib/query';
 import {
   deleteTemplateDraft,
@@ -52,12 +50,9 @@ const TemplatePreviewPanel = lazy(() =>
   import('./TemplatePreviewPanel').then((m) => ({ default: m.TemplatePreviewPanel })),
 );
 const TemplateProbePanel = lazy(() => import('./TemplateProbePanel').then((m) => ({ default: m.TemplateProbePanel })));
-const TemplateVersionsPanel = lazy(() =>
-  import('./TemplateVersionsPanel').then((m) => ({ default: m.TemplateVersionsPanel })),
-);
 
 export type EditorMobileStep = 'catalog' | 'editor' | 'inspect';
-export type EditorRightPanelTab = 'lint' | 'probe' | 'preview' | 'versions';
+export type EditorRightPanelTab = 'lint' | 'probe' | 'preview';
 
 type TemplateAdvancedEditorProps = {
   templateId: string;
@@ -73,7 +68,7 @@ type TemplateAdvancedEditorProps = {
 
 /**
  * Full beta.1 3-column template editor (dnd-kit canvas, linter, probe, CodeMirror preview,
- * versions & rebase). Lazily loaded only when the user enables "高级编辑".
+ * and preview). Lazily loaded only when the user enables "高级编辑".
  */
 export function TemplateAdvancedEditor({
   templateId,
@@ -90,7 +85,6 @@ export function TemplateAdvancedEditor({
   const inTelegram = isTelegramSession(authQuery.data);
 
   const detailQuery = useQuery(templateDetailQueryOptions(templateId));
-  const versionsQuery = useQuery(templateVersionsQueryOptions(templateId));
   const cardsQuery = useQuery(cardsListQueryOptions({ limit: 200 }));
   const catalogQuery = useQuery(catalogListQueryOptions({ limit: 200 }));
 
@@ -308,35 +302,12 @@ export function TemplateAdvancedEditor({
       setDraftSavedAt(null);
       setRecoverableDraft(null);
       await invalidateTemplates(queryClient, data.template.id);
-      notify({
-        title: `${t('templates.editorSavedToast')} (v${data.template.currentVersion})`,
-        variant: 'success',
-      });
+      notify({ title: t('templates.editorSavedToast'), variant: 'success' });
     },
     onError: (err) => {
       notify({ title: formatApiError(err, locale), variant: 'danger' });
     },
   });
-
-  const handleVersionSynced = async (
-    payload: { template: TemplateRecord; resolvedBody: TemplateBody; version: number },
-    toastKey: 'templates.editorRestoredToast' | 'templates.editorRebasedToast',
-  ) => {
-    await deleteTemplateDraft(payload.template.id);
-    skipNextAutoSaveRef.current = true;
-    hydratedKeyRef.current = `${payload.template.id}:${payload.template.currentVersion}:${payload.template.updatedAt}`;
-    setName(payload.template.name);
-    setSlug(payload.template.slug);
-    setDescription(payload.template.description);
-    setBaseBody(payload.template.baseBody);
-    setOverlay(payload.template.overlay);
-    setBaselineBody(payload.resolvedBody);
-    setVersionNote('');
-    setDraftSavedAt(null);
-    setRecoverableDraft(null);
-    await invalidateTemplates(queryClient, payload.template.id);
-    notify({ title: `${t(toastKey)} (v${payload.version})`, variant: 'success' });
-  };
 
   if (detailQuery.isLoading) {
     return (
@@ -364,8 +335,6 @@ export function TemplateAdvancedEditor({
     );
   }
 
-  const versions = versionsQuery.data?.versions ?? [];
-
   return (
     <div data-testid="template-editor-page" className="flex flex-col gap-3">
       {/* Advanced Editor Action Bar */}
@@ -376,9 +345,6 @@ export function TemplateAdvancedEditor({
               <span data-testid="editor-template-title" className="truncate text-sm font-semibold text-text">
                 {name || serverTemplate.name}
               </span>
-              <Badge variant="outline" data-testid="editor-version-badge">
-                v{serverTemplate.currentVersion}
-              </Badge>
               {isDirty ? (
                 <Badge variant="warning" data-testid="editor-dirty-badge">
                   {t('templates.editorDirtyBadge')}
@@ -561,7 +527,6 @@ export function TemplateAdvancedEditor({
                 },
                 { id: 'probe', label: t('templates.editorPanelProbe'), icon: Search },
                 { id: 'preview', label: t('templates.editorPanelPreview'), icon: Code2 },
-                { id: 'versions', label: t('templates.editorPanelVersions'), icon: History },
               ] as const
             ).map((item) => {
               const Icon = item.icon;
@@ -611,15 +576,7 @@ export function TemplateAdvancedEditor({
                   cardMap={cardMap}
                   catalogIndex={catalogIndex}
                 />
-              ) : (
-                <TemplateVersionsPanel
-                  template={serverTemplate}
-                  versions={versions}
-                  readOnly={inTelegram}
-                  onRestored={(payload) => handleVersionSynced(payload, 'templates.editorRestoredToast')}
-                  onRebased={(payload) => handleVersionSynced(payload, 'templates.editorRebasedToast')}
-                />
-              )}
+              ) : null}
             </Suspense>
           )}
         </aside>

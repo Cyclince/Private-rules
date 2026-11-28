@@ -61,8 +61,8 @@ const TemplateAdvancedOutputPanel = lazy(() =>
     default: m.TemplateAdvancedOutputPanel,
   })),
 );
-const TemplateVersionsDialog = lazy(() =>
-  import('../components/templates/TemplateVersionsDialog').then((m) => ({ default: m.TemplateVersionsDialog })),
+const HistoryDrawer = lazy(() =>
+  import('../components/history/HistoryDrawer').then((m) => ({ default: m.HistoryDrawer })),
 );
 const DeleteConfirmDialog = lazy(() =>
   import('../components/rulesets/DeleteConfirmDialog').then((m) => ({ default: m.DeleteConfirmDialog })),
@@ -86,7 +86,7 @@ type TemplateDetailSearch = {
 
 const VALID_STEPS = new Set<string>(['catalog', 'editor', 'inspect']);
 const VALID_EDITOR_TABS = new Set<string>(['rules', 'groups', 'modules', 'patches']);
-const VALID_PANELS = new Set<string>(['lint', 'probe', 'preview', 'versions']);
+const VALID_PANELS = new Set<string>(['lint', 'probe', 'preview']);
 
 function readInitialAdvancedMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -153,7 +153,7 @@ function TemplateDetailPage() {
   const [advancedMode, setAdvancedMode] = useState<boolean>(readInitialAdvancedMode);
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
-  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const view = simpleQuery.data;
@@ -291,11 +291,11 @@ function TemplateDetailPage() {
 
   const moreMenuItems = [
     {
-      key: 'versions',
-      label: t('templateDetail.menuVersions'),
+      key: 'history',
+      label: t('templateDetail.menuHistory'),
       icon: <History className="h-4 w-4 text-text-muted" />,
-      testId: 'template-menu-versions',
-      onSelect: () => setVersionsOpen(true),
+      testId: 'template-menu-history',
+      onSelect: () => setHistoryOpen(true),
     },
     ...(!inTelegram
       ? [
@@ -534,13 +534,17 @@ function TemplateDetailPage() {
       </div>
 
       {/* Lazy Dialogs from ⋯ Menu */}
-      {versionsOpen ? (
+      {historyOpen ? (
         <Suspense fallback={null}>
-          <TemplateVersionsDialog
-            open={versionsOpen}
-            templateId={id}
+          <HistoryDrawer
+            open={historyOpen}
+            onOpenChange={setHistoryOpen}
+            kind="template"
+            objectId={id}
             readOnly={inTelegram}
-            onOpenChange={setVersionsOpen}
+            onRestored={async () => {
+              await invalidateTemplates(queryClient, id);
+            }}
           />
         </Suspense>
       ) : null}

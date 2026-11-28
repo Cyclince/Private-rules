@@ -37,6 +37,14 @@ const NORMAL_FILES = [
   'src/web/components/templates/TemplateModulesTab.tsx',
   'src/web/components/templates/TemplateTierSwitch.tsx',
   'src/web/components/templates/detail/TemplateDetailTabs.tsx',
+  'src/web/routes/templates.pools.index.tsx',
+  'src/web/routes/templates.pools.$id.tsx',
+  'src/web/components/pools/pool-view.ts',
+  'src/web/components/pools/PoolForm.tsx',
+  'src/web/components/pools/PoolCreateDialog.tsx',
+  'src/web/components/pools/BuiltinEditsPanel.tsx',
+  'src/web/components/history/HistoryDrawer.tsx',
+  'src/web/components/history/history-view.ts',
   'src/web/components/templates/AddClientDialog.tsx',
   'src/web/routes/templates.groups.tsx',
   'src/web/components/apps/AppPicker.tsx',
@@ -57,6 +65,9 @@ const NORMAL_PREFIXES = [
   'templates.',
   'wizard.',
   'templateDetail.',
+  'pools.',
+  'history.',
+  'builtinEdits.',
   'import.',
   'ruleType.',
   'ruleTypeDesc.',
@@ -89,8 +100,7 @@ const ALLOWED_TECHNICAL_PREFIXES = [
   'ruleTypeDesc.',
 ];
 // "策略组" is intentionally allowed: it is the user-visible name of a policy group (r2 §4.1).
-const FORBIDDEN =
-  /槽位|组件|发布|full|minimal|Fork|overlay|DOMAIN-|IP-CIDR|no-resolve|内核|语法|格式|YAML|LIST|JSON/i;
+const FORBIDDEN = /槽位|组件|发布|full|minimal|Fork|overlay|DOMAIN-|IP-CIDR|no-resolve|内核|语法|格式|YAML|LIST|JSON/i;
 
 function allowed(key: string) {
   return ALLOWED_TECHNICAL_PREFIXES.some((prefix) => key.startsWith(prefix));

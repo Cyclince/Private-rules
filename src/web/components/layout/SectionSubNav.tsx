@@ -12,6 +12,7 @@ type SectionTab = {
 
 const TEMPLATES_TABS: readonly SectionTab[] = [
   { to: '/templates', labelKey: 'nav.templates', testId: 'subnav-templates', exact: true },
+  { to: '/templates/pools', labelKey: 'nav.pools', testId: 'subnav-pools' },
   { to: '/templates/groups', labelKey: 'nav.cards', testId: 'subnav-groups' },
 ];
 
@@ -30,7 +31,10 @@ export function SectionSubNav({ section }: { section: 'templates' }) {
           to={tab.to}
           activeOptions={tab.exact ? { exact: true } : undefined}
           data-testid={tab.testId}
-          className="motion-press flex-1 whitespace-nowrap rounded-[var(--radius-sm)] px-3 py-1.5 text-center text-xs font-medium text-text-muted hover:bg-surface-muted hover:text-text"
+          className="motion-press flex-1 whitespace-nowrap rounded-[var(--radius-sm)] px-3 py-1.5 text-center text-xs font-medium"
+          // Keep the inactive/active text colors apart: both utilities have the same
+          // specificity, so putting them in one class string lets CSS order decide.
+          inactiveProps={{ className: 'text-text-muted hover:bg-surface-muted hover:text-text' }}
           activeProps={{
             className: 'bg-primary text-primary-foreground shadow-sm hover:bg-primary hover:text-primary-foreground',
           }}

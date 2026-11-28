@@ -54,6 +54,17 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+/** Opens the shared history drawer from the template ⋯ menu and checks the newest entry. */
+async function expectedHistoryDrawerShowsLatest(page: Page, expectedSummary: string) {
+  await page.getByTestId('template-more-menu-btn').click();
+  await page.getByTestId('template-menu-history').click();
+  const drawer = page.getByTestId('history-drawer');
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByTestId('history-list')).toContainText(expectedSummary);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+}
+
 async function switchMobileStep(page: Page, width: number, step: 'catalog' | 'editor' | 'inspect') {
   if (width < 1024) {
     await page.getByTestId(`editor-step-${step}`).click();
@@ -104,7 +115,7 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
           await advToggle.click();
         }
         await expect(page.getByTestId('template-editor-page')).toBeVisible();
-        await expect(page.getByTestId('editor-version-badge')).toHaveText('v1');
+        await expect(page.getByTestId('editor-version-badge')).toHaveCount(0);
         await expectNoHorizontalOverflow(page);
 
         // ============================================================
@@ -236,9 +247,8 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
         expect(snapshotsData.snapshots.length).toBeGreaterThanOrEqual(2);
         expect(snapshotsData.snapshots[0].summary).toBe(`v2 reorder ${viewport.name}`);
 
-        await switchMobileStep(page, viewport.width, 'inspect');
-        await page.getByTestId('editor-panel-tab-versions').click();
-        await expect(page.getByTestId('editor-versions-panel')).toBeVisible();
+        // The old version panel is gone; history lives in the shared drawer opened from ⋯.
+        await expectedHistoryDrawerShowsLatest(page, `v2 reorder ${viewport.name}`);
 
         // Rollback via snapshots API -> clears cross-layer warning on reload
         const initialSnapshot = snapshotsData.snapshots[snapshotsData.snapshots.length - 1];
@@ -278,24 +288,9 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
         createdTemplateIds.push(importedId);
 
         // ============================================================
-        // 10. UPSTREAM REBASE PREVIEW + DUPLICATE ON LIST PAGE (desktop)
+        // 10. DUPLICATE ON LIST PAGE (desktop)
         // ============================================================
         if (viewport.name === 'desktop') {
-          await page.getByTestId('editor-panel-tab-versions').click();
-          await page.getByTestId('versions-subtab-rebase').click();
-          await page.getByTestId('rebase-content-textarea').fill(SAMPLE_ACL4SSR_INI);
-          await page.getByTestId('rebase-preview-btn').click();
-          await expect(page.getByTestId('rebase-preview-result')).toBeVisible();
-          const rebaseApplyPromise = page.waitForResponse(
-            (res) =>
-              res.url().includes(`/api/templates/${importedId}/rebase`) &&
-              res.request().method() === 'POST' &&
-              res.status() === 200,
-          );
-          await page.getByTestId('rebase-apply-btn').click();
-          await rebaseApplyPromise;
-          await expect(page.getByTestId('rebase-preview-result')).toBeHidden();
-
           await page.goto('/admin/templates');
           await expect(page.getByTestId(`template-card-${importedId}`)).toBeVisible();
           const duplicatePromise = page.waitForResponse(

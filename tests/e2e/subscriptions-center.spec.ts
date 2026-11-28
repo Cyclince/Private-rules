@@ -354,8 +354,9 @@ test.describe('M1a Navigation, Routing, and Subscription Center', () => {
 
     const subnav = page.getByTestId('section-subnav-templates');
     await expect(subnav).toBeVisible();
-    await expect(subnav.getByRole('link')).toHaveCount(2);
+    await expect(subnav.getByRole('link')).toHaveCount(3);
     await expect(subnav.getByTestId('subnav-templates')).toHaveText('模板');
+    await expect(subnav.getByTestId('subnav-pools')).toHaveText('节点池');
     await expect(subnav.getByTestId('subnav-groups')).toHaveText('策略组');
 
     await subnav.getByTestId('subnav-templates').click();

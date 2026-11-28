@@ -1,12 +1,17 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import type { BuiltinEditView } from '../../application/builtin-edits';
 import type { ListCardsResult } from '../../application/cards';
 import type { CatalogItem, CatalogItemKind, ListCatalogResult } from '../../application/catalog';
+import type { PoolApiItem } from '../../application/pools';
 import type { ListPublicationsResult } from '../../application/publications';
 import type { ListTemplatesResult, SimpleTemplateView } from '../../application/templates';
 import type { TemplateVersionRecord, TemplateVersionSummary } from '../../data/repositories';
 import type { PublicationWithLinks } from '../../server/routes/publications';
 import type { RulesetCompatibilityEntry } from '../../domain/formatters';
+import type { SnapshotObjectDiff } from '../../domain/snapshots';
 import type { AppCard, CardOrigin, CatalogCategory, Stage } from '../../shared/schemas/card';
+import type { EditableBuiltinKind } from '../../shared/schemas/builtin-edit';
+import type { SnapshotKind, SnapshotSummary } from '../../shared/schemas/snapshot';
 import type { TemplateBody, TemplateRecord } from '../../shared/schemas/template';
 import type { ClientLink, DomainRule, RuleSettings, RuleSource, RulesData } from '../../types/domain-rules';
 import { api, readApiJson, type ApiClient } from './api';
@@ -118,6 +123,14 @@ export type PublicationsListPayload = Omit<ListPublicationsResult, 'publications
   ruleTokenConfigured: boolean;
 };
 
+/** Shape returned by `GET /api/snapshots/:id/diff` (top-level body diff plus template extras). */
+export type SnapshotDiffPayload = SnapshotObjectDiff & {
+  snapshotId: string;
+  against: string;
+  kind: SnapshotKind;
+  objectId: string;
+};
+
 export const queryKeys = {
   auth: coreQueryKeys.auth,
   health: coreQueryKeys.health,
@@ -151,6 +164,18 @@ export const queryKeys = {
     simple: (id: string) => [...queryKeys.templates.all, 'simple', id] as const,
     versions: (id: string) => [...queryKeys.templates.all, 'versions', id] as const,
     version: (id: string, version: number) => [...queryKeys.templates.all, 'versions', id, version] as const,
+  },
+  pools: {
+    all: ['pools'] as const,
+    list: () => [...queryKeys.pools.all, 'list'] as const,
+    detail: (id: string) => [...queryKeys.pools.all, 'detail', id] as const,
+    builtinEdit: (kind: EditableBuiltinKind, key: string, locale: string) =>
+      [...queryKeys.pools.all, 'builtin-edit', kind, key, locale] as const,
+  },
+  snapshots: {
+    all: ['snapshots'] as const,
+    list: (kind: SnapshotKind, objectId: string) => [...queryKeys.snapshots.all, 'list', kind, objectId] as const,
+    diff: (id: string, against: string) => [...queryKeys.snapshots.all, 'diff', id, against] as const,
   },
   publications: {
     all: ['publications'] as const,
@@ -368,6 +393,70 @@ export function templateVersionDetailQueryOptions(id: string, version: number, c
         await client.api.templates[':id'].versions[':v'].$get({ param: { id, v: String(version) } }),
       ),
   });
+}
+
+export function poolsListQueryOptions(client: ApiClient = api) {
+  return queryOptions({
+    queryKey: queryKeys.pools.list(),
+    queryFn: async () => readApiJson<{ pools: PoolApiItem[] }>(await client.api.pools.$get()),
+  });
+}
+
+export function poolDetailQueryOptions(id: string, client: ApiClient = api) {
+  return queryOptions({
+    queryKey: queryKeys.pools.detail(id),
+    queryFn: async () => readApiJson<{ pool: PoolApiItem }>(await client.api.pools[':id'].$get({ param: { id } })),
+  });
+}
+
+export function builtinEditQueryOptions(kind: EditableBuiltinKind, key: string, locale: string) {
+  return queryOptions({
+    queryKey: queryKeys.pools.builtinEdit(kind, key, locale),
+    queryFn: async () => {
+      // The route reads `?locale=` but declares no query validator, so the typed client
+      // cannot append it; build the URL and fetch it directly.
+      const url = `/api/builtin-edits/${encodeURIComponent(kind)}/${encodeURIComponent(key)}?locale=${encodeURIComponent(locale)}`;
+      return readApiJson<BuiltinEditView>(await fetch(url, { credentials: 'same-origin' }));
+    },
+    staleTime: 0,
+  });
+}
+
+export function snapshotsQueryOptions(kind: SnapshotKind, objectId: string, client: ApiClient = api) {
+  return queryOptions({
+    queryKey: queryKeys.snapshots.list(kind, objectId),
+    queryFn: async () =>
+      readApiJson<{ snapshots: SnapshotSummary[] }>(await client.api.snapshots.$get({ query: { kind, objectId } })),
+    staleTime: 0,
+  });
+}
+
+export function snapshotDiffQueryOptions(snapshotId: string, client: ApiClient = api) {
+  return queryOptions({
+    queryKey: queryKeys.snapshots.diff(snapshotId, 'current'),
+    queryFn: async () =>
+      readApiJson<SnapshotDiffPayload>(
+        await client.api.snapshots[':id'].diff.$get({ param: { id: snapshotId }, query: { against: 'current' } }),
+      ),
+    staleTime: 0,
+  });
+}
+
+export function invalidatePools(queryClient: QueryClient, id?: string) {
+  if (id) {
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.pools.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.pools.detail(id) }),
+    ]);
+  }
+  return queryClient.invalidateQueries({ queryKey: queryKeys.pools.all });
+}
+
+export function invalidateSnapshots(queryClient: QueryClient, kind: SnapshotKind, objectId: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.snapshots.list(kind, objectId) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.snapshots.all }),
+  ]);
 }
 
 export function publicationsListQueryOptions(filter: PublicationsFilter = {}, client: ApiClient = api) {

@@ -25,6 +25,8 @@ import { Route as TemplatesIdRouteImport } from './routes/templates.$id'
 import { Route as TemplatesGroupsRouteImport } from './routes/templates.groups'
 import { Route as TemplatesNewRouteImport } from './routes/templates.new'
 import { Route as TemplatesScenesRouteImport } from './routes/templates.scenes'
+import { Route as TemplatesPoolsIndexRouteImport } from './routes/templates.pools.index'
+import { Route as TemplatesPoolsIdRouteImport } from './routes/templates.pools.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -106,6 +108,16 @@ const TemplatesScenesRoute = TemplatesScenesRouteImport.update({
   path: '/templates/scenes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TemplatesPoolsIndexRoute = TemplatesPoolsIndexRouteImport.update({
+  id: '/templates/pools/',
+  path: '/templates/pools/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TemplatesPoolsIdRoute = TemplatesPoolsIdRouteImport.update({
+  id: '/templates/pools/$id',
+  path: '/templates/pools/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -124,6 +136,8 @@ export interface FileRoutesByFullPath {
   '/rules/': typeof RulesIndexRoute
   '/subscriptions/': typeof SubscriptionsIndexRoute
   '/templates/': typeof TemplatesIndexRoute
+  '/templates/pools/$id': typeof TemplatesPoolsIdRoute
+  '/templates/pools/': typeof TemplatesPoolsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -142,6 +156,8 @@ export interface FileRoutesByTo {
   '/rules': typeof RulesIndexRoute
   '/subscriptions': typeof SubscriptionsIndexRoute
   '/templates': typeof TemplatesIndexRoute
+  '/templates/pools/$id': typeof TemplatesPoolsIdRoute
+  '/templates/pools': typeof TemplatesPoolsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -161,6 +177,8 @@ export interface FileRoutesById {
   '/rules/': typeof RulesIndexRoute
   '/subscriptions/': typeof SubscriptionsIndexRoute
   '/templates/': typeof TemplatesIndexRoute
+  '/templates/pools/$id': typeof TemplatesPoolsIdRoute
+  '/templates/pools/': typeof TemplatesPoolsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -181,6 +199,8 @@ export interface FileRouteTypes {
     | '/rules/'
     | '/subscriptions/'
     | '/templates/'
+    | '/templates/pools/$id'
+    | '/templates/pools/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -199,6 +219,8 @@ export interface FileRouteTypes {
     | '/rules'
     | '/subscriptions'
     | '/templates'
+    | '/templates/pools/$id'
+    | '/templates/pools'
   id:
     | '__root__'
     | '/'
@@ -217,6 +239,8 @@ export interface FileRouteTypes {
     | '/rules/'
     | '/subscriptions/'
     | '/templates/'
+    | '/templates/pools/$id'
+    | '/templates/pools/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -236,6 +260,8 @@ export interface RootRouteChildren {
   RulesIndexRoute: typeof RulesIndexRoute
   SubscriptionsIndexRoute: typeof SubscriptionsIndexRoute
   TemplatesIndexRoute: typeof TemplatesIndexRoute
+  TemplatesPoolsIdRoute: typeof TemplatesPoolsIdRoute
+  TemplatesPoolsIndexRoute: typeof TemplatesPoolsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -352,6 +378,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TemplatesScenesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/templates/pools/': {
+      id: '/templates/pools/'
+      path: '/templates/pools'
+      fullPath: '/templates/pools/'
+      preLoaderRoute: typeof TemplatesPoolsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/templates/pools/$id': {
+      id: '/templates/pools/$id'
+      path: '/templates/pools/$id'
+      fullPath: '/templates/pools/$id'
+      preLoaderRoute: typeof TemplatesPoolsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -372,6 +412,8 @@ const rootRouteChildren: RootRouteChildren = {
   RulesIndexRoute: RulesIndexRoute,
   SubscriptionsIndexRoute: SubscriptionsIndexRoute,
   TemplatesIndexRoute: TemplatesIndexRoute,
+  TemplatesPoolsIdRoute: TemplatesPoolsIdRoute,
+  TemplatesPoolsIndexRoute: TemplatesPoolsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
