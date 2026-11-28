@@ -109,10 +109,12 @@ test.describe('M1a Navigation, Routing, and Subscription Center', () => {
       await expect(page.getByTestId('dashboard-page')).toBeVisible();
 
       // 订阅 -> subscription center now starts with "你的软件"
-      await page.getByTestId('desktop-sidebar').getByRole('link', { name: '订阅' }).click();
+      await page.getByTestId('desktop-sidebar').getByRole('link', { name: '发布' }).click();
       await expect(page).toHaveURL(/\/admin\/subscriptions\/?$/);
-      await expect(page.getByTestId('subscriptions-page')).toContainText('订阅中心');
-      await expect(page.getByTestId('subscriptions-page')).toContainText('选好你在用的软件，复制一条地址就能用');
+      await expect(page.getByTestId('subscriptions-page')).toContainText('发布中心');
+      await expect(page.getByTestId('subscriptions-page')).toContainText(
+        '规则集和完整配置都在这里，选好你在用的软件，复制一条地址就能用',
+      );
       await expect(page.getByTestId('subscriptions-app-hint')).toContainText('先选你用的软件');
 
       // Pick Clash Verge Rev once; the list then offers a one-click copy per rule.
@@ -337,7 +339,7 @@ test.describe('M1a Navigation, Routing, and Subscription Center', () => {
     const bottomNav = page.getByTestId('mobile-bottom-nav');
     await expect(bottomNav).toBeVisible();
     await expect(bottomNav.getByRole('link')).toHaveCount(5);
-    for (const label of ['概览', '规则', '订阅', '模板', '设置']) {
+    for (const label of ['概览', '规则', '发布', '模板', '设置']) {
       await expect(bottomNav.getByRole('link', { name: label })).toBeVisible();
     }
 

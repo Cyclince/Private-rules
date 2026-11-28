@@ -14,6 +14,7 @@ import { Route as CardsRouteImport } from './routes/cards'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PublicationsRouteImport } from './routes/publications'
+import { Route as PublishRouteImport } from './routes/publish'
 import { Route as RulesetsRouteImport } from './routes/rulesets'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as WelcomeRouteImport } from './routes/welcome'
@@ -52,6 +53,11 @@ const LoginRoute = LoginRouteImport.update({
 const PublicationsRoute = PublicationsRouteImport.update({
   id: '/publications',
   path: '/publications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PublishRoute = PublishRouteImport.update({
+  id: '/publish',
+  path: '/publish',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RulesetsRoute = RulesetsRouteImport.update({
@@ -131,6 +137,7 @@ export interface FileRoutesByFullPath {
   '/catalog': typeof CatalogRoute
   '/login': typeof LoginRoute
   '/publications': typeof PublicationsRoute
+  '/publish': typeof PublishRoute
   '/rulesets': typeof RulesetsRoute
   '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
@@ -152,6 +159,7 @@ export interface FileRoutesByTo {
   '/catalog': typeof CatalogRoute
   '/login': typeof LoginRoute
   '/publications': typeof PublicationsRoute
+  '/publish': typeof PublishRoute
   '/rulesets': typeof RulesetsRoute
   '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
@@ -174,6 +182,7 @@ export interface FileRoutesById {
   '/catalog': typeof CatalogRoute
   '/login': typeof LoginRoute
   '/publications': typeof PublicationsRoute
+  '/publish': typeof PublishRoute
   '/rulesets': typeof RulesetsRoute
   '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
@@ -197,6 +206,7 @@ export interface FileRouteTypes {
     | '/catalog'
     | '/login'
     | '/publications'
+    | '/publish'
     | '/rulesets'
     | '/settings'
     | '/welcome'
@@ -218,6 +228,7 @@ export interface FileRouteTypes {
     | '/catalog'
     | '/login'
     | '/publications'
+    | '/publish'
     | '/rulesets'
     | '/settings'
     | '/welcome'
@@ -239,6 +250,7 @@ export interface FileRouteTypes {
     | '/catalog'
     | '/login'
     | '/publications'
+    | '/publish'
     | '/rulesets'
     | '/settings'
     | '/welcome'
@@ -261,6 +273,7 @@ export interface RootRouteChildren {
   CatalogRoute: typeof CatalogRoute
   LoginRoute: typeof LoginRoute
   PublicationsRoute: typeof PublicationsRoute
+  PublishRoute: typeof PublishRoute
   RulesetsRoute: typeof RulesetsRoute
   SettingsRoute: typeof SettingsRoute
   WelcomeRoute: typeof WelcomeRoute
@@ -312,6 +325,13 @@ declare module '@tanstack/react-router' {
       path: '/publications'
       fullPath: '/publications'
       preLoaderRoute: typeof PublicationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/publish': {
+      id: '/publish'
+      path: '/publish'
+      fullPath: '/publish'
+      preLoaderRoute: typeof PublishRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/rulesets': {
@@ -421,6 +441,7 @@ const rootRouteChildren: RootRouteChildren = {
   CatalogRoute: CatalogRoute,
   LoginRoute: LoginRoute,
   PublicationsRoute: PublicationsRoute,
+  PublishRoute: PublishRoute,
   RulesetsRoute: RulesetsRoute,
   SettingsRoute: SettingsRoute,
   WelcomeRoute: WelcomeRoute,

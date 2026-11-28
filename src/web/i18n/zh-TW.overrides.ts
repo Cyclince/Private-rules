@@ -27,6 +27,9 @@ export const ZH_TW_TERM_OVERRIDES: ReadonlyArray<readonly [string, string]> = [
   ['新建', '新增'],
   ['校驗', '驗證'],
   ['悬停', '懸停'],
+  // Beta.4 W4 makes 「发布」 the user-visible product name (发布中心). OpenCC turns it into 釋出,
+  // which reads like a software release in Taiwan, so the publish wording uses 發布 instead.
+  ['釋出', '發布'],
 ];
 
 /**

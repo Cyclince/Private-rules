@@ -136,8 +136,8 @@ test.describe('M3.5 reduced-motion accessibility across key routes and overlays'
       await expectNearZeroMotion(page.getByRole('menu'));
       await page.keyboard.press('Escape');
 
-      // 4. Subscriptions page transition & rule card
-      await page.getByTestId('desktop-sidebar').getByRole('link', { name: '订阅' }).click();
+      // 4. Publish center page transition & rule card
+      await page.getByTestId('desktop-sidebar').getByRole('link', { name: '发布' }).click();
       await expect(page).toHaveURL(/\/admin\/subscriptions$/);
       await expectNearZeroMotion(page.locator('[data-testid="app-main"] > .motion-page'));
       await expectNoHoverDisplacement(page.getByTestId(`subscription-card-${ruleset.id}`));

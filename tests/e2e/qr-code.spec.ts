@@ -205,8 +205,8 @@ async function expectNoHorizontalOverflow(page: Page) {
 
 type OutputView = { outputs: Array<{ links: Array<{ client: string; url: string | null }> }> };
 
-test.describe('Q2 QR Code Dialog on Template Output Tab and Subscription Center Cards', () => {
-  test('template output tab shows a QR button beside every copy link and opens the local dialog at 390px', async ({
+test.describe('Q2 QR Code Dialog in the Publish Center and on Subscription Center Cards', () => {
+  test('publish center shows a QR button beside every copy link and opens the local dialog at 390px', async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -239,26 +239,42 @@ test.describe('Q2 QR Code Dialog on Template Output Tab and Subscription Center 
       expect(mihomoUrl).toBeTruthy();
       expect(rocketUrl).toBeTruthy();
 
+      // The output tab of the template no longer shows links (beta.4 W4): it jumps to the publish
+      // center, which carries the address, the copy button and the QR shortcut for each client.
+      const pubsRes = await page.request.get(`/api/publications?templateId=${templateId}`);
+      expect(pubsRes.status()).toBe(200);
+      const pubs = (await pubsRes.json()) as {
+        publications: Array<{ id: string; clients: string[] }>;
+      };
+      // Quick-create makes one publication per compiler family, so each client has its own card.
+      const mihomoPublicationId = pubs.publications.find((publication) => publication.clients.includes('mihomo'))!.id;
+      const rocketPublicationId = pubs.publications.find((publication) =>
+        publication.clients.includes('shadowrocket'),
+      )!.id;
+
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`/admin/templates/${templateId}`);
       await expect(page.getByTestId('template-detail-page')).toBeVisible();
       await page.getByTestId('template-tab-output').click();
       await expect(page.getByTestId('simple-output-tab')).toBeVisible();
+      await page.getByTestId(`output-view-publication-${mihomoPublicationId}`).click();
+      await expect(page).toHaveURL(new RegExp(`/admin/subscriptions\\?focus=${mihomoPublicationId}`));
+      await expect(page.getByTestId(`publication-card-${mihomoPublicationId}`)).toBeVisible();
 
-      // The QR shortcut sits next to the copy link of each software card.
-      const mihomoQr = page.getByTestId('output-qr-mihomo');
+      const mihomoQr = page.getByTestId(`publication-qr-${mihomoPublicationId}-mihomo`);
       await expect(mihomoQr).toBeVisible();
       await expect(mihomoQr).toHaveAttribute('aria-label', '二维码');
       await expect(mihomoQr).toBeEnabled();
-      await expect(page.getByTestId('output-copy-mihomo')).toBeVisible();
-      await expect(page.getByTestId('output-qr-shadowrocket')).toBeVisible();
+      await expect(page.getByTestId(`publication-copy-${mihomoPublicationId}-mihomo`)).toBeVisible();
+      const rocketQr = page.getByTestId(`publication-qr-${rocketPublicationId}-shadowrocket`);
+      await expect(rocketQr).toBeVisible();
       await expectNoHorizontalOverflow(page);
 
       await assertQrDialogWorks(page, mihomoQr, mihomoUrl!);
       await expectNoHorizontalOverflow(page);
 
-      // Every card carries its own URL, and Escape also closes the dialog.
-      await assertQrDialogWorks(page, page.getByTestId('output-qr-shadowrocket'), rocketUrl!);
+      // Every client row carries its own URL, and Escape also closes the dialog.
+      await assertQrDialogWorks(page, rocketQr, rocketUrl!);
       await mihomoQr.click();
       await expect(page.getByTestId('qr-code-dialog')).toBeVisible();
       await page.keyboard.press('Escape');

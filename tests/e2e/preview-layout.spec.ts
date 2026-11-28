@@ -106,7 +106,7 @@ test.describe('M2.2 /admin 3-viewport layout, URL search state, and query dedupl
       const bottomNav = page.getByTestId('mobile-bottom-nav');
       await expect(bottomNav).toBeVisible();
       await expect(bottomNav.getByRole('link')).toHaveCount(5);
-      for (const label of ['概览', '规则', '订阅', '模板', '设置']) {
+      for (const label of ['概览', '规则', '发布', '模板', '设置']) {
         await expect(bottomNav.getByRole('link', { name: label })).toBeVisible();
       }
 

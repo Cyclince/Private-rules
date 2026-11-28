@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, Copy, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { AlertTriangle, ExternalLink, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { PublicationWithLinks } from '../../../server/routes/publications';
 import { OUTPUT_PROFILES, type OutputProfile } from '../../../shared/clients';
@@ -9,6 +10,8 @@ import { invalidatePublications, invalidateTemplates, publicationsListQueryOptio
 import { useToast } from '../../lib/toast';
 import type { PublicationSubmitPayload } from '../publications/PublicationFormDialog';
 import { PublicationPreviewPanel } from '../publications/PublicationPreviewPanel';
+import { AppIcon } from '../apps/AppIcon';
+import { appForTemplateClient, templateClientLabel } from '../publish/publish-helpers';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
@@ -49,7 +52,6 @@ export function TemplateAdvancedOutputPanel({ templateId, readOnly }: TemplateAd
   const ruleTokenConfigured = pubsQuery.data?.ruleTokenConfigured ?? true;
 
   const [selectedPubId, setSelectedPubId] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [formDialog, setFormDialog] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
@@ -166,17 +168,6 @@ export function TemplateAdvancedOutputPanel({ templateId, readOnly }: TemplateAd
       notify({ title: formatApiError(err, locale), variant: 'danger' });
     },
   });
-
-  const handleCopy = async (key: string, url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedKey(key);
-      notify({ title: t('links.copiedToast'), variant: 'success' });
-      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1600);
-    } catch {
-      notify({ title: t('links.copyFailed'), variant: 'danger' });
-    }
-  };
 
   return (
     <div className="flex flex-col gap-4" data-testid="advanced-output-panel">
@@ -304,47 +295,28 @@ export function TemplateAdvancedOutputPanel({ templateId, readOnly }: TemplateAd
                       </div>
                     ) : null}
 
-                    {/* Links */}
-                    <div className="flex flex-col gap-1.5">
-                      {pub.links.map((link) => {
-                        const key = `${pub.id}:${link.client}`;
-                        const isCopied = copiedKey === key;
-                        return (
-                          <div
-                            key={key}
-                            data-testid={`pub-link-row-${link.client}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border/60 bg-surface px-2.5 py-1.5"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <span className="mr-2 text-xs font-medium text-text">{link.label}</span>
-                              {link.url ? (
-                                <code
-                                  data-testid={`pub-link-url-${link.client}`}
-                                  className="break-all font-mono text-[11px] text-text-muted"
-                                >
-                                  {link.url}
-                                </code>
-                              ) : (
-                                <span className="text-[11px] text-text-muted">
-                                  {t('publications.linksDisabledHint')}
-                                </span>
-                              )}
-                            </div>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={!link.url}
-                              data-testid={`pub-link-copy-${link.client}`}
-                              onClick={() => {
-                                if (link.url) void handleCopy(key, link.url);
-                              }}
+                    {/* Links now live in the publish center; this row only jumps there (design r3 §3). */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {pub.clients.map((client) => {
+                          const app = appForTemplateClient(client);
+                          return (
+                            <span
+                              key={client}
+                              className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-muted/60 py-0.5 pr-2 pl-0.5 text-[11px] text-text"
                             >
-                              {isCopied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
-                              <span>{t('common.copy')}</span>
-                            </Button>
-                          </div>
-                        );
-                      })}
+                              <AppIcon app={app ?? { id: client, name: templateClientLabel(client) }} size="sm" />
+                              <span>{app?.name ?? templateClientLabel(client)}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                      <Button size="sm" variant="outline" asChild>
+                        <Link to="/subscriptions" search={{ focus: pub.id }} data-testid={`publication-view-${pub.id}`}>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>{t('templateDetail.viewPublication')}</span>
+                        </Link>
+                      </Button>
                     </div>
                   </div>
                 );

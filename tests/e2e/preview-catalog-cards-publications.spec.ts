@@ -344,29 +344,29 @@ test.describe('M2b Consolidated Scenes Library, Community Rules Picker, and Adva
         await page.getByTestId('preview-client-mihomo').click();
         await expect(page.getByTestId('publication-preview-code')).toBeVisible();
 
-        // All 7 supported clients have active token links & copy works
-        await expect(page.getByTestId('pub-link-url-stash')).toHaveText(
-          `${ORIGIN}/t/e2e-rule-token/${pubSlug}/stash.yaml`,
-        );
-        await expect(page.getByTestId('pub-link-url-surge')).toHaveText(
-          `${ORIGIN}/t/e2e-rule-token/${pubSlug}/surge.conf`,
-        );
-        await expect(page.getByTestId('pub-link-url-sing-box')).toHaveText(
-          `${ORIGIN}/t/e2e-rule-token/${pubSlug}/singbox.json`,
-        );
-        await expect(page.getByTestId('pub-link-url-loon')).toHaveText(
-          `${ORIGIN}/t/e2e-rule-token/${pubSlug}/loon.conf`,
-        );
-        await expect(page.getByTestId('pub-link-url-quantumult-x')).toHaveText(
-          `${ORIGIN}/t/e2e-rule-token/${pubSlug}/qx.conf`,
-        );
-        await expect(page.getByTestId('pub-link-url-shadowrocket')).toHaveText(
-          `${ORIGIN}/t/e2e-rule-token/${pubSlug}/shadowrocket.conf`,
-        );
-        const expectedUrl = `${ORIGIN}/t/e2e-rule-token/${pubSlug}/mihomo.yaml`;
-        await expect(page.getByTestId('pub-link-url-mihomo')).toHaveText(expectedUrl);
+        // Links moved to the publish center (beta.4 W4): the advanced output panel keeps the
+        // preview only, and every client address/copy action lives on the publication card.
+        await page.goto(`/admin/subscriptions?focus=${publicationId}`);
+        await expect(page.getByTestId(`publication-card-${publicationId}`)).toBeVisible();
+        await expect(page.getByTestId(`publication-card-${publicationId}`)).toHaveAttribute('data-highlighted', 'true');
 
-        await page.getByTestId('pub-link-copy-mihomo').click();
+        const expectedLinks: Array<[string, string]> = [
+          ['stash', 'stash.yaml'],
+          ['surge', 'surge.conf'],
+          ['sing-box', 'singbox.json'],
+          ['loon', 'loon.conf'],
+          ['quantumult-x', 'qx.conf'],
+          ['shadowrocket', 'shadowrocket.conf'],
+          ['mihomo', 'mihomo.yaml'],
+        ];
+        for (const [client, fileName] of expectedLinks) {
+          // Token access: every client gets its own /t/<token>/<slug>/<file> address.
+          await expect(page.getByTestId(`publication-link-url-${publicationId}-${client}`)).toHaveText(
+            `${ORIGIN}/t/e2e-rule-token/${pubSlug}/${fileName}`,
+          );
+        }
+        const expectedUrl = `${ORIGIN}/t/e2e-rule-token/${pubSlug}/mihomo.yaml`;
+        await page.getByTestId(`publication-copy-${publicationId}-mihomo`).click();
         const copiedTexts = await page.evaluate(
           () => (window as Window & { __copiedTexts?: string[] }).__copiedTexts ?? [],
         );

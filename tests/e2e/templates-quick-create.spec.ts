@@ -9,7 +9,9 @@ const JSON_HEADERS = { origin: ORIGIN, 'content-type': 'application/json' };
 const BASELINE_DIR = join(process.cwd(), '.baseline', 'r4a');
 
 // "策略组" is a user-facing term since r2 §4.1, so it is no longer forbidden here.
-const FORBIDDEN_PLAIN_WORDS = ['槽位', '组件', '发布'] as const;
+// "发布" is the approved publish-center name since beta.4 W4 (订阅中心 → 发布中心), so it is no
+// longer forbidden here; the other jargon words stay forbidden.
+const FORBIDDEN_PLAIN_WORDS = ['槽位', '组件'] as const;
 const FORBIDDEN_PLAIN_REGEXES = [/\bfull\b/i, /\bminimal\b/i, /\bfork\b/i, /\boverlay\b/i] as const;
 
 async function signInAdmin(page: Page) {

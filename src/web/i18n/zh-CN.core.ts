@@ -12,7 +12,7 @@ export const zhCNCore = {
   'nav.dashboard': '概览',
   'nav.groupRules': '分流规则',
   'nav.rules': '规则',
-  'nav.subscriptions': '订阅',
+  'nav.subscriptions': '发布',
   'nav.groupTemplates': '配置模板',
   'nav.catalog': '规则目录',
   'nav.cards': '策略组',

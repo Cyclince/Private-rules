@@ -1,11 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { SimpleTemplateView } from '../../src/application/templates';
-import type { QuickCreatePublicationLink } from '../../src/application/templates/quick-create';
+import type { PublicationWithLinks } from '../../src/server/routes/publications';
 import { CLIENT_IMPORTS } from '../../src/shared/client-import';
-import { TemplateSimpleOutputTab } from '../../src/web/components/templates/TemplateSimpleOutputTab';
+import type { QuickCreatePublicationLink } from '../../src/application/templates/quick-create';
+import { PublicationCard } from '../../src/web/components/publish/PublicationCard';
 import { WizardDoneLinks } from '../../src/web/components/templates/WizardDoneLinks';
 
 vi.mock('../../src/web/i18n', async () => {
@@ -28,22 +27,28 @@ const publication: QuickCreatePublicationLink = {
   url,
 };
 
-function view(linkUrl: string | null = url, disabled = false): SimpleTemplateView {
-  // Only fields consumed by the ordinary output tab are needed for this render test.
+/**
+ * The one-click import button moved to the publish center card in beta.4 W4 (the template output
+ * tab no longer shows a link list), so the verification gate is exercised on that card.
+ */
+function publishCard(linkUrl: string | null = url, disabled = false): PublicationWithLinks {
   return {
-    template: { id: 'tpl', slug: 'My Config', name },
-    nodes: { bound: false },
-    ruleTokenConfigured: true,
-    outputs: [
-      {
-        id: 'output',
-        clients: ['mihomo'],
-        hasBindings: false,
-        access: disabled ? 'disabled' : 'token',
-        links: [{ client: 'mihomo', displayName: 'Clash Verge Rev', supported: true, url: linkUrl }],
-      },
-    ],
-  } as SimpleTemplateView;
+    id: 'pub-1',
+    slug: 'my-config',
+    templateId: 'tpl',
+    templateName: name,
+    templateSlug: 'my-config',
+    templateCurrentVersion: 1,
+    effectiveVersion: 1,
+    effectiveOutput: 'full',
+    clients: ['mihomo'],
+    access: disabled ? 'disabled' : 'token',
+    experimentalFullConfig: false,
+    slots: [],
+    bindings: [],
+    sessionSecretConfigured: true,
+    links: [{ client: 'mihomo', label: 'Clash Verge Rev', fileName: 'mihomo.yaml', supported: true, url: linkUrl }],
+  } as unknown as PublicationWithLinks;
 }
 
 function renderWizard(linkUrl: string | null = url) {
@@ -59,11 +64,11 @@ function renderWizard(linkUrl: string | null = url) {
 }
 function renderOutput(linkUrl: string | null = url, disabled = false) {
   return renderToStaticMarkup(
-    createElement(
-      QueryClientProvider,
-      { client: new QueryClient() },
-      createElement(TemplateSimpleOutputTab, { view: view(linkUrl, disabled), readOnly: true }),
-    ),
+    createElement(PublicationCard, {
+      publication: publishCard(linkUrl, disabled),
+      copiedKey: null,
+      onCopy: vi.fn(),
+    }),
   );
 }
 
@@ -84,10 +89,10 @@ function importHref(html: string, testId: string) {
 }
 
 describe('template import button verification gate in actual client rows', () => {
-  it('does not render a button in either completion or ordinary output rows when unverified', () => {
+  it('does not render a button in either completion or publish-center rows when unverified', () => {
     withVerification(false, () => {
       expect(renderWizard()).not.toContain('wizard-done-import-mihomo');
-      expect(renderOutput()).not.toContain('output-import-mihomo');
+      expect(renderOutput()).not.toContain('publication-import-pub-1-mihomo');
     });
   });
 
@@ -95,7 +100,7 @@ describe('template import button verification gate in actual client rows', () =>
     withVerification(true, () => {
       for (const [html, testId] of [
         [renderWizard(), 'wizard-done-import-mihomo'],
-        [renderOutput(), 'output-import-mihomo'],
+        [renderOutput(), 'publication-import-pub-1-mihomo'],
       ]) {
         const href = importHref(html, testId);
         expect(href.startsWith('clash://install-config?url=')).toBe(true);
@@ -111,8 +116,8 @@ describe('template import button verification gate in actual client rows', () =>
   it('does not render import links without a usable URL or for disabled outputs', () => {
     withVerification(true, () => {
       expect(renderWizard(null)).not.toContain('wizard-done-import-mihomo');
-      expect(renderOutput(null)).not.toContain('output-import-mihomo');
-      expect(renderOutput(url, true)).not.toContain('output-import-mihomo');
+      expect(renderOutput(null)).not.toContain('publication-import-pub-1-mihomo');
+      expect(renderOutput(null, true)).not.toContain('publication-import-pub-1-mihomo');
     });
   });
 });

@@ -12,6 +12,10 @@ const BASELINE_DIR = join(process.cwd(), '.baseline', 'r5');
 const BEGINNER_FORBIDDEN_REGEX =
   /槽位|组件|发布|full|minimal|Fork|overlay|DOMAIN-|IP-CIDR|no-resolve|内核|语法|格式|YAML|LIST|JSON/i;
 
+// Beta.4 W4 renamed 「订阅」 to 「发布中心」, so the navigation legitimately contains 发布. Strip only
+// that word before matching (same exception as the unit test); every other term still fails.
+const PUBLISH_CENTER_TERM = /发布/g;
+
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'mobile', width: 390, height: 844 },
@@ -35,7 +39,7 @@ async function signInAdminUi(page: Page) {
   await expect(page.getByTestId('dashboard-page')).toBeVisible();
 }
 
-async function navigateSection(page: Page, viewport: ViewportSpec, label: '概览' | '规则' | '订阅' | '模板' | '设置') {
+async function navigateSection(page: Page, viewport: ViewportSpec, label: '概览' | '规则' | '发布' | '模板' | '设置') {
   if (viewport.name === 'desktop') {
     await page.getByTestId('desktop-sidebar').getByRole('link', { name: label }).click();
   } else {
@@ -85,7 +89,7 @@ async function expectNoBeginnerForbiddenWords(page: Page, stageLabel: string) {
     }
     return clone.innerText;
   });
-  const match = text.match(BEGINNER_FORBIDDEN_REGEX);
+  const match = text.replace(PUBLISH_CENTER_TERM, '').match(BEGINNER_FORBIDDEN_REGEX);
   expect(match, `[${stageLabel}] matched forbidden term "${match?.[0] ?? ''}" in:\n${text}`).toBeNull();
 }
 
@@ -304,7 +308,7 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
           await signInAdminUi(page);
-          await navigateSection(page, viewport, '订阅');
+          await navigateSection(page, viewport, '发布');
           await expect(page).toHaveURL(/\/admin\/subscriptions\/?$/);
           await expectNoHorizontalOverflow(page, `A1-${viewport.name}-subs-list`);
 
@@ -876,8 +880,19 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           pubIds.push(added.publication.id);
 
           await expect(dialog).toBeHidden();
-          await expect(page.getByTestId('simple-output-row-shadowrocket')).toBeVisible();
-          const srUrl = (await page.getByTestId('simple-output-url-shadowrocket').innerText()).trim();
+          // The output tab lists publications, not links (beta.4 W4); the new row appears and the
+          // address is read through the same API the page uses.
+          await expect(page.getByTestId(`simple-output-row-${added.publication.id}`)).toBeVisible();
+          await expect(page.getByTestId(`output-view-publication-${added.publication.id}`)).toBeVisible();
+          const simpleRes = await page.request.get(`/api/templates/${templateId}/simple`);
+          expect(simpleRes.status()).toBe(200);
+          const simpleView = (await simpleRes.json()) as {
+            outputs: Array<{ links: Array<{ client: string; url: string | null }> }>;
+          };
+          const srUrl =
+            simpleView.outputs.flatMap((output) => output.links).find((link) => link.client === 'shadowrocket')?.url ??
+            '';
+          expect(srUrl).toBeTruthy();
           expect(srUrl).toContain('/shadowrocket.conf');
 
           const srRes = await page.request.get(srUrl);
@@ -1146,8 +1161,8 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await expectNearZeroMotion(page.locator('[data-testid="app-main"] > .motion-page'));
           await expectNearZeroMotion(page.getByTestId(`ruleset-row-${ruleset.id}`));
 
-          // Subscriptions
-          await navigateSection(page, viewport, '订阅');
+          // Publish center
+          await navigateSection(page, viewport, '发布');
           await expect(page).toHaveURL(/\/admin\/subscriptions$/);
           await expectNearZeroMotion(page.locator('[data-testid="app-main"] > .motion-page'));
           await expectNoHoverDisplacement(page.getByTestId(`subscription-card-${ruleset.id}`));

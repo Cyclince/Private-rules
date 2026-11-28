@@ -109,14 +109,22 @@ const ALLOWED_TECHNICAL_PREFIXES = [
   'ruleTypeDesc.',
 ];
 // "策略组" is intentionally allowed: it is the user-visible name of a policy group (r2 §4.1).
+// "发布" stays in FORBIDDEN because it used to be compiler jargon; beta.4 W4 promotes it to the
+// user-visible name of the publish center (「订阅中心」→「发布中心」), so that single word is
+// stripped before the check below. Nothing else in FORBIDDEN is loosened.
 const FORBIDDEN = /槽位|组件|发布|full|minimal|Fork|overlay|DOMAIN-|IP-CIDR|no-resolve|内核|语法|格式|YAML|LIST|JSON/i;
+const ALLOWED_USER_VISIBLE_TERMS = [/发布/g];
+
+function withoutAllowedTerms(value: string): string {
+  return ALLOWED_USER_VISIBLE_TERMS.reduce((text, pattern) => text.replace(pattern, ''), value);
+}
 
 function allowed(key: string) {
   return ALLOWED_TECHNICAL_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
 function violations(entries: Array<[string, string]>) {
-  return entries.filter(([key, value]) => !allowed(key) && FORBIDDEN.test(value));
+  return entries.filter(([key, value]) => !allowed(key) && FORBIDDEN.test(withoutAllowedTerms(value)));
 }
 
 const dictionary: Record<string, string> = { ...zhCN, ...zhCNApps };
@@ -155,7 +163,6 @@ describe('F7 ordinary-page Chinese copy', () => {
     for (const term of [
       '槽位',
       '组件',
-      '发布',
       'full',
       'minimal',
       'Fork',
@@ -172,7 +179,12 @@ describe('F7 ordinary-page Chinese copy', () => {
     ]) {
       expect(violations([['wizard.step1Desc', term]])).toHaveLength(1);
     }
-    expect(violations([['templateDetail.outputDesc', '发布到策略组']])).toHaveLength(1);
+    // 「发布」 is the approved publish-center name (beta.4 W4), so it passes on its own...
+    expect(violations([['wizard.step1Desc', '发布']])).toEqual([]);
+    expect(violations([['templateDetail.outputDesc', '发布到策略组']])).toEqual([]);
+    // ...but every other forbidden word is still rejected in the same string.
+    expect(violations([['wizard.step1Desc', '发布 YAML 规则']])).toHaveLength(1);
+    expect(violations([['wizard.step1Desc', '发布组件']])).toHaveLength(1);
     expect(violations([['subscriptions.exampleTitle', '策略组']])).toEqual([]);
     expect(violations([['cards.subtitle', '策略组 = 一类网站走哪条线路']])).toEqual([]);
     expect(violations([['subscriptions.examplePolicyHint', '把 PROXY 换成策略组名称']])).toEqual([]);
@@ -180,7 +192,9 @@ describe('F7 ordinary-page Chinese copy', () => {
     expect(violations([['subscriptions.format.yaml-classical.desc', '原生 YAML 规则']])).toEqual([]);
     expect(violations([['subscriptions.appLinkHint', '复制这条地址，粘贴到软件里即可']])).toEqual([]);
     expect(violations([['subscriptions.appLinkHint', '复制这条 YAML 地址']])).toHaveLength(1);
-    expect(violations([['templates.deleteConfirmBody', '发布配置']])).toHaveLength(1);
+    // Deleting a publication now legitimately says 「发布」; a bad word next to it still fails.
+    expect(violations([['templates.deleteConfirmBody', '发布配置']])).toEqual([]);
+    expect(violations([['templates.deleteConfirmBody', '发布配置 overlay']])).toHaveLength(1);
     expect(
       violations([
         ['templates.editorSlotsTitle', '节点槽位'],

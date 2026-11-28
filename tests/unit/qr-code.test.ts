@@ -1,14 +1,12 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { encode } from 'uqr';
 import { describe, expect, it } from 'vitest';
-import type { SimpleTemplateView } from '../../src/application/templates';
-import { TemplateSimpleOutputTab } from '../../src/web/components/templates/TemplateSimpleOutputTab';
+import type { PublicationWithLinks } from '../../src/server/routes/publications';
+import { PublicationCard } from '../../src/web/components/publish/PublicationCard';
 import { QrCodeButton } from '../../src/web/components/ui/QrCodeButton';
 import { generateQrCodeSvg } from '../../src/web/components/ui/QrCodeDialog';
 import { I18nProvider, loadPageTranslations } from '../../src/web/i18n';
-import { ToastStateProvider } from '../../src/web/lib/toast';
 
 describe('Q1 local QR code SVG generation and lazy QrCodeButton', () => {
   it('generates a non-empty local SVG matching uqr encode() matrix for the target URL', () => {
@@ -84,67 +82,52 @@ describe('Q1 local QR code SVG generation and lazy QrCodeButton', () => {
     }
   });
 
-  it('puts a lazily loading QR button beside every copy link on the template output tab', async () => {
+  it('puts a lazily loading QR button beside every copy link on a publish center card', async () => {
     await loadPageTranslations();
-    const view = {
-      template: {
-        id: 'tpl-1',
-        slug: 'qr-output',
-        name: 'QR 输出模板',
-        description: '',
-        currentVersion: 1,
-        baseKind: 'simple',
-        complexity: 'simple',
-        updatedAt: new Date(0).toISOString(),
-        createdAt: new Date(0).toISOString(),
-        createdByWizard: true,
-      },
-      routing: {},
-      nodes: { bound: true, subscriptions: [], nodeNames: [] },
-      ruleTokenConfigured: true,
-      outputs: [
+    // The publish center is the only place that shows links now (beta.4 W4), so the QR/copy pair is
+    // asserted on its card instead of the template output tab.
+    const publication = {
+      id: 'pub-1',
+      slug: 'qr-output',
+      templateId: 'tpl-1',
+      templateName: 'QR 输出模板',
+      templateSlug: 'qr-output',
+      templateCurrentVersion: 1,
+      effectiveVersion: 1,
+      effectiveOutput: 'full',
+      clients: ['mihomo', 'shadowrocket'],
+      access: 'token',
+      experimentalFullConfig: false,
+      slots: [],
+      bindings: [],
+      sessionSecretConfigured: true,
+      links: [
         {
-          id: 'pub-1',
-          slug: 'qr-output',
-          clients: ['mihomo'],
-          access: 'token',
-          output: 'full',
-          experimentalFullConfig: false,
-          pinnedVersion: null,
-          hasBindings: false,
-          slotsCount: 0,
-          updatedAt: new Date(0).toISOString(),
-          links: [
-            {
-              client: 'mihomo',
-              label: 'Clash Verge Rev',
-              displayName: 'Clash Verge Rev',
-              fileName: 'qr-output.yaml',
-              supported: true,
-              url: 'https://rules.example.com/t/token/qr-output.yaml',
-            },
-            {
-              client: 'shadowrocket',
-              label: 'Shadowrocket',
-              displayName: 'Shadowrocket',
-              fileName: 'qr-output.list',
-              supported: true,
-              url: null,
-            },
-          ],
+          client: 'mihomo',
+          label: 'Clash Verge Rev',
+          fileName: 'mihomo.yaml',
+          supported: true,
+          url: 'https://rules.example.com/t/token/qr-output.yaml',
+        },
+        {
+          client: 'shadowrocket',
+          label: 'Shadowrocket',
+          fileName: 'shadowrocket.conf',
+          supported: true,
+          url: null,
         },
       ],
-    } as unknown as SimpleTemplateView;
+    } as unknown as PublicationWithLinks;
 
     const html = renderToStaticMarkup(
       createElement(
         I18nProvider,
         { initialLocale: 'zh-CN' },
-        createElement(
-          QueryClientProvider,
-          { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
-          createElement(ToastStateProvider, null, createElement(TemplateSimpleOutputTab, { view, readOnly: false })),
-        ),
+        createElement(PublicationCard, {
+          publication,
+          copiedKey: null,
+          onCopy: () => undefined,
+        }),
       ),
     );
 
@@ -157,12 +140,12 @@ describe('Q1 local QR code SVG generation and lazy QrCodeButton', () => {
     const isDisabled = (tag: string) => /\sdisabled(?:=""|\s|>)/.test(tag);
 
     // The token link gets an enabled QR button next to its copy button.
-    expect(qrButton('output-qr-mihomo')).toContain('aria-label="二维码"');
-    expect(isDisabled(qrButton('output-qr-mihomo'))).toBe(false);
-    expect(isDisabled(qrButton('output-copy-mihomo'))).toBe(false);
+    expect(qrButton('publication-qr-pub-1-mihomo')).toContain('aria-label="二维码"');
+    expect(isDisabled(qrButton('publication-qr-pub-1-mihomo'))).toBe(false);
+    expect(isDisabled(qrButton('publication-copy-pub-1-mihomo'))).toBe(false);
     // A client without a URL keeps the button visible but disabled instead of hiding it.
-    expect(isDisabled(qrButton('output-qr-shadowrocket'))).toBe(true);
-    expect(isDisabled(qrButton('output-copy-shadowrocket'))).toBe(true);
+    expect(isDisabled(qrButton('publication-qr-pub-1-shadowrocket'))).toBe(true);
+    expect(isDisabled(qrButton('publication-copy-pub-1-shadowrocket'))).toBe(true);
     // No dialog markup on the first render: the dialog only arrives on the first click.
     expect(html).not.toContain('data-testid="qr-code-dialog"');
     expect(html).not.toContain('用手机扫码导入');

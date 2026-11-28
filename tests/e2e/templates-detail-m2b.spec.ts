@@ -6,7 +6,9 @@ const ORIGIN = E2E_ORIGIN;
 const JSON_HEADERS = { origin: ORIGIN, 'content-type': 'application/json' };
 
 // "策略组" is a user-facing term since r2 §4.1, so it is no longer forbidden here.
-const FORBIDDEN_PLAIN_WORDS = ['槽位', '组件', '发布'] as const;
+// "发布" is the approved publish-center name since beta.4 W4 (订阅中心 → 发布中心), so the template
+// output tab's "查看发布" button is allowed to use it; the other jargon words stay forbidden.
+const FORBIDDEN_PLAIN_WORDS = ['槽位', '组件'] as const;
 const FORBIDDEN_PLAIN_REGEXES = [/\bfull\b/i, /\bminimal\b/i, /\bfork\b/i, /\boverlay\b/i] as const;
 
 async function signInAdmin(page: Page) {
@@ -22,6 +24,19 @@ async function expectNoHorizontalOverflow(page: Page) {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+}
+
+async function simpleOutputUrl(page: Page, templateId: string, client: string): Promise<string> {
+  // Links now live in the publish center (beta.4 W4), so read the address through the API the
+  // template page itself uses instead of scraping the DOM.
+  const res = await page.request.get(`/api/templates/${templateId}/simple`);
+  expect(res.status()).toBe(200);
+  const view = (await res.json()) as {
+    outputs: Array<{ links: Array<{ client: string; url: string | null }> }>;
+  };
+  const url = view.outputs.flatMap((output) => output.links).find((link) => link.client === client)?.url;
+  expect(url, `URL for ${client}`).toBeTruthy();
+  return url!;
 }
 
 async function expectNoForbiddenWords(page: Page, stageLabel: string) {
@@ -106,7 +121,7 @@ test.describe('M2b Template Detail 3-Tab Simple Flows, Redirects & Mobile Layout
       await expect(page.getByTestId('simple-output-tab')).toBeVisible();
       await expectNoForbiddenWords(page, 'detail-output-normal');
 
-      const originalMihomoUrl = (await page.getByTestId('simple-output-url-mihomo').innerText()).trim();
+      const originalMihomoUrl = await simpleOutputUrl(page, templateId, 'mihomo');
       expect(originalMihomoUrl).toContain('/mihomo.yaml');
 
       await page.getByTestId('output-add-client-btn').click();
@@ -123,8 +138,8 @@ test.describe('M2b Template Detail 3-Tab Simple Flows, Redirects & Mobile Layout
       pubIdsToClean.add(addedPub.publication.id);
 
       await expect(page.getByTestId('add-client-dialog')).toBeHidden();
-      await expect(page.getByTestId('simple-output-row-shadowrocket')).toBeVisible();
-      const shadowrocketUrl = (await page.getByTestId('simple-output-url-shadowrocket').innerText()).trim();
+      await expect(page.getByTestId(`simple-output-row-${addedPub.publication.id}`)).toBeVisible();
+      const shadowrocketUrl = await simpleOutputUrl(page, templateId, 'shadowrocket');
       expect(shadowrocketUrl).toContain('/shadowrocket.conf');
 
       // Verify Shadowrocket link works immediately without re-entering subscription URL
@@ -156,7 +171,8 @@ test.describe('M2b Template Detail 3-Tab Simple Flows, Redirects & Mobile Layout
 
       // Verify subscription URL did not change
       await page.getByTestId('template-tab-output').click();
-      await expect(page.getByTestId('simple-output-url-mihomo')).toHaveText(originalMihomoUrl);
+      await expect(page.getByTestId(`output-view-publication-${initialPubId}`)).toBeVisible();
+      expect(await simpleOutputUrl(page, templateId, 'mihomo')).toBe(originalMihomoUrl);
 
       // Verify compiled Mihomo output reflects the new AI -> DIRECT route
       const mihomoAfterRouteRes = await page.request.get(originalMihomoUrl);
