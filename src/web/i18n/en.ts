@@ -1098,23 +1098,35 @@ export const en: Messages = {
   'backup.exportTitle': 'Export Configuration Backup',
   'backup.exportDesc':
     'Exports settings, rule sets (manual rules & sources), app cards, templates, and publications (excludes node secrets).',
-  'backup.exportBtn': 'Export JSON Backup',
+  'backup.includeSnapshots': 'Include history snapshots',
+  'backup.includeSnapshotsHint':
+    'History pinned by a publication is always included, so leaving this off keeps the file smaller.',
+  'backup.exportBtn': 'Download backup file',
+  'backup.exportLegacyHint': 'Restoring in 1.0.x only brings back rule sets and settings.',
   'backup.exportedToast': 'Backup exported',
   'backup.importTitle': 'Validate & Restore Backup',
   'backup.importDesc':
-    'Calls /api/backup/validate first to preview differences before atomic restore; invalid backups leave existing data untouched.',
-  'backup.uploadFile': 'Choose JSON backup file',
-  'backup.pasteLabel': 'Or paste backup JSON directly',
-  'backup.validateBtn': 'Validate & Preview Diff',
+    'Validate first to preview what will be imported, then confirm to overwrite; invalid backups leave existing data untouched.',
+  'backup.uploadFile': 'Choose a backup file',
+  'backup.pasteLabel': 'Or paste the backup content directly',
+  'backup.validateBtn': 'Validate & preview',
   'backup.confirmImportBtn': 'Confirm & Restore',
-  'backup.validTitle': 'Validation passed — review summary before restoring',
+  'backup.validTitle': 'Backup validated — review before restoring',
   'backup.invalidTitle': 'Backup validation failed (existing data untouched)',
-  'backup.currentLabel': 'Current',
-  'backup.incomingLabel': 'Backup',
-  'backup.formatVersion': 'Format Version',
-  'backup.preservesNotice':
-    'Detected 1.0.x (v1) backup: restores rule sets & settings while preserving existing 1.1.0 app cards, templates, and publications.',
+  'backup.previewCountsIntro': 'These will be imported and will replace the current ones:',
+  'backup.countRulesets': 'Rule sets',
+  'backup.countRules': 'Manual rules',
+  'backup.countSources': 'Sources',
+  'backup.countTemplates': 'Templates',
+  'backup.countPublications': 'Publications',
+  'backup.countNodePools': 'Node pools',
+  'backup.countSnapshots': 'History snapshots',
+  'backup.previewLegacyNote':
+    'This is a 1.0.x backup: only rule sets and settings are replaced, templates and other content stay as they are.',
+  'backup.previewRollbackNote':
+    'Your current state is saved automatically before restoring, so you can roll back from history.',
   'backup.restoredToast': 'Backup restored successfully',
+  'backup.importedLegacyToast': 'Rule sets imported — create templates in the wizard',
 
   // About
   'about.title': 'About Private Rules',

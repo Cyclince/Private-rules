@@ -1,11 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Download, Upload } from 'lucide-react';
 import { useState, type ChangeEvent } from 'react';
 import { useI18n } from '../../i18n';
 import { api, ApiClientError, formatApiError, readApiJson } from '../../lib/api';
-import { invalidateRulesets, invalidateSettings, rulesetsListQueryOptions } from '../../lib/query';
+import { invalidateRulesets, invalidateSettings } from '../../lib/query';
 import { useToast } from '../../lib/toast';
-import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 
@@ -18,8 +17,64 @@ type BackupValidationSummary = {
   cards?: number;
   templates?: number;
   publications?: number;
+  nodePools?: number;
+  builtinEdits?: number;
+  snapshots?: number;
   preservesExistingTemplatesAndCards: boolean;
 };
+
+type RestoreRequest = { legacy: boolean };
+
+type PreviewCount = { testId: string; label: string; value: number | undefined };
+
+type BackupIncomingCounts = {
+  categories?: number;
+  rules?: number;
+  sources?: number;
+  templates?: number;
+  publications?: number;
+  nodePools?: number;
+  snapshots?: number;
+};
+
+export type BackupCountField =
+  'categories' | 'rules' | 'sources' | 'templates' | 'publications' | 'nodePools' | 'snapshots';
+
+type BackupCountSummary = Partial<Record<BackupCountField, number>>;
+
+function countArrayField(payload: unknown, key: string): number | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+  const value = (payload as Record<string, unknown>)[key];
+  return Array.isArray(value) ? value.length : undefined;
+}
+
+function countNestedField(payload: unknown, collection: string, nested: string): number | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+  const items = (payload as Record<string, unknown>)[collection];
+  if (!Array.isArray(items)) return undefined;
+  return items.reduce<number>((sum, item) => {
+    if (!item || typeof item !== 'object') return sum;
+    const list = (item as Record<string, unknown>)[nested];
+    return sum + (Array.isArray(list) ? list.length : 0);
+  }, 0);
+}
+
+/**
+ * The validate endpoint's summary already counts what a backup will import. Only when a field is
+ * missing (older summary shape) does the preview fall back to counting the parsed JSON locally —
+ * the backend is never asked to validate twice.
+ */
+export function resolveIncomingCounts(summary: BackupCountSummary, payload: unknown): BackupIncomingCounts {
+  return {
+    categories: summary.categories ?? countArrayField(payload, 'categories'),
+    rules: summary.rules ?? countNestedField(payload, 'categories', 'rules'),
+    sources: summary.sources ?? countNestedField(payload, 'categories', 'sources'),
+    templates: summary.templates ?? countArrayField(payload, 'templates'),
+    publications: summary.publications ?? countArrayField(payload, 'publications'),
+    nodePools: summary.nodePools ?? countArrayField(payload, 'nodePools'),
+    snapshots: summary.snapshots ?? countArrayField(payload, 'snapshots'),
+  };
+}
 
 export function formatBackupFilename(date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -36,11 +91,7 @@ export function BackupTab() {
   const { notify } = useToast();
   const queryClient = useQueryClient();
 
-  const summaryQuery = useQuery(rulesetsListQueryOptions());
-  const currentCategories = summaryQuery.data?.data.categories ?? [];
-  const currentRulesCount = currentCategories.reduce((sum, item) => sum + (item.manualRuleCount ?? 0), 0);
-  const currentSourcesCount = currentCategories.reduce((sum, item) => sum + (item.sources?.length ?? 0), 0);
-
+  const [includeSnapshots, setIncludeSnapshots] = useState(false);
   const [rawJson, setRawJson] = useState('');
   const [parsedPayload, setParsedPayload] = useState<unknown>(null);
   const [validation, setValidation] = useState<BackupValidationSummary | null>(null);
@@ -48,7 +99,10 @@ export function BackupTab() {
   const [validating, setValidating] = useState(false);
 
   const exportMutation = useMutation({
-    mutationFn: async () => readApiJson<Record<string, unknown>>(await api.api.backup.$get()),
+    mutationFn: async (withSnapshots: boolean) =>
+      readApiJson<Record<string, unknown>>(
+        await api.api.backup.$get({ query: withSnapshots ? { includeSnapshots: 'true' } : {} }),
+      ),
     onSuccess: (payload) => {
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -119,7 +173,7 @@ export function BackupTab() {
   };
 
   const restoreMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (_request: RestoreRequest) => {
       const response = await fetch('/api/backup', {
         method: 'PUT',
         credentials: 'same-origin',
@@ -128,36 +182,78 @@ export function BackupTab() {
       });
       return readApiJson(response);
     },
-    onSuccess: async () => {
+    onSuccess: async (_data, request) => {
       setValidation(null);
       setParsedPayload(null);
       setRawJson('');
       await Promise.all([invalidateRulesets(queryClient), invalidateSettings(queryClient)]);
-      notify({ title: t('backup.restoredToast'), variant: 'success' });
+      notify({
+        title: t(request.legacy ? 'backup.importedLegacyToast' : 'backup.restoredToast'),
+        variant: 'success',
+      });
     },
     onError: (error) => {
       notify({ title: formatApiError(error, locale), variant: 'danger' });
     },
   });
 
+  // 1.0.x backups carry only rule sets and settings; the summary never surfaces the raw format number.
+  const isLegacyBackup = validation?.version === 1;
+  const incoming = validation ? resolveIncomingCounts(validation, parsedPayload) : null;
+  const previewCounts: PreviewCount[] = [
+    { testId: 'backup-preview-count-rulesets', label: t('backup.countRulesets'), value: incoming?.categories },
+    { testId: 'backup-preview-count-rules', label: t('backup.countRules'), value: incoming?.rules },
+    { testId: 'backup-preview-count-sources', label: t('backup.countSources'), value: incoming?.sources },
+    { testId: 'backup-preview-count-templates', label: t('backup.countTemplates'), value: incoming?.templates },
+    {
+      testId: 'backup-preview-count-publications',
+      label: t('backup.countPublications'),
+      value: incoming?.publications,
+    },
+    { testId: 'backup-preview-count-node-pools', label: t('backup.countNodePools'), value: incoming?.nodePools },
+    { testId: 'backup-preview-count-snapshots', label: t('backup.countSnapshots'), value: incoming?.snapshots },
+  ].filter((item) => item.value !== undefined);
+
   return (
     <div className="flex flex-col gap-4" data-testid="settings-backup-tab">
       <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-1.5">
             <CardTitle>{t('backup.exportTitle')}</CardTitle>
             <CardDescription>{t('backup.exportDesc')}</CardDescription>
+            <p data-testid="backup-export-legacy-hint" className="text-xs text-text-muted">
+              {t('backup.exportLegacyHint')}
+            </p>
           </div>
           <Button
             size="sm"
             data-testid="backup-export-btn"
             disabled={exportMutation.isPending}
-            onClick={() => exportMutation.mutate()}
+            onClick={() => exportMutation.mutate(includeSnapshots)}
           >
             <Download className="h-4 w-4" />
             <span>{exportMutation.isPending ? t('common.loading') : t('backup.exportBtn')}</span>
           </Button>
         </CardHeader>
+        <CardContent className="flex flex-col gap-1">
+          <label
+            htmlFor="backup-include-snapshots"
+            className="flex cursor-pointer items-center gap-2 text-xs font-medium text-text"
+          >
+            <input
+              id="backup-include-snapshots"
+              type="checkbox"
+              data-testid="backup-export-include-snapshots"
+              checked={includeSnapshots}
+              onChange={(event) => setIncludeSnapshots(event.target.checked)}
+              className="h-4 w-4 accent-[var(--primary)]"
+            />
+            <span>{t('backup.includeSnapshots')}</span>
+          </label>
+          <p data-testid="backup-include-snapshots-hint" className="pl-6 text-[11px] text-text-muted">
+            {t('backup.includeSnapshotsHint')}
+          </p>
+        </CardContent>
       </Card>
 
       <Card>
@@ -197,7 +293,7 @@ export function BackupTab() {
                 setValidation(null);
                 setValidationError(null);
               }}
-              placeholder='{"version": 2, "settings": {}, "categories": []}'
+              placeholder='{"categories": [], "settings": {}}'
               className="w-full rounded-[var(--radius-sm)] border border-border bg-surface p-3 font-mono text-xs text-text placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-primary"
             />
           </div>
@@ -240,51 +336,34 @@ export function BackupTab() {
               data-testid="backup-validation-preview"
               className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-success bg-surface-muted p-4 text-xs"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-semibold text-success">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>{t('backup.validTitle')}</span>
-                </div>
-                <Badge variant="primary">
-                  {t('backup.formatVersion')}: v{validation.version}
-                </Badge>
+              <div className="flex items-center gap-2 font-semibold text-success">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{t('backup.validTitle')}</span>
               </div>
 
-              <div className="grid gap-2 sm:grid-cols-3">
-                <div className="rounded bg-surface p-2.5">
-                  <div className="text-[11px] text-text-muted">{t('dashboard.statRulesets')}</div>
-                  <div className="mt-0.5 font-mono text-sm font-semibold">
-                    {t('backup.currentLabel')} {currentCategories.length} → {t('backup.incomingLabel')}{' '}
-                    {validation.categories}
-                  </div>
-                </div>
-                <div className="rounded bg-surface p-2.5">
-                  <div className="text-[11px] text-text-muted">{t('rulesets.filterManual')}</div>
-                  <div className="mt-0.5 font-mono text-sm font-semibold">
-                    {t('backup.currentLabel')} {currentRulesCount} → {t('backup.incomingLabel')} {validation.rules}
-                  </div>
-                </div>
-                <div className="rounded bg-surface p-2.5">
-                  <div className="text-[11px] text-text-muted">{t('dashboard.statSources')}</div>
-                  <div className="mt-0.5 font-mono text-sm font-semibold">
-                    {t('backup.currentLabel')} {currentSourcesCount} → {t('backup.incomingLabel')} {validation.sources}
-                  </div>
+              {isLegacyBackup ? (
+                <p data-testid="backup-preview-legacy-note" className="rounded bg-surface px-3 py-2 text-text-muted">
+                  {t('backup.previewLegacyNote')}
+                </p>
+              ) : null}
+
+              <div className="flex flex-col gap-2" data-testid="backup-preview-counts">
+                <p data-testid="backup-preview-overwrite-note" className="text-text-muted">
+                  {t('backup.previewCountsIntro')}
+                </p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {previewCounts.map((item) => (
+                    <div key={item.testId} data-testid={item.testId} className="rounded bg-surface p-2.5">
+                      <div className="text-[11px] text-text-muted">{item.label}</div>
+                      <div className="mt-0.5 font-mono text-sm font-semibold">{item.value}</div>
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              {validation.preservesExistingTemplatesAndCards ? (
-                <p className="rounded bg-surface px-3 py-2 text-text-muted">{t('backup.preservesNotice')}</p>
-              ) : (
-                <div className="flex flex-wrap gap-2 text-text-muted">
-                  {validation.cards !== undefined ? <Badge variant="outline">Cards: {validation.cards}</Badge> : null}
-                  {validation.templates !== undefined ? (
-                    <Badge variant="outline">Templates: {validation.templates}</Badge>
-                  ) : null}
-                  {validation.publications !== undefined ? (
-                    <Badge variant="outline">Publications: {validation.publications}</Badge>
-                  ) : null}
-                </div>
-              )}
+              <p data-testid="backup-preview-rollback-note" className="rounded bg-surface px-3 py-2 text-text-muted">
+                {t('backup.previewRollbackNote')}
+              </p>
 
               <div className="flex justify-end">
                 <Button
@@ -292,7 +371,7 @@ export function BackupTab() {
                   variant="danger"
                   data-testid="backup-confirm-import-btn"
                   disabled={restoreMutation.isPending}
-                  onClick={() => restoreMutation.mutate()}
+                  onClick={() => restoreMutation.mutate({ legacy: isLegacyBackup })}
                 >
                   {restoreMutation.isPending ? t('common.loading') : t('backup.confirmImportBtn')}
                 </Button>

@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { E2E_ORIGIN } from '../helpers/e2e-env';
 
 const ORIGIN = E2E_ORIGIN;
@@ -237,7 +237,11 @@ test.describe('M3.2 Rule Sources, Settings, API Keys, Backup & Restore, About, a
       await page.getByTestId('backup-json-textarea').fill(JSON.stringify(validBackup));
       await page.getByTestId('backup-validate-btn').click();
       await expect(page.getByTestId('backup-validation-preview')).toBeVisible();
-      await expect(page.getByTestId('backup-validation-preview')).toContainText('v2');
+      // The preview speaks plain language: no format version badge, explicit overwrite warning.
+      await expect(page.getByTestId('backup-validation-preview')).not.toContainText('v2');
+      await expect(page.getByTestId('backup-preview-count-rulesets')).toContainText('1');
+      await expect(page.getByTestId('backup-preview-overwrite-note')).toContainText('并覆盖当前的这些内容');
+      await expect(page.getByTestId('backup-confirm-import-btn')).toBeVisible();
       await page.getByTestId('backup-confirm-import-btn').click();
       await expect(page.getByTestId('toast-viewport')).toContainText('备份已成功恢复');
 
@@ -252,6 +256,189 @@ test.describe('M3.2 Rule Sources, Settings, API Keys, Backup & Restore, About, a
       await expect(page.getByTestId('about-pcl-link')).toHaveAttribute('href', 'https://piapro.jp/license/pcl');
     } finally {
       // Restore initial snapshot cleanly so other E2E specs are unaffected
+      await page.request.put('/api/backup', {
+        data: initialBackup,
+        headers: JSON_HEADERS,
+      });
+    }
+  });
+
+  test('desktop (1280x800): export asks for history only when checked, and preview lists incoming counts', async ({
+    page,
+  }) => {
+    await signInAdmin(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/admin/settings?tab=backup');
+    await expect(page.getByTestId('settings-backup-tab')).toBeVisible();
+
+    const isBackupExport = (request: Request) =>
+      request.method() === 'GET' && new URL(request.url()).pathname === '/api/backup';
+
+    // Default: history snapshots stay out of the file (smaller download).
+    const plainExport = page.waitForRequest(isBackupExport);
+    await page.getByTestId('backup-export-btn').click();
+    expect(new URL((await plainExport).url()).searchParams.get('includeSnapshots')).toBeNull();
+    await expect(page.getByTestId('backup-export-include-snapshots')).not.toBeChecked();
+    await expect(page.getByTestId('backup-include-snapshots-hint')).toContainText('文件更小');
+    await expect(page.getByTestId('backup-export-legacy-hint')).toContainText('回到 1.0.x 时只会恢复分流规则和设置');
+
+    // Checked: the export explicitly asks the server to bundle snapshots too.
+    await page.getByTestId('backup-export-include-snapshots').check();
+    const withSnapshotsExport = page.waitForRequest(isBackupExport);
+    await expect(page.getByTestId('backup-export-btn')).toBeEnabled();
+    await page.getByTestId('backup-export-btn').click();
+    expect(new URL((await withSnapshotsExport).url()).searchParams.get('includeSnapshots')).toBe('true');
+
+    // Feed a real export back in and check the restore preview mirrors its contents.
+    const exportRes = await page.request.get('/api/backup?includeSnapshots=true');
+    expect(exportRes.status()).toBe(200);
+    const payload = (await exportRes.json()) as Record<string, unknown>;
+    await page.getByTestId('backup-json-textarea').fill(JSON.stringify(payload));
+    await page.getByTestId('backup-validate-btn').click();
+    await expect(page.getByTestId('backup-validation-preview')).toBeVisible();
+
+    await expect(page.getByTestId('backup-preview-count-rulesets')).toContainText(
+      String((payload.categories as unknown[]).length),
+    );
+    await expect(page.getByTestId('backup-preview-overwrite-note')).toContainText(
+      '将导入以下内容，并覆盖当前的这些内容',
+    );
+    await expect(page.getByTestId('backup-preview-rollback-note')).toContainText('恢复前会自动保存当前状态');
+    await expect(page.getByTestId('backup-preview-legacy-note')).toHaveCount(0);
+    await expect(page.getByTestId('backup-validation-preview')).not.toContainText('备份版本');
+
+    const countFields = ['templates', 'publications', 'nodePools', 'snapshots'] as const;
+    for (const field of countFields) {
+      const testId = field === 'nodePools' ? 'backup-preview-count-node-pools' : `backup-preview-count-${field}`;
+      const value = payload[field];
+      if (Array.isArray(value)) {
+        await expect(page.getByTestId(testId)).toContainText(String(value.length));
+      } else {
+        await expect(page.getByTestId(testId)).toHaveCount(0);
+      }
+    }
+  });
+
+  test('desktop (1280x800): a real export with one rule set and one template previews exact import counts', async ({
+    page,
+  }) => {
+    await signInAdmin(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Precondition: earlier specs clean up after themselves, so this test's own objects are the only ones.
+    const initialBackupRes = await page.request.get('/api/backup');
+    expect(initialBackupRes.status()).toBe(200);
+    const initialBackup = (await initialBackupRes.json()) as {
+      categories: unknown[];
+      templates?: unknown[];
+    };
+    expect(initialBackup.categories).toHaveLength(0);
+    expect(initialBackup.templates ?? []).toHaveLength(0);
+
+    const suffix = Date.now().toString(36);
+    const rulesetName = `Preview-${suffix}`;
+    let rulesetId: string | null = null;
+    let templateId: string | null = null;
+
+    try {
+      const createdRes = await page.request.post('/api/rulesets', {
+        data: { name: rulesetName, tokenLinksEnabled: true, publicLinksEnabled: false },
+        headers: JSON_HEADERS,
+      });
+      expect(createdRes.status()).toBe(201);
+      const summaryRes = await page.request.get('/api/rulesets?summary=1');
+      const summary = (await summaryRes.json()) as { data: { categories: Array<{ id: string; name: string }> } };
+      rulesetId = summary.data.categories.find((category) => category.name === rulesetName)!.id;
+
+      for (const value of ['preview-a.example', 'preview-b.example']) {
+        const ruleRes = await page.request.post(`/api/rulesets/${rulesetId}/rules`, {
+          data: { value, type: 'DOMAIN-SUFFIX', enabled: true },
+          headers: JSON_HEADERS,
+        });
+        expect(ruleRes.status()).toBe(201);
+      }
+
+      const templateRes = await page.request.post('/api/templates', {
+        data: { name: `Preview Tpl ${suffix}`, slug: `preview-${suffix}`, starterTier: 'standard' },
+        headers: JSON_HEADERS,
+      });
+      expect(templateRes.status()).toBe(201);
+      templateId = ((await templateRes.json()) as { template: { id: string } }).template.id;
+
+      // A real export (not a hand-written fixture) must preview the same counts it contains.
+      const exportRes = await page.request.get('/api/backup');
+      expect(exportRes.status()).toBe(200);
+      const exported = (await exportRes.json()) as { categories: Array<{ rules: unknown[] }>; templates: unknown[] };
+      expect(exported.categories).toHaveLength(1);
+      expect(exported.categories[0].rules).toHaveLength(2);
+      expect(exported.templates).toHaveLength(1);
+
+      await page.goto('/admin/settings?tab=backup');
+      await page.getByTestId('backup-json-textarea').fill(JSON.stringify(exported));
+      await page.getByTestId('backup-validate-btn').click();
+      await expect(page.getByTestId('backup-validation-preview')).toBeVisible();
+
+      // Expected values are the hand-created ones above: 1 rule set, 2 manual rules, 1 template.
+      await expect(page.getByTestId('backup-preview-count-rulesets')).toHaveText(/^规则集\s*1$/);
+      await expect(page.getByTestId('backup-preview-count-rules')).toHaveText(/^手工规则\s*2$/);
+      await expect(page.getByTestId('backup-preview-count-templates')).toHaveText(/^模板\s*1$/);
+      await expect(page.getByTestId('backup-preview-count-publications')).toHaveText(/^发布\s*0$/);
+      await expect(page.getByTestId('backup-preview-count-node-pools')).toHaveText(/^节点池\s*0$/);
+      // The export above did not bundle history, so that cell must stay hidden (not a fake 0).
+      await expect(page.getByTestId('backup-preview-count-snapshots')).toHaveCount(0);
+    } finally {
+      await page.request.put('/api/backup', { data: initialBackup, headers: JSON_HEADERS });
+      if (templateId) {
+        await page.request.delete(`/api/templates/${templateId}`, { headers: JSON_HEADERS });
+      }
+      if (rulesetId) {
+        await page.request.delete(`/api/rulesets/${rulesetId}`, { headers: JSON_HEADERS });
+      }
+    }
+  });
+
+  test('desktop (1280x800): 1.0.x backup preview explains the narrower restore and toasts the wizard hint', async ({
+    page,
+  }) => {
+    await signInAdmin(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const initialBackupRes = await page.request.get('/api/backup');
+    expect(initialBackupRes.status()).toBe(200);
+    const initialBackup = await initialBackupRes.json();
+
+    try {
+      await page.goto('/admin/settings?tab=backup');
+      await expect(page.getByTestId('settings-backup-tab')).toBeVisible();
+
+      const legacyBackup = {
+        version: 1,
+        settings: { policyName: 'DIRECT', baseUrl: '', githubMirrorUrl: '' },
+        categories: [
+          {
+            name: `Legacy-${Date.now().toString(36)}`,
+            tokenLinksEnabled: true,
+            publicLinksEnabled: false,
+            rules: [{ value: 'legacy.example', type: 'DOMAIN-SUFFIX', enabled: true }],
+            sources: [],
+          },
+        ],
+      };
+      await page.getByTestId('backup-json-textarea').fill(JSON.stringify(legacyBackup));
+      await page.getByTestId('backup-validate-btn').click();
+
+      const preview = page.getByTestId('backup-validation-preview');
+      await expect(preview).toBeVisible();
+      await expect(page.getByTestId('backup-preview-legacy-note')).toContainText('只覆盖分流规则和设置');
+      await expect(page.getByTestId('backup-preview-legacy-note')).toContainText('模板等其他内容保留');
+      await expect(page.getByTestId('backup-preview-count-rulesets')).toContainText('1');
+      await expect(page.getByTestId('backup-preview-count-rules')).toContainText('1');
+      await expect(page.getByTestId('backup-preview-count-templates')).toHaveCount(0);
+      await expect(preview).not.toContainText('v1');
+
+      await page.getByTestId('backup-confirm-import-btn').click();
+      await expect(page.getByTestId('toast-viewport')).toContainText('已导入分流规则，模板可在向导中创建');
+    } finally {
       await page.request.put('/api/backup', {
         data: initialBackup,
         headers: JSON_HEADERS,

@@ -6,7 +6,7 @@ import {
   summarizeChangedFields,
   type PrunableSnapshot,
 } from '../../src/domain/snapshots';
-import { formatBackupFilename } from '../../src/web/components/settings/BackupTab';
+import { formatBackupFilename, resolveIncomingCounts } from '../../src/web/components/settings/BackupTab';
 import { en } from '../../src/web/i18n/en';
 import { zhCN } from '../../src/web/i18n/zh-CN';
 import { zhCNApps } from '../../src/web/i18n/zh-CN.apps';
@@ -196,6 +196,74 @@ describe('snapshot diff & backup UI copy', () => {
         if (!key.startsWith('backup.')) {
           expect(value, `${catalog.name}[${key}] should not contain V1`).not.toMatch(/\bV1\b/i);
         }
+      }
+    }
+  });
+
+  it('prefers validate-summary counts and only falls back to counting the parsed backup locally', () => {
+    const payload = {
+      categories: [
+        { rules: [{ value: 'a.example' }, { value: 'b.example' }], sources: [{ url: 'https://s.example' }] },
+        { rules: [{ value: 'c.example' }], sources: [] },
+      ],
+      templates: [{ id: 'tpl-1' }],
+      publications: [{ id: 'pub-1' }, { id: 'pub-2' }],
+      nodePools: [],
+      snapshots: [{ id: 'snap-1' }, { id: 'snap-2' }, { id: 'snap-3' }],
+    };
+
+    // The endpoint's numbers always win, including a real 0 (never `||`-style fallthrough).
+    expect(
+      resolveIncomingCounts(
+        { categories: 7, rules: 8, sources: 9, templates: 2, publications: 5, nodePools: 1, snapshots: 4 },
+        payload,
+      ),
+    ).toEqual({ categories: 7, rules: 8, sources: 9, templates: 2, publications: 5, nodePools: 1, snapshots: 4 });
+    expect(resolveIncomingCounts({ categories: 0, rules: 0, sources: 0, templates: 0 }, payload)).toEqual({
+      categories: 0,
+      rules: 0,
+      sources: 0,
+      templates: 0,
+      publications: 2,
+      nodePools: 0,
+      snapshots: 3,
+    });
+
+    // 1.0.x shape: the summary only reports rule sets/rules/sources, everything else is counted here.
+    expect(resolveIncomingCounts({ categories: 1, rules: 2, sources: 1 }, payload)).toEqual({
+      categories: 1,
+      rules: 2,
+      sources: 1,
+      templates: 1,
+      publications: 2,
+      nodePools: 0,
+      snapshots: 3,
+    });
+
+    // Fields absent from both the summary and the payload stay `undefined` so the cell is hidden.
+    expect(resolveIncomingCounts({ categories: 1, rules: 0, sources: 0 }, { categories: [] })).toEqual({
+      categories: 1,
+      rules: 0,
+      sources: 0,
+      templates: undefined,
+      publications: undefined,
+      nodePools: undefined,
+      snapshots: undefined,
+    });
+    expect(resolveIncomingCounts({}, null).templates).toBeUndefined();
+  });
+
+  it('never shows a backup format version (v1/v2) in backup copy', () => {
+    const catalogs = [
+      { name: 'zh-CN', entries: { ...zhCN, ...zhCNApps } },
+      { name: 'zh-TW', entries: zhTW },
+      { name: 'en', entries: en },
+    ];
+    for (const catalog of catalogs) {
+      const backupEntries = Object.entries(catalog.entries).filter(([key]) => key.startsWith('backup.'));
+      expect(backupEntries.length).toBeGreaterThan(10);
+      for (const [key, value] of backupEntries) {
+        expect(value, `${catalog.name}[${key}] should not mention a format version`).not.toMatch(/\(?v[12]\)?/i);
       }
     }
   });
