@@ -112,6 +112,8 @@ function findRouteChunks(entryJsFiles: Set<string>): Array<{ route: string; file
     'templates.new',
     'templates.scenes',
     'templates.groups',
+    'templates.pools.index',
+    'templates.pools._id',
     'templates.$id',
     'templates._id',
     'templates',

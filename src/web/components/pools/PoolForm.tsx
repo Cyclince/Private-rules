@@ -246,6 +246,36 @@ export function PoolForm({ pool, slotOptions, memberOptions, readOnly = false, o
           </div>
           <p className="-mt-2 text-[11px] text-text-muted">{t('pools.includeHint')}</p>
 
+          {draft.include.trim() || draft.exclude.trim() ? (
+            <details
+              data-testid="pool-advanced-filters"
+              className="rounded-[var(--radius-md)] border border-border bg-surface-muted/40 px-3 py-2"
+            >
+              <summary className="cursor-pointer text-xs font-medium text-text">{t('pools.advancedTitle')}</summary>
+              <p className="mt-2 text-[11px] text-text-muted">{t('pools.advancedHint')}</p>
+              <div className="mt-2 flex flex-col gap-2">
+                <div>
+                  <span className="text-[11px] font-medium text-text-muted">{t('pools.advancedInclude')}</span>
+                  <code
+                    data-testid="pool-advanced-include"
+                    className="mt-1 block break-all rounded-[var(--radius-sm)] bg-bg px-2 py-1.5 font-mono text-[11px] text-text"
+                  >
+                    {draft.include.trim() || t('pools.advancedEmpty')}
+                  </code>
+                </div>
+                <div>
+                  <span className="text-[11px] font-medium text-text-muted">{t('pools.advancedExclude')}</span>
+                  <code
+                    data-testid="pool-advanced-exclude"
+                    className="mt-1 block break-all rounded-[var(--radius-sm)] bg-bg px-2 py-1.5 font-mono text-[11px] text-text"
+                  >
+                    {draft.exclude.trim() || t('pools.advancedEmpty')}
+                  </code>
+                </div>
+              </div>
+            </details>
+          ) : null}
+
           <label className="flex flex-col gap-1 text-xs font-medium text-text sm:max-w-[16rem]">
             <span>{t('pools.typeSelectLabel')}</span>
             <select

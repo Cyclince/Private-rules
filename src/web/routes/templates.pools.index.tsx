@@ -11,6 +11,7 @@ import {
   splitPoolsByOrigin,
   summarizePoolCard,
 } from '../components/pools/pool-view';
+import { buildPoolFilterChips, poolFilterChipLabel } from '../components/pools/pool-filter-summary';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
@@ -51,14 +52,13 @@ function PoolsListPage() {
   const renderCard = (pool: PoolApiItem, index: number) => {
     const summary = summarizePoolCard(pool);
     const copiedTime = duplicateNames.has(pool.name.trim()) ? formatMonthDayTime(pool.createdAt) : null;
+    // Node pool patterns are regular expressions: the card shows readable keywords only
+    // (B4-W6b); the raw expression lives in the detail page's collapsed "advanced" area.
     const filterChips: Array<{ key: string; label: string }> = [];
     if (summary.region)
       filterChips.push({ key: 'region', label: t('pools.regionChip').replace('{code}', summary.region) });
-    if (summary.include) {
-      filterChips.push({ key: 'include', label: t('pools.includeChip').replace('{value}', summary.include) });
-    }
-    if (summary.exclude) {
-      filterChips.push({ key: 'exclude', label: t('pools.excludeChip').replace('{value}', summary.exclude) });
+    for (const chip of buildPoolFilterChips(summary.include, summary.exclude)) {
+      filterChips.push({ key: chip.key, label: poolFilterChipLabel(chip, t) });
     }
     if (summary.memberCount > 0) {
       filterChips.push({
@@ -134,7 +134,12 @@ function PoolsListPage() {
               {filterChips.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1.5" data-testid={`pool-filters-${pool.id}`}>
                   {filterChips.map((chip) => (
-                    <Badge key={chip.key} variant="outline" className="text-[11px] font-normal">
+                    <Badge
+                      key={chip.key}
+                      variant="outline"
+                      data-testid={`pool-filter-${pool.id}-${chip.key}`}
+                      className="text-[11px] font-normal"
+                    >
                       {chip.label}
                     </Badge>
                   ))}

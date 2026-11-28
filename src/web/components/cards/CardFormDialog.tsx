@@ -85,6 +85,8 @@ type CardFormDialogProps = {
   mode: 'create' | 'edit';
   initial?: AppCard | null;
   submitting: boolean;
+  /** Built-in policy groups keep their identifier; only their content can change. */
+  lockSlug?: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (payload: CardSubmitPayload) => Promise<void> | void;
 };
@@ -155,7 +157,15 @@ function rowToMatcher(row: CardEditorFormValues['matchers'][number], fallbackMat
 const selectClassName =
   'h-10 w-full rounded-[var(--radius-md)] border border-border bg-surface px-3 text-sm text-text focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50';
 
-export function CardFormDialog({ open, mode, initial, submitting, onOpenChange, onSubmit }: CardFormDialogProps) {
+export function CardFormDialog({
+  open,
+  mode,
+  initial,
+  submitting,
+  lockSlug = false,
+  onOpenChange,
+  onSubmit,
+}: CardFormDialogProps) {
   const { t } = useI18n();
 
   const catalogQuery = useQuery({
@@ -259,7 +269,7 @@ export function CardFormDialog({ open, mode, initial, submitting, onOpenChange, 
 
     await onSubmit({
       name: values.name.trim(),
-      ...(values.slug.trim() ? { slug: values.slug.trim() } : {}),
+      ...(values.slug.trim() && !lockSlug ? { slug: values.slug.trim() } : {}),
       icon: values.icon.trim() || undefined,
       category: values.category,
       stage: values.stage,
@@ -322,8 +332,14 @@ export function CardFormDialog({ open, mode, initial, submitting, onOpenChange, 
                   id="card-slug"
                   data-testid="card-form-slug"
                   placeholder={t('cards.fieldSlugPlaceholder')}
+                  disabled={lockSlug}
                   {...form.register('slug')}
                 />
+                {lockSlug ? (
+                  <p data-testid="card-form-slug-locked" className="text-[11px] text-text-muted">
+                    {t('cards.slugLockedHint')}
+                  </p>
+                ) : null}
                 {form.formState.errors.slug ? (
                   <p className="text-xs text-danger" role="alert">
                     {t('cards.validationSlugInvalid')}

@@ -1,10 +1,15 @@
-import { Blocks, Copy, Pencil, Trash2 } from 'lucide-react';
+import { Blocks, Copy, History, Pencil, Trash2 } from 'lucide-react';
+import { lazy, Suspense } from 'react';
 import type { AppCard } from '../../../shared/schemas/card';
 import { useI18n, type MessageKey } from '../../i18n';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '../ui/sheet';
 import { formatMatcherSummary, formatPolicyRefLabel, serializePolicyRef } from './card-helpers';
+
+const BuiltinEditsPanel = lazy(() =>
+  import('../builtin-edits/BuiltinEditsPanel').then((m) => ({ default: m.BuiltinEditsPanel })),
+);
 
 type CardDetailSheetProps = {
   open: boolean;
@@ -15,6 +20,9 @@ type CardDetailSheetProps = {
   onFork: (card: AppCard) => void;
   onEdit: (card: AppCard) => void;
   onDelete: (card: AppCard) => void;
+  onOpenHistory: (card: AppCard) => void;
+  /** Invalidates the list after a per-item undo or a restore-to-default. */
+  onEditsChanged?: () => void | Promise<void>;
   onOpenChange: (open: boolean) => void;
 };
 
@@ -33,11 +41,13 @@ export function CardDetailSheet({
   onFork,
   onEdit,
   onDelete,
+  onOpenHistory,
+  onEditsChanged,
   onOpenChange,
 }: CardDetailSheetProps) {
   const { t } = useI18n();
   const origin = card?.origin ?? 'builtin';
-  const isEditable = origin !== 'builtin';
+  const isBuiltin = origin === 'builtin';
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -117,7 +127,13 @@ export function CardDetailSheet({
               )}
             </div>
 
-            {!isEditable ? <p className="text-xs text-text-muted">{t('cards.builtinHint')}</p> : null}
+            {isBuiltin ? <p className="text-xs text-text-muted">{t('cards.builtinHint')}</p> : null}
+
+            {isBuiltin ? (
+              <Suspense fallback={<div className="h-24 animate-pulse rounded-[var(--radius-lg)] bg-surface-muted" />}>
+                <BuiltinEditsPanel kind="card" editKey={card.id} readOnly={readOnly} onChanged={onEditsChanged} />
+              </Suspense>
+            ) : null}
 
             <SheetFooter className="pt-2">
               <Button
@@ -130,30 +146,37 @@ export function CardDetailSheet({
                 <Copy className="h-3.5 w-3.5" />
                 <span>{forking ? t('cards.forking') : t('cards.fork')}</span>
               </Button>
-              {isEditable ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    disabled={readOnly}
-                    data-testid="card-detail-edit-btn"
-                    onClick={() => onEdit(card)}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    <span>{t('common.edit')}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="danger"
-                    disabled={readOnly}
-                    data-testid="card-detail-delete-btn"
-                    onClick={() => onDelete(card)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>{t('common.delete')}</span>
-                  </Button>
-                </>
-              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                data-testid="card-detail-history-btn"
+                onClick={() => onOpenHistory(card)}
+              >
+                <History className="h-3.5 w-3.5" />
+                <span>{t('history.openButton')}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={readOnly}
+                data-testid="card-detail-edit-btn"
+                onClick={() => onEdit(card)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>{t('common.edit')}</span>
+              </Button>
+              {isBuiltin ? null : (
+                <Button
+                  type="button"
+                  variant="danger"
+                  disabled={readOnly}
+                  data-testid="card-detail-delete-btn"
+                  onClick={() => onDelete(card)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{t('common.delete')}</span>
+                </Button>
+              )}
             </SheetFooter>
           </div>
         ) : null}

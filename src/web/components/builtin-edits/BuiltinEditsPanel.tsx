@@ -2,20 +2,23 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, RotateCcw, Sparkles, Undo2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { BuiltinEditView } from '../../../application/builtin-edits';
-import { replayBuiltinEditOpsOnUpstream } from '../../../domain/builtin-edits';
-import type { NodePool } from '../../../shared/schemas/template';
+import { replayBuiltinEditOpsOnUpstream, type EditableBuiltinObject } from '../../../domain/builtin-edits';
 import { useI18n } from '../../i18n';
 import { formatApiError, readApiJson } from '../../lib/api';
-import { builtinEditQueryOptions, invalidatePools, queryKeys } from '../../lib/query';
+import { builtinEditQueryOptions, queryKeys } from '../../lib/query';
 import { useToast } from '../../lib/toast';
 import { snapshotFieldLabelKey } from '../history/history-view';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
-import { builtinPoolKey } from './pool-view';
+
+/** Kinds that can be edited in place (design r3 §4.2). Templates are edited on their own page. */
+export type BuiltinEditsPanelKind = 'pool' | 'card';
 
 type BuiltinEditsPanelProps = {
-  /** `builtin:<key>` pool id. */
-  poolId: string;
+  /** Built-in object family: node pools and policy groups both use this panel. */
+  kind: BuiltinEditsPanelKind;
+  /** Built-in key: pool key (`hk`) or policy-group id (`openai`). */
+  editKey: string;
   readOnly?: boolean;
   onChanged?: () => void | Promise<void>;
 };
@@ -23,25 +26,24 @@ type BuiltinEditsPanelProps = {
 type OrphanedChange = { description: string; reason: string };
 
 /**
- * "My changes" panel for built-in pools (design r3 §4.2): plain-language change list
+ * "My changes" panel for built-in blocks (design r3 §4.2): plain-language change list
  * with per-item undo, restore-default, and the upstream-update flow.
  */
-export function BuiltinEditsPanel({ poolId, readOnly = false, onChanged }: BuiltinEditsPanelProps) {
+export function BuiltinEditsPanel({ kind, editKey, readOnly = false, onChanged }: BuiltinEditsPanelProps) {
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const queryClient = useQueryClient();
-  const key = builtinPoolKey(poolId);
 
   const [confirmReset, setConfirmReset] = useState(false);
   const [dismissedAt, setDismissedAt] = useState<string | null>(null);
   const [orphanedNotice, setOrphanedNotice] = useState<OrphanedChange[]>([]);
 
-  const editQuery = useQuery({ ...builtinEditQueryOptions('pool', key ?? '', locale), enabled: Boolean(key) });
+  const editQuery = useQuery({ ...builtinEditQueryOptions(kind, editKey, locale), enabled: Boolean(editKey) });
   const data: BuiltinEditView | undefined = editQuery.data;
 
   /** Same as the typed client, but with the `?locale=` the route reads but does not declare. */
   const request = async <T,>(subpath: string, init?: RequestInit): Promise<T> => {
-    const url = `/api/builtin-edits/pool/${encodeURIComponent(key ?? '')}${subpath}?locale=${encodeURIComponent(locale)}`;
+    const url = `/api/builtin-edits/${kind}/${encodeURIComponent(editKey)}${subpath}?locale=${encodeURIComponent(locale)}`;
     return readApiJson<T>(
       await fetch(url, {
         credentials: 'same-origin',
@@ -52,12 +54,11 @@ export function BuiltinEditsPanel({ poolId, readOnly = false, onChanged }: Built
   };
 
   const cacheResult = (result: BuiltinEditView) => {
-    if (!key) return;
-    queryClient.setQueryData(queryKeys.pools.builtinEdit('pool', key, locale), result);
+    queryClient.setQueryData(queryKeys.pools.builtinEdit(kind, editKey, locale), result);
   };
 
   const finish = async () => {
-    if (key) await queryClient.invalidateQueries({ queryKey: queryKeys.pools.builtinEdit('pool', key, locale) });
+    await queryClient.invalidateQueries({ queryKey: queryKeys.pools.builtinEdit(kind, editKey, locale) });
     await onChanged?.();
   };
 
@@ -101,7 +102,6 @@ export function BuiltinEditsPanel({ poolId, readOnly = false, onChanged }: Built
     onSuccess: async () => {
       setConfirmReset(false);
       await finish();
-      await invalidatePools(queryClient, poolId);
       notify({ title: t('builtinEdits.resetToast'), variant: 'success' });
     },
     onError: (error) => {
@@ -116,12 +116,12 @@ export function BuiltinEditsPanel({ poolId, readOnly = false, onChanged }: Built
   const orphanedByIndex = useMemo(() => {
     const map = new Map<number, string>();
     if (!data?.upstreamChanged || !data.upstreamBase) return map;
-    const replay = replayBuiltinEditOpsOnUpstream('pool', data.upstreamBase as NodePool, data.ops);
+    const replay = replayBuiltinEditOpsOnUpstream(kind, data.upstreamBase as EditableBuiltinObject, data.ops);
     for (const item of replay.orphanedOps) map.set(item.index, item.reason);
     return map;
-  }, [data]);
+  }, [data, kind]);
 
-  if (!key) return null;
+  if (!editKey) return null;
 
   if (editQuery.isLoading) {
     return (

@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowLeft, History, ShieldAlert, Trash2 } from 'lucide-r
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { PoolApiItem } from '../../application/pools';
 import { SectionSubNav } from '../components/layout/SectionSubNav';
-import { poolHistoryTarget } from '../components/pools/pool-view';
+import { builtinPoolKey, poolHistoryTarget } from '../components/pools/pool-view';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
@@ -24,7 +24,7 @@ import { useToast } from '../lib/toast';
 
 const PoolForm = lazy(() => import('../components/pools/PoolForm').then((m) => ({ default: m.PoolForm })));
 const BuiltinEditsPanel = lazy(() =>
-  import('../components/pools/BuiltinEditsPanel').then((m) => ({ default: m.BuiltinEditsPanel })),
+  import('../components/builtin-edits/BuiltinEditsPanel').then((m) => ({ default: m.BuiltinEditsPanel })),
 );
 const HistoryDrawer = lazy(() =>
   import('../components/history/HistoryDrawer').then((m) => ({ default: m.HistoryDrawer })),
@@ -233,7 +233,8 @@ function PoolDetailPage() {
         {pool.origin === 'builtin' ? (
           <Suspense fallback={<div className="h-48 animate-pulse rounded-[var(--radius-lg)] bg-surface-muted" />}>
             <BuiltinEditsPanel
-              poolId={pool.id}
+              kind="pool"
+              editKey={builtinPoolKey(pool.id) ?? ''}
               readOnly={inTelegram}
               onChanged={async () => {
                 await Promise.all([invalidatePools(queryClient, pool.id), invalidateTemplates(queryClient)]);

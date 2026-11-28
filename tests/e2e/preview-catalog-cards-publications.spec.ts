@@ -158,7 +158,9 @@ test.describe('M2b Consolidated Scenes Library, Community Rules Picker, and Adva
         await expect(page.getByTestId('card-fork-openai')).toContainText('复制并修改');
         await page.getByTestId('card-view-openai').click();
         await expect(page.getByTestId('card-detail-sheet')).toBeVisible();
-        await expect(page.getByTestId('card-detail-edit-btn')).toHaveCount(0);
+        // B4-W6b: built-in groups are editable in place ("my changes"), so the edit button is there.
+        await expect(page.getByTestId('card-detail-edit-btn')).toBeVisible();
+        await expect(page.getByTestId('card-detail-delete-btn')).toHaveCount(0);
         await page.keyboard.press('Escape');
 
         // Fork the builtin OpenAI scene -> creates a 'fork' scene

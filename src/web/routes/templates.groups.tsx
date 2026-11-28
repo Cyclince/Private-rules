@@ -10,8 +10,15 @@ import {
   type CatalogCategory,
   type PrimaryCatalogCategory,
 } from '../../shared/app-categories';
+import type { BuiltinEditView } from '../../application/builtin-edits';
 import type { AppCard, CardOrigin } from '../../shared/schemas/card';
 import type { CardSubmitPayload } from '../components/cards/CardFormDialog';
+import {
+  buildBuiltinCardOps,
+  cardHistoryTarget,
+  mergeBuiltinCardOps,
+  sameBuiltinCardOps,
+} from '../components/cards/card-edits';
 import { formatPolicyRefLabel } from '../components/cards/card-helpers';
 import { SectionSubNav } from '../components/layout/SectionSubNav';
 import { Badge } from '../components/ui/badge';
@@ -23,7 +30,7 @@ import { loadPageTranslations, useI18n, type MessageKey } from '../i18n';
 import { api, formatApiError, readApiJson } from '../lib/api';
 import { isTelegramSession, requireAuthBeforeLoad } from '../lib/auth-guard';
 import { formatMonthDayTime } from '../lib/date';
-import { authMeQueryOptions, cardsListQueryOptions, invalidateCards } from '../lib/query';
+import { authMeQueryOptions, builtinEditQueryOptions, cardsListQueryOptions, invalidateCards } from '../lib/query';
 import { useToast } from '../lib/toast';
 
 const CardDetailSheet = lazy(() =>
@@ -34,6 +41,9 @@ const CardFormDialog = lazy(() =>
 );
 const DeleteConfirmDialog = lazy(() =>
   import('../components/rulesets/DeleteConfirmDialog').then((m) => ({ default: m.DeleteConfirmDialog })),
+);
+const HistoryDrawer = lazy(() =>
+  import('../components/history/HistoryDrawer').then((m) => ({ default: m.HistoryDrawer })),
 );
 
 type GroupsSearch = {
@@ -101,6 +111,7 @@ function PolicyGroupsPage() {
   });
   const [deleteTarget, setDeleteTarget] = useState<AppCard | null>(null);
   const [forkingId, setForkingId] = useState<string | null>(null);
+  const [historyCard, setHistoryCard] = useState<AppCard | null>(null);
 
   useEffect(() => {
     setQueryInput(searchQ);
@@ -213,6 +224,47 @@ function PolicyGroupsPage() {
       setFormDialog({ open: false, mode: 'edit', card: null });
       await invalidateCards(queryClient, card.id);
       notify({ title: t('cards.updatedToast'), variant: 'success' });
+    },
+    onError: (error) => {
+      notify({ title: formatApiError(error, locale), variant: 'danger' });
+    },
+  });
+
+  /** Re-reads both the list and the built-in edit view after "my changes" were touched. */
+  const refreshBuiltinCard = async (cardId: string) => {
+    await Promise.all([
+      invalidateCards(queryClient, cardId),
+      queryClient.invalidateQueries({ queryKey: builtinEditQueryOptions('card', cardId, locale).queryKey }),
+    ]);
+  };
+
+  /**
+   * Built-in policy groups are edited in place (design r3 §4.2): the form result becomes
+   * "my changes" operations on top of the built-in default, never a copy.
+   */
+  const builtinSaveMutation = useMutation({
+    mutationFn: async ({ card, payload }: { card: AppCard; payload: CardSubmitPayload }) => {
+      const url = `/api/builtin-edits/card/${encodeURIComponent(card.id)}?locale=${encodeURIComponent(locale)}`;
+      const view = await readApiJson<BuiltinEditView<AppCard>>(await fetch(url, { credentials: 'same-origin' }));
+      const ops = mergeBuiltinCardOps(view.ops, buildBuiltinCardOps(view.effective, payload));
+      if (sameBuiltinCardOps(ops, view.ops)) return { saved: false };
+      await readApiJson<BuiltinEditView<AppCard>>(
+        await fetch(url, {
+          method: 'PUT',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ops }),
+        }),
+      );
+      return { saved: true };
+    },
+    onSuccess: async (result, { card }) => {
+      setFormDialog({ open: false, mode: 'edit', card: null });
+      await refreshBuiltinCard(card.id);
+      notify({
+        title: result.saved ? t('cards.builtinSavedToast') : t('cards.noChangesToast'),
+        variant: 'success',
+      });
     },
     onError: (error) => {
       notify({ title: formatApiError(error, locale), variant: 'danger' });
@@ -398,7 +450,9 @@ function PolicyGroupsPage() {
               <div className="grid gap-3 md:grid-cols-2">
                 {group.cards.map((card) => {
                   const origin: CardOrigin = card.origin ?? 'builtin';
-                  const isEditable = origin !== 'builtin';
+                  // Built-ins are edited in place ("my changes"), so every group is editable;
+                  // only self-made copies can be deleted.
+                  const canDelete = origin !== 'builtin';
                   const defaultCandidate = card.group.candidates[0];
                   const defaultRouteLabel = defaultCandidate
                     ? formatPolicyRefLabel(defaultCandidate, t, cardNames)
@@ -480,29 +534,27 @@ function PolicyGroupsPage() {
                             <Copy className="h-3.5 w-3.5" />
                             <span>{forkingId === card.id ? t('cards.forking') : t('cards.fork')}</span>
                           </Button>
-                          {isEditable ? (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                disabled={inTelegram}
-                                data-testid={`card-edit-${card.id}`}
-                                onClick={() => setFormDialog({ open: true, mode: 'edit', card })}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                                <span>{t('common.edit')}</span>
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="danger"
-                                disabled={inTelegram}
-                                data-testid={`card-delete-${card.id}`}
-                                onClick={() => setDeleteTarget(card)}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>{t('common.delete')}</span>
-                              </Button>
-                            </>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={inTelegram}
+                            data-testid={`card-edit-${card.id}`}
+                            onClick={() => setFormDialog({ open: true, mode: 'edit', card })}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span>{t('common.edit')}</span>
+                          </Button>
+                          {canDelete ? (
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              disabled={inTelegram}
+                              data-testid={`card-delete-${card.id}`}
+                              onClick={() => setDeleteTarget(card)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>{t('common.delete')}</span>
+                            </Button>
                           ) : null}
                         </div>
                       </CardContent>
@@ -532,8 +584,32 @@ function PolicyGroupsPage() {
               updateSearch({ selected: undefined });
               setDeleteTarget(card);
             }}
+            onOpenHistory={(card) => {
+              updateSearch({ selected: undefined });
+              setHistoryCard(card);
+            }}
+            onEditsChanged={async () => {
+              if (selectedCard) await refreshBuiltinCard(selectedCard.id);
+            }}
             onOpenChange={(open) => {
               if (!open) updateSearch({ selected: undefined });
+            }}
+          />
+        </Suspense>
+      ) : null}
+
+      {historyCard ? (
+        <Suspense fallback={null}>
+          <HistoryDrawer
+            open={Boolean(historyCard)}
+            onOpenChange={(open) => {
+              if (!open) setHistoryCard(null);
+            }}
+            kind={cardHistoryTarget(historyCard).kind}
+            objectId={cardHistoryTarget(historyCard).objectId}
+            readOnly={inTelegram}
+            onRestored={async () => {
+              await refreshBuiltinCard(historyCard.id);
             }}
           />
         </Suspense>
@@ -545,13 +621,18 @@ function PolicyGroupsPage() {
             open={formDialog.open}
             mode={formDialog.mode}
             initial={formDialog.card}
-            submitting={createMutation.isPending || updateMutation.isPending}
+            submitting={createMutation.isPending || updateMutation.isPending || builtinSaveMutation.isPending}
+            lockSlug={(formDialog.card?.origin ?? 'builtin') === 'builtin'}
             onOpenChange={(open) => setFormDialog((prev) => ({ ...prev, open }))}
             onSubmit={async (payload) => {
               if (formDialog.mode === 'create') {
                 await createMutation.mutateAsync(payload);
               } else if (formDialog.card) {
-                await updateMutation.mutateAsync({ id: formDialog.card.id, payload });
+                if ((formDialog.card.origin ?? 'builtin') === 'builtin') {
+                  await builtinSaveMutation.mutateAsync({ card: formDialog.card, payload });
+                } else {
+                  await updateMutation.mutateAsync({ id: formDialog.card.id, payload });
+                }
               }
             }}
           />
