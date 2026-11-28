@@ -45,6 +45,34 @@ export function contrastRatio(fgHex: string, bgHex: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+/** Parses `#rrggbb`, `rgb(r, g, b)` or opaque `rgba(r, g, b, a)` as rendered by a browser. */
+function parseCssColor(value: string): [number, number, number] | null {
+  const text = value.trim();
+  if (/^#[0-9a-f]{6}$/i.test(text)) return parseHexColor(text);
+  const match = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(text);
+  if (!match) return null;
+  const channels = [match[1], match[2], match[3]].map(Number) as [number, number, number];
+  if (channels.some((channel) => channel > 255)) return null;
+  return channels;
+}
+
+function luminanceOf([r, g, b]: [number, number, number]): number {
+  return 0.2126 * linearizeChannel(r) + 0.7152 * linearizeChannel(g) + 0.0722 * linearizeChannel(b);
+}
+
+/**
+ * Contrast ratio between two CSS colours as reported by `getComputedStyle`, so rendered UI states
+ * (e.g. the selected sub-nav tab) can be audited. Returns null when a colour cannot be parsed.
+ */
+export function contrastRatioFromCssColors(foreground: string, background: string): number | null {
+  const fg = parseCssColor(foreground);
+  const bg = parseCssColor(background);
+  if (!fg || !bg) return null;
+  const lighter = Math.max(luminanceOf(fg), luminanceOf(bg));
+  const darker = Math.min(luminanceOf(fg), luminanceOf(bg));
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 function extractCssVars(blockBody: string): Record<string, string> {
   const vars: Record<string, string> = {};
   const matches = blockBody.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi);
