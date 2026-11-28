@@ -1,14 +1,18 @@
-import { ExternalLink, List, Network, Workflow } from 'lucide-react';
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { ExternalLink, List, Maximize2, Minimize2, Network, Workflow, ZoomIn, ZoomOut } from 'lucide-react';
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../../ui/sheet';
 import type { ProIssue, ProStructure } from './pro-editor-model';
 import {
   buildStructureGraph,
+  fitStructureZoom,
   layoutStructureGraph,
+  stepStructureZoom,
   STRUCTURE_LAYOUT,
+  structureHorizontalBounds,
   truncateStructureLabel,
   type PositionedEdge,
   type PositionedNode,
@@ -160,6 +164,45 @@ export function ProStructureDiagram({
   const layout = useMemo(() => layoutStructureGraph(graph, collapsed), [graph, collapsed]);
   const selected = selectedId ? graph.byId.get(selectedId) : undefined;
   const testPathIds = useMemo(() => new Set(testPath ?? []), [testPath]);
+
+  // B4-POLISH1: the right pane is often too narrow for the four columns, so the diagram can be
+  // zoomed and opened full screen. Both only scale the already computed SVG — no new dependency.
+  const [zoom, setZoom] = useState(1);
+  const [fullscreen, setFullscreen] = useState(false);
+  const inlineCanvasRef = useRef<HTMLDivElement | null>(null);
+  const fullscreenCanvasRef = useRef<HTMLDivElement | null>(null);
+  const zoomPercent = Math.round(zoom * 100);
+
+  // The drawn width includes every column, both paddings and the toggles outside the nodes;
+  // fitting against it keeps the rightmost column (and its toggle) fully visible.
+  const contentWidth = useMemo(() => structureHorizontalBounds(layout).width, [layout]);
+
+  const zoomIn = () => setZoom((current) => stepStructureZoom(current, 1));
+  const zoomOut = () => setZoom((current) => stepStructureZoom(current, -1));
+  const fitWidth = () => {
+    const container = (fullscreen ? fullscreenCanvasRef : inlineCanvasRef).current;
+    if (!container) return;
+    setZoom(fitStructureZoom(container.clientWidth, contentWidth));
+    // Start from the left edge so no column is hidden by an old scroll position.
+    container.scrollLeft = 0;
+    container.scrollTop = 0;
+    window.requestAnimationFrame(() => {
+      container.scrollLeft = 0;
+      container.scrollTop = 0;
+    });
+  };
+  const onZoomKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === '+' || event.key === '=') {
+      event.preventDefault();
+      zoomIn();
+    } else if (event.key === '-' || event.key === '_') {
+      event.preventDefault();
+      zoomOut();
+    } else if (event.key === '0') {
+      event.preventDefault();
+      fitWidth();
+    }
+  };
 
   const collapsibleIds = useMemo(
     () =>
@@ -313,16 +356,19 @@ export function ProStructureDiagram({
     );
   };
 
-  const renderCanvas = (mode: 'tree' | 'flow') => (
+  const renderCanvas = (mode: 'tree' | 'flow', options: { fullscreen: boolean }) => (
     <div
+      ref={options.fullscreen ? fullscreenCanvasRef : inlineCanvasRef}
       data-testid={`pro-structure-${mode}`}
-      className="max-h-[520px] min-w-0 max-w-full overflow-auto rounded-[var(--radius-md)] border border-border bg-bg"
+      className={`min-w-0 max-w-full overflow-auto rounded-[var(--radius-md)] border border-border bg-bg ${
+        options.fullscreen ? 'h-full w-full' : 'max-h-[520px]'
+      }`}
     >
       <svg
         role="group"
         aria-label={t('templates.pro.structure.ariaLabel')}
-        width={layout.width}
-        height={layout.height}
+        width={Math.round(layout.width * zoom)}
+        height={Math.round(layout.height * zoom)}
         viewBox={`0 0 ${layout.width} ${layout.height}`}
         className="block"
       >
@@ -512,10 +558,12 @@ export function ProStructureDiagram({
     );
   };
 
-  const renderList = (source: StructureGraph) => (
+  const renderList = (source: StructureGraph, options: { fullscreen: boolean }) => (
     <div
       data-testid="pro-structure-list"
-      className="flex max-h-[520px] min-w-0 max-w-full flex-col gap-3 overflow-y-auto overflow-x-hidden rounded-[var(--radius-md)] border border-border bg-bg p-2.5"
+      className={`flex min-w-0 max-w-full flex-col gap-3 overflow-y-auto overflow-x-hidden rounded-[var(--radius-md)] border border-border bg-bg p-2.5 ${
+        options.fullscreen ? 'h-full' : 'max-h-[520px]'
+      }`}
     >
       <p className="text-[11px] leading-snug text-text-muted">{t('templates.pro.structure.listHint')}</p>
       {LAYER_LABEL_KEYS.map((labelKey, layer) => {
@@ -590,6 +638,50 @@ export function ProStructureDiagram({
     </div>
   );
 
+  const renderZoomControls = (className = '') => (
+    <div
+      role="group"
+      aria-label={t('templates.pro.structure.zoomAria')}
+      className={`flex items-center gap-1 ${className}`}
+    >
+      <button
+        type="button"
+        data-testid="pro-structure-zoom-out"
+        aria-label={t('templates.pro.structure.zoomOut')}
+        title={t('templates.pro.structure.zoomOut')}
+        onClick={zoomOut}
+        className="cursor-pointer rounded-[var(--radius-sm)] border border-border bg-surface px-1.5 py-1 text-text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary"
+      >
+        <ZoomOut className="h-3 w-3" />
+      </button>
+      <span
+        data-testid="pro-structure-zoom-value"
+        aria-live="polite"
+        className="min-w-10 text-center text-[11px] tabular-nums text-text-muted"
+      >
+        {t('templates.pro.structure.zoomValue').replace('{percent}', String(zoomPercent))}
+      </span>
+      <button
+        type="button"
+        data-testid="pro-structure-zoom-in"
+        aria-label={t('templates.pro.structure.zoomIn')}
+        title={t('templates.pro.structure.zoomIn')}
+        onClick={zoomIn}
+        className="cursor-pointer rounded-[var(--radius-sm)] border border-border bg-surface px-1.5 py-1 text-text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary"
+      >
+        <ZoomIn className="h-3 w-3" />
+      </button>
+      <button
+        type="button"
+        data-testid="pro-structure-zoom-fit"
+        onClick={fitWidth}
+        className="cursor-pointer rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 text-[11px] text-text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary"
+      >
+        {t('templates.pro.structure.zoomFit')}
+      </button>
+    </div>
+  );
+
   if (graph.nodes.length === 0) {
     return (
       <p data-testid="pro-structure-empty" className="py-8 text-center text-xs text-text-muted">
@@ -599,7 +691,7 @@ export function ProStructureDiagram({
   }
 
   return (
-    <div data-testid="pro-structure" className="flex min-w-0 max-w-full flex-col gap-2">
+    <div data-testid="pro-structure" className="flex min-w-0 max-w-full flex-col gap-2" onKeyDown={onZoomKeyDown}>
       <div className="flex flex-wrap items-center gap-1">
         <div
           role="group"
@@ -626,7 +718,17 @@ export function ProStructureDiagram({
             );
           })}
         </div>
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex flex-wrap items-center gap-1">
+          {fullscreen ? null : renderZoomControls()}
+          <button
+            type="button"
+            data-testid="pro-structure-fullscreen-open"
+            onClick={() => setFullscreen(true)}
+            className="flex cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 text-[11px] text-text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <Maximize2 className="h-3 w-3" />
+            <span>{t('templates.pro.structure.fullscreenOpen')}</span>
+          </button>
           <button
             type="button"
             data-testid="pro-structure-expand-all"
@@ -646,7 +748,11 @@ export function ProStructureDiagram({
         </span>
       </div>
 
-      {view === 'list' ? renderList(graph) : renderCanvas(view)}
+      {fullscreen
+        ? null
+        : view === 'list'
+          ? renderList(graph, { fullscreen: false })
+          : renderCanvas(view, { fullscreen: false })}
 
       {view !== 'list' ? (
         <p data-testid="pro-structure-scroll-hint" className="text-[10px] leading-snug text-text-muted">
@@ -693,6 +799,33 @@ export function ProStructureDiagram({
           ))}
         </ul>
       </div>
+
+      <Dialog open={fullscreen} onOpenChange={setFullscreen}>
+        <DialogContent
+          data-testid="pro-structure-fullscreen"
+          aria-describedby={undefined}
+          onKeyDown={fullscreen ? undefined : onZoomKeyDown}
+          className="inset-0 left-0 top-0 flex h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-2 rounded-none border-0 p-3 sm:p-4"
+        >
+          <DialogTitle className="sr-only">{t('templates.pro.structure.fullscreenTitle')}</DialogTitle>
+          <div className="flex flex-wrap items-center gap-1 pr-10">
+            {renderZoomControls()}
+            <button
+              type="button"
+              data-testid="pro-structure-fullscreen-close"
+              onClick={() => setFullscreen(false)}
+              className="ml-auto flex cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 text-[11px] text-text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <Minimize2 className="h-3 w-3" />
+              <span>{t('templates.pro.structure.fullscreenClose')}</span>
+            </button>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col">
+            {view === 'list' ? renderList(graph, { fullscreen: true }) : renderCanvas(view, { fullscreen: true })}
+          </div>
+          <p className="text-[10px] leading-snug text-text-muted">{t('templates.pro.structure.zoomHint')}</p>
+        </DialogContent>
+      </Dialog>
 
       {renderDrawer()}
     </div>

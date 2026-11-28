@@ -3,10 +3,15 @@ import type { PolicyRef } from '../../src/shared/schemas/card';
 import { analyzeProConfig } from '../../src/web/components/templates/pro/pro-editor-model';
 import {
   buildStructureGraph,
+  clampStructureZoom,
   estimateTextWidth,
+  fitStructureZoom,
   hiddenNodeIds,
   layoutStructureGraph,
+  stepStructureZoom,
   STRUCTURE_LAYOUT,
+  STRUCTURE_ZOOM,
+  structureHorizontalBounds,
   truncateStructureLabel,
   type StructureGraph,
   type StructureNode,
@@ -276,6 +281,48 @@ rules:
     const brokenGraph = buildStructureGraph(broken.structure, broken.issues);
     const ruleSet = brokenGraph.nodes.find((node) => node.kind === 'rule' && node.name === 'does-not-exist');
     expect(ruleSet?.markers.map((marker) => marker.kind)).toContain('missing');
+  });
+});
+
+describe('B4-POLISH1 structure zoom', () => {
+  const contentWidth =
+    STRUCTURE_LAYOUT.padding * 2 +
+    STRUCTURE_LAYOUT.columnWidths.reduce((sum, value) => sum + value, 0) +
+    STRUCTURE_LAYOUT.columnGap * (STRUCTURE_LAYOUT.layerCount - 1);
+
+  it('steps by 15% and clamps to the allowed range', () => {
+    expect(contentWidth).toBe(764);
+    expect(stepStructureZoom(1, 1)).toBe(1.15);
+    expect(stepStructureZoom(1, -1)).toBe(0.85);
+    expect(clampStructureZoom(0.01)).toBe(STRUCTURE_ZOOM.min);
+    expect(clampStructureZoom(9)).toBe(STRUCTURE_ZOOM.max);
+    expect(clampStructureZoom(Number.NaN)).toBe(1);
+  });
+
+  it('fits the whole width inside the pane and never returns 0', () => {
+    expect(fitStructureZoom(600, contentWidth)).toBe(0.78);
+    expect(fitStructureZoom(2000, contentWidth)).toBe(2.5);
+    expect(fitStructureZoom(0, contentWidth)).toBe(1);
+    expect(fitStructureZoom(600, 0)).toBe(1);
+  });
+
+  it('measures the rightmost column, its toggle and both paddings for fit width', () => {
+    const layout = {
+      width: 764,
+      nodes: [
+        { x: 16, y: 0, width: 150, height: 30, collapsed: false, childCount: 1, node: {} },
+        { x: 608, y: 0, width: 140, height: 30, collapsed: false, childCount: 1, node: {} },
+      ],
+    } as unknown as Parameters<typeof structureHorizontalBounds>[0];
+    // 608 + 140 (full node) + 7 (collapse toggle) + 16 (right padding) = 771
+    expect(structureHorizontalBounds(layout)).toEqual({ minX: 0, maxX: 771, width: 771 });
+    expect(fitStructureZoom(600, structureHorizontalBounds(layout).width)).toBe(0.77);
+    // No nodes: fall back to the nominal layout width.
+    expect(structureHorizontalBounds({ width: 764, nodes: [] } as never)).toEqual({
+      minX: 0,
+      maxX: 764,
+      width: 764,
+    });
   });
 });
 

@@ -37,6 +37,7 @@ import { useToast } from '../../lib/toast';
 import { useTheme, type ThemePreference } from '../../theme/ThemeProvider';
 import { Badge } from '../ui/badge';
 import { ExperienceModeCard } from './ExperienceModeCard';
+import { geoCheckErrorMessage } from './geo-check-copy';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
@@ -772,7 +773,7 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
                       <span className="break-all font-mono text-[11px] text-text-muted">{check.url}</span>
                       <span className={check.ok ? 'text-success' : 'text-warning'}>
                         {check.ok ? t('settings.geoCheckOk') : t('settings.geoCheckFailed')}
-                        {check.ok ? '' : ` · ${check.error ?? ''}`}
+                        {check.ok ? '' : ` · ${geoCheckErrorMessage(check.error, t)}`}
                       </span>
                     </li>
                   ))}

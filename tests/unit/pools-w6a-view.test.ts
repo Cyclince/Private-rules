@@ -15,11 +15,13 @@ import {
   draftToCreateBody,
   draftToUpdateBody,
   duplicatePoolNames,
+  filterPoolsForList,
   poolHistoryTarget,
   poolToDraft,
   poolTypeLabelKey,
   splitPoolsByOrigin,
   summarizePoolCard,
+  unusedCustomPools,
   validatePoolDraft,
   type PoolDraft,
 } from '../../src/web/components/pools/pool-view';
@@ -237,5 +239,33 @@ describe('web history view helpers (B4-W6a)', () => {
       ['include', 'added', 'history.field.include'],
       ['exclude', 'removed', 'history.field.exclude'],
     ]);
+  });
+});
+
+describe('web node pool list: unused pools summary (B4-POLISH1)', () => {
+  const builtin = pool({ id: 'builtin:hk', origin: 'builtin', usedBy: [] });
+  const usedCustom = pool({ id: 'pool-used', usedBy: ['tpl-a'] });
+  const unusedA = pool({ id: 'pool-unused-a', usedBy: [] });
+  const unusedB = pool({ id: 'pool-unused-b', usedBy: [] });
+
+  it('counts only pools of your own that no template references', () => {
+    expect(unusedCustomPools([builtin, usedCustom, unusedA, unusedB]).map((item) => item.id)).toEqual([
+      'pool-unused-a',
+      'pool-unused-b',
+    ]);
+    // A built-in pool always counts as "shipped by the app", never as an unused custom pool.
+    expect(unusedCustomPools([builtin])).toEqual([]);
+  });
+
+  it('filters the list to exactly those pools when the summary row is active', () => {
+    const pools = [builtin, usedCustom, unusedA, unusedB];
+    const filtered = filterPoolsForList(pools, true);
+    expect(filtered.builtin).toEqual([]);
+    expect(filtered.custom.map((item) => item.id)).toEqual(['pool-unused-a', 'pool-unused-b']);
+    expect(filtered.custom).toHaveLength(unusedCustomPools(pools).length);
+    // Inactive filter keeps the normal two-section list.
+    const all = filterPoolsForList(pools, false);
+    expect(all.builtin.map((item) => item.id)).toEqual(['builtin:hk']);
+    expect(all.custom.map((item) => item.id)).toEqual(['pool-used', 'pool-unused-a', 'pool-unused-b']);
   });
 });

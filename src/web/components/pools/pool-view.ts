@@ -229,3 +229,25 @@ export function slotLabel(slotId: string, slotNames: ReadonlyMap<string, string>
 export function poolSourceCount(pool: Pick<PoolApiItem, 'sources'>): number {
   return pool.sources === 'all' ? 0 : pool.sources.length;
 }
+
+/**
+ * B4-POLISH1: pools of your own that no template references yet ("我建的节点池").
+ * Built-in pools are catalog entries the app always ships, so they never count here.
+ */
+export function unusedCustomPools(pools: readonly PoolApiItem[]): PoolApiItem[] {
+  return pools.filter((pool) => pool.origin !== 'builtin' && (pool.usedBy?.length ?? 0) === 0);
+}
+
+/**
+ * B4-POLISH1: list filter driven by the "有 N 个节点池没有被任何模板使用" summary row.
+ * Only the display is filtered; deleting in bulk still needs a back-end endpoint.
+ */
+export function filterPoolsForList(pools: readonly PoolApiItem[], unusedOnly: boolean): PoolGroups {
+  const groups = splitPoolsByOrigin(pools);
+  if (!unusedOnly) return groups;
+  const unusedIds = new Set(unusedCustomPools(pools).map((pool) => pool.id));
+  return {
+    builtin: [],
+    custom: groups.custom.filter((pool) => unusedIds.has(pool.id)),
+  };
+}

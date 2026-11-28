@@ -3,6 +3,8 @@ import {
   collectDashboardPages,
   inferOverviewTier,
   summarizeDashboardTemplates,
+  summarizeNodeSnapshot,
+  type DashboardAirportSubscription,
   type DashboardPublication,
   type DashboardTemplate,
 } from '../../src/web/lib/dashboard';
@@ -315,5 +317,65 @@ describe('overview card helpers', () => {
         3,
       ).map((region) => region.code),
     ).toEqual(['HK', 'JP', 'SG']);
+  });
+});
+
+describe('node distribution snapshot metadata (B4-POLISH1)', () => {
+  const nodes = {
+    nodeCount: 30,
+    lastFetchedAt: '2026-11-28T09:00:00',
+    regions: [{ count: 20 }, { count: 10 }],
+  };
+
+  function subscription(extra: Partial<DashboardAirportSubscription> = {}): DashboardAirportSubscription {
+    return {
+      publicationId: 'pub-a',
+      slotId: 'slot-main',
+      templateId: 'tpl-a',
+      label: '家庭配置 · 主机场',
+      nodeCount: 42,
+      needsRebind: false,
+      ...extra,
+    };
+  }
+
+  it('labels the snapshot time and reports a real mismatch instead of faking agreement', () => {
+    expect(summarizeNodeSnapshot({ nodes, subscriptions: [subscription()], templateId: 'tpl-a' })).toEqual({
+      snapshotAt: '2026-11-28T09:00:00',
+      snapshotTotal: 30,
+      fetchedTotal: 42,
+      mismatch: true,
+    });
+  });
+
+  it('is not a mismatch when both sources report the same total', () => {
+    expect(
+      summarizeNodeSnapshot({
+        nodes: { ...nodes, nodeCount: 30 },
+        subscriptions: [subscription({ nodeCount: 12 }), subscription({ slotId: 'slot-second', nodeCount: 18 })],
+        templateId: 'tpl-a',
+      }),
+    ).toMatchObject({ snapshotTotal: 30, fetchedTotal: 30, mismatch: false });
+  });
+
+  it('leaves the comparison unknown when a node count is missing', () => {
+    expect(
+      summarizeNodeSnapshot({ nodes, subscriptions: [subscription({ nodeCount: null })], templateId: 'tpl-a' }),
+    ).toMatchObject({ snapshotTotal: 30, fetchedTotal: null, mismatch: false });
+    expect(summarizeNodeSnapshot({ nodes: undefined, subscriptions: [subscription()], templateId: 'tpl-a' })).toEqual({
+      snapshotTotal: null,
+      fetchedTotal: 42,
+      mismatch: false,
+    });
+  });
+
+  it('ignores subscriptions of other templates', () => {
+    expect(
+      summarizeNodeSnapshot({
+        nodes,
+        subscriptions: [subscription({ templateId: 'tpl-other', nodeCount: 999 })],
+        templateId: 'tpl-a',
+      }),
+    ).toMatchObject({ snapshotTotal: 30, fetchedTotal: null, mismatch: false });
   });
 });

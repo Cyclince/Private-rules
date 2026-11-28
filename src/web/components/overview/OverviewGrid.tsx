@@ -20,6 +20,7 @@ import { api, formatApiError, readApiJson } from '../../lib/api';
 import { authMeQueryOptions, invalidateRulesets, rulesetsListQueryOptions } from '../../lib/query-core';
 import {
   dashboardOverviewQueryOptions,
+  summarizeNodeSnapshot,
   type DashboardAirportSubscription,
   type DashboardSummary,
   type DashboardTemplateCard,
@@ -32,6 +33,7 @@ import {
   templateClientAppId,
 } from '../../lib/overview-view';
 import { invalidatePublications, invalidateTemplates, templateSimpleQueryOptions } from '../../lib/query';
+import { formatMonthDayTime } from '../../lib/date';
 import { staggerStyle } from '../../lib/shared-element';
 import { useToast } from '../../lib/toast';
 import { AppIcon } from '../apps/AppIcon';
@@ -287,14 +289,66 @@ function AirportsCard({
   );
 }
 
-function NodesCard({ summary, index }: { summary: DashboardSummary | undefined; index: number }) {
-  const { t } = useI18n();
+function NodesCard({
+  summary,
+  index,
+  isTelegram,
+}: {
+  summary: DashboardSummary | undefined;
+  index: number;
+  isTelegram: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const { notify } = useToast();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const templateId = summary?.nodeTemplateId ?? null;
   const templateName = summary?.templates.find((template) => template.id === templateId)?.name;
   const nodesQuery = useQuery({ ...templateSimpleQueryOptions(templateId ?? ''), enabled: Boolean(templateId) });
   const regions = sortRegionBars(nodesQuery.data?.nodes.regions ?? []);
   const total = regions.reduce((sum, region) => sum + region.count, 0);
+
+  // B4-POLISH1: the chart comes from the template's cached node snapshot, while 「机场订阅健康」
+  // shows the node count of the latest subscription fetch. Label the snapshot so the two numbers
+  // cannot be mistaken for each other, and never force them to agree.
+  const snapshot = summarizeNodeSnapshot({
+    nodes: nodesQuery.data?.nodes,
+    subscriptions: summary?.airportSubscriptions ?? [],
+    templateId,
+  });
+  const snapshotTime = formatMonthDayTime(snapshot.snapshotAt);
+  const relatedSubscriptions = (summary?.airportSubscriptions ?? []).filter((item) => item.templateId === templateId);
+
+  // Reuse the airport-sync endpoint that already refreshes these snapshots; with no bound
+  // subscription there is nothing to fetch, so just read the cached view again.
+  const refreshSnapshot = useMutation({
+    mutationFn: async () => {
+      if (!templateId) return;
+      const targets = relatedSubscriptions.filter((item) => !item.needsRebind);
+      if (targets.length === 0) {
+        await nodesQuery.refetch();
+        return;
+      }
+      let lastError: unknown = null;
+      for (const item of targets) {
+        try {
+          await readApiJson(
+            await api.api.publications[':id'].slots[':slotId']['fetch-names'].$post({
+              param: { id: item.publicationId, slotId: item.slotId },
+            }),
+          );
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      if (lastError) throw lastError;
+    },
+    onSuccess: async () => {
+      await Promise.all([invalidatePublications(queryClient), invalidateTemplates(queryClient)]);
+      notify({ title: t('dashboard.nodesRefreshed'), variant: 'success' });
+    },
+    onError: (error) => notify({ title: formatApiError(error, locale), variant: 'danger' }),
+  });
 
   return (
     <OverviewCard
@@ -338,6 +392,34 @@ function NodesCard({ summary, index }: { summary: DashboardSummary | undefined; 
         <p className="text-xs text-text-muted" data-testid="overview-node-total">
           {t('dashboard.airportNodes').replace('{count}', String(total))}
         </p>
+      ) : null}
+      {templateId ? (
+        <div className="flex flex-col gap-1" data-testid="overview-node-snapshot-block">
+          <p className="text-xs text-text-muted" data-testid="overview-node-snapshot">
+            {snapshotTime
+              ? t('dashboard.nodesSnapshotAt').replace('{time}', snapshotTime)
+              : t('dashboard.nodesSnapshotMissing')}
+          </p>
+          {snapshot.mismatch ? (
+            <p className="text-xs text-warning" data-testid="overview-node-mismatch">
+              {t('dashboard.nodesMismatch')
+                .replace('{airport}', String(snapshot.fetchedTotal))
+                .replace('{snapshot}', String(snapshot.snapshotTotal))}
+            </p>
+          ) : null}
+          {snapshot.mismatch ? (
+            <button
+              type="button"
+              className={OUTLINE_BUTTON}
+              data-testid="overview-node-refresh"
+              disabled={refreshSnapshot.isPending || isTelegram}
+              onClick={() => refreshSnapshot.mutate()}
+            >
+              <RefreshCw className={refreshSnapshot.isPending ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
+              <span>{t(refreshSnapshot.isPending ? 'dashboard.nodesRefreshing' : 'dashboard.nodesRefresh')}</span>
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </OverviewCard>
   );
@@ -792,7 +874,7 @@ export function OverviewGrid() {
         {showQuickStart ? <QuickStartCard index={nextIndex()} /> : null}
         <MyLinksCard summary={summary} index={nextIndex()} />
         <AirportsCard summary={summary} index={nextIndex()} isTelegram={isTelegram} />
-        <NodesCard summary={summary} index={nextIndex()} />
+        <NodesCard summary={summary} index={nextIndex()} isTelegram={isTelegram} />
         <RulesCard index={nextIndex()} />
         <TemplatesCard summary={summary} index={nextIndex()} />
         <IssuesCard summary={summary} categories={categories} index={nextIndex()} />

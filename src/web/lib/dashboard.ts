@@ -297,3 +297,46 @@ export function dashboardOverviewQueryOptions(queryClient: QueryClient) {
     },
   });
 }
+
+export type NodeSnapshotMeta = {
+  /** Time of the newest cached node snapshot the chart is drawn from. */
+  snapshotAt?: string;
+  /** Nodes in that snapshot (the chart total), or null when nothing is cached. */
+  snapshotTotal: number | null;
+  /** Nodes reported by the latest subscription fetch for the same template, or null. */
+  fetchedTotal: number | null;
+  /** True only when both numbers are known and actually differ — never faked into agreement. */
+  mismatch: boolean;
+};
+
+/**
+ * B4-POLISH1: 「节点分布」 is drawn from the template's cached node snapshot, while
+ * 「机场订阅健康」 shows the node count of the latest subscription fetch. The two can
+ * legitimately differ, so the card labels the snapshot and offers a refresh instead of
+ * assuming they are the same number.
+ */
+export function summarizeNodeSnapshot(input: {
+  nodes:
+    | {
+        nodeCount: number | null;
+        lastFetchedAt?: string;
+        regions: ReadonlyArray<{ count: number }>;
+      }
+    | undefined;
+  subscriptions: readonly DashboardAirportSubscription[];
+  templateId: string | null;
+}): NodeSnapshotMeta {
+  const nodes = input.nodes;
+  const regionTotal = (nodes?.regions ?? []).reduce((sum, region) => sum + region.count, 0);
+  const snapshotTotal = nodes?.nodeCount ?? (regionTotal > 0 ? regionTotal : null);
+  const related = input.templateId ? input.subscriptions.filter((item) => item.templateId === input.templateId) : [];
+  const counts = related.map((item) => item.nodeCount).filter((count): count is number => typeof count === 'number');
+  const fetchedTotal =
+    related.length > 0 && counts.length === related.length ? counts.reduce((sum, count) => sum + count, 0) : null;
+  return {
+    ...(nodes?.lastFetchedAt ? { snapshotAt: nodes.lastFetchedAt } : {}),
+    snapshotTotal,
+    fetchedTotal,
+    mismatch: snapshotTotal !== null && fetchedTotal !== null && snapshotTotal !== fetchedTotal,
+  };
+}

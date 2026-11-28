@@ -812,3 +812,64 @@ export function truncateStructureLabel(label: string, maxWidth: number, fontSize
   }
   return `${kept}${ellipsis}`;
 }
+
+// --- zoom -------------------------------------------------------------------------------
+
+/**
+ * B4-POLISH1: the four layers need ~764 px, which a half-width editor pane cannot show.
+ * Zoom is a pure front-end concern (no dependency): the layout is unchanged, the SVG is
+ * simply drawn at `layout.width * zoom`.
+ */
+export const STRUCTURE_ZOOM = {
+  min: 0.35,
+  max: 2.5,
+  step: 0.15,
+  /** Reserved pixels on both sides when fitting the diagram into its container. */
+  fitPadding: 2,
+} as const;
+
+export function clampStructureZoom(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  const rounded = Math.round(value * 100) / 100;
+  return Math.min(STRUCTURE_ZOOM.max, Math.max(STRUCTURE_ZOOM.min, rounded));
+}
+
+/** One +/- press; `direction` 1 zooms in, -1 zooms out. */
+export function stepStructureZoom(current: number, direction: 1 | -1): number {
+  return clampStructureZoom(current + direction * STRUCTURE_ZOOM.step);
+}
+
+/** Zoom that makes the whole diagram width visible inside `availableWidth`. */
+export function fitStructureZoom(availableWidth: number, contentWidth: number): number {
+  if (!Number.isFinite(availableWidth) || !Number.isFinite(contentWidth)) return 1;
+  if (availableWidth <= 0 || contentWidth <= 0) return 1;
+  return clampStructureZoom((availableWidth - STRUCTURE_ZOOM.fitPadding * 2) / contentWidth);
+}
+
+export type StructureHorizontalBounds = {
+  /** Left edge of the area that must stay visible (always includes the layout padding). */
+  minX: number;
+  /** Right edge: the rightmost node, its collapse toggle and the right padding. */
+  maxX: number;
+  width: number;
+};
+
+/**
+ * B4-POLISH1: 「适配宽度」 must keep every column fully visible, so measure the real drawn
+ * extent instead of trusting the nominal layout width alone: each node's full width, the
+ * collapse toggle drawn just outside it (radius 7), and the padding on both sides.
+ */
+export function structureHorizontalBounds(layout: Pick<StructureLayout, 'nodes' | 'width'>): StructureHorizontalBounds {
+  const padding = STRUCTURE_LAYOUT.padding;
+  const toggleReach = 7;
+  let rightmost = Number.NEGATIVE_INFINITY;
+  for (const item of layout.nodes) {
+    rightmost = Math.max(rightmost, item.x + item.width + (item.childCount > 0 ? toggleReach : 0));
+  }
+  if (!Number.isFinite(rightmost)) {
+    return { minX: 0, maxX: layout.width, width: layout.width };
+  }
+  const minX = Math.max(0, Math.min(...layout.nodes.map((item) => item.x)) - padding);
+  const maxX = Math.max(rightmost + padding, layout.width);
+  return { minX, maxX, width: Math.max(1, maxX - minX) };
+}

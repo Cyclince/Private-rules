@@ -6,10 +6,11 @@ import type { PoolApiItem } from '../../application/pools';
 import { SectionSubNav } from '../components/layout/SectionSubNav';
 import {
   duplicatePoolNames,
+  filterPoolsForList,
   poolKindLabelKey,
   poolTypeLabelKey,
-  splitPoolsByOrigin,
   summarizePoolCard,
+  unusedCustomPools,
 } from '../components/pools/pool-view';
 import { buildPoolFilterChips, poolFilterChipLabel } from '../components/pools/pool-filter-summary';
 import { Badge } from '../components/ui/badge';
@@ -40,10 +41,13 @@ function PoolsListPage() {
   const inTelegram = isTelegramSession(authQuery.data);
   const listQuery = useQuery(poolsListQueryOptions());
   const [createOpen, setCreateOpen] = useState(false);
+  const [unusedOnly, setUnusedOnly] = useState(false);
 
   const pools = listQuery.data?.pools ?? [];
-  const groups = splitPoolsByOrigin(pools);
+  const unusedPools = unusedCustomPools(pools);
   const duplicateNames = duplicatePoolNames(pools);
+  // "有 N 个..." row (B4-POLISH1): a display filter only — bulk delete needs a back-end API.
+  const groups = filterPoolsForList(pools, unusedOnly);
 
   const openPool = (pool: PoolApiItem) => {
     void navigate({ to: '/templates/pools/$id', params: { id: pool.id } });
@@ -191,6 +195,35 @@ function PoolsListPage() {
         )}
       </div>
 
+      {!listQuery.isLoading && !listQuery.isError && unusedPools.length > 0 ? (
+        <div
+          data-testid="pools-unused-summary"
+          className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-border bg-surface-muted/50 px-3 py-2"
+        >
+          <button
+            type="button"
+            data-testid="pools-unused-filter"
+            aria-pressed={unusedOnly}
+            onClick={() => setUnusedOnly((current) => !current)}
+            className={`cursor-pointer rounded-[var(--radius-sm)] px-1 text-xs font-medium underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-primary ${
+              unusedOnly ? 'text-primary' : 'text-text'
+            }`}
+          >
+            {t('pools.unusedSummary').replace('{count}', String(unusedPools.length))}
+          </button>
+          {unusedOnly ? (
+            <button
+              type="button"
+              data-testid="pools-unused-show-all"
+              onClick={() => setUnusedOnly(false)}
+              className="ml-auto cursor-pointer rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-0.5 text-[11px] text-text-muted hover:text-text"
+            >
+              {t('pools.unusedShowAll')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {listQuery.isLoading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           <div className="h-48 animate-pulse rounded-[var(--radius-lg)] bg-surface-muted" />
@@ -201,7 +234,11 @@ function PoolsListPage() {
         <EmptyState title={t('common.refresh')} description={t('error.INTERNAL')} />
       ) : (
         <div className="flex flex-col gap-5">
-          <section className="flex flex-col gap-3" data-testid="pools-builtin-section">
+          <section
+            className={`flex flex-col gap-3 ${unusedOnly ? 'hidden' : ''}`}
+            data-testid="pools-builtin-section"
+            aria-hidden={unusedOnly}
+          >
             <div className="flex flex-col gap-0.5">
               <h2 className="text-base font-semibold text-text">{t('pools.builtinGroup')}</h2>
               <p className="text-xs text-text-muted">{t('pools.builtinGroupHint')}</p>
@@ -214,7 +251,11 @@ function PoolsListPage() {
           <section className="flex flex-col gap-3" data-testid="pools-custom-section">
             <div className="flex flex-col gap-0.5">
               <h2 className="text-base font-semibold text-text">{t('pools.customGroup')}</h2>
-              <p className="text-xs text-text-muted">{t('pools.customGroupHint')}</p>
+              <p className="text-xs text-text-muted">
+                {unusedOnly
+                  ? t('pools.unusedSummary').replace('{count}', String(unusedPools.length))
+                  : t('pools.customGroupHint')}
+              </p>
             </div>
             {groups.custom.length === 0 ? (
               <p
