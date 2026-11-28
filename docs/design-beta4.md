@@ -264,7 +264,7 @@ v2fly/domain-list-community（MIT）共有 1558 个列表，其中 121 个是 `c
 
 1. （调研见 `docs/research/rule-type-support-2026-11.md`）建一张「客户端 × 规则类型」支持矩阵（`src/shared/rule-type-support.ts`），每格写明支持 / 不支持（忽略） / 不支持（报错），并注明官方来源。
 2. 规则集输出时，按矩阵**静默丢弃**不支持的行，并写入兼容性报告。这一做法沿用 Loon/QX 的现状。规则集详情页显示「此规则在 X 客户端中被跳过」。
-3. 同时覆盖 iOS 与 macOS 的客户端（Surge、Stash、Egern、sing-box）：默认链接按 iOS 安全输出。需要保留 PROCESS-NAME 的桌面用户，可另取一个桌面专用链接，具体形式等调研结果出来后定。
+3. 同时覆盖 iOS 与 macOS 的客户端：Surge 与 Stash 的官方文档写明 iOS 版会忽略进程规则，所以 `-surge.list` 和 `.yaml`（`.yaml` 也供给 mihomo 系桌面客户端）**保留** PROCESS-NAME，不另设桌面专用链接。Shadowrocket、Egern、Loon、QX、sing-box 没有官方支持依据，一律 drop。（实施中修正，2026-11-28）
 4. 模板编译器（完整配置）使用同一张矩阵，避免同类问题。
 5. 回归测试：对每个客户端，断言其输出中不含矩阵标为不支持的类型。1.0.7 黄金文件不受影响，因为 1.0.7 数据中不存在这些新类型；如有差异，按有意改动逐条列出。
 
