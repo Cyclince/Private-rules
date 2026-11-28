@@ -168,6 +168,10 @@ export type ClientPatches = z.output<typeof clientPatchesSchema>;
 /** Complete intermediate structure of a template body (design §10.2, beta.3 §2/§3). */
 export const templateBodySchema = z.object({
   slots: z.array(nodeSlotSchema),
+  /** Ordered pool references (`node_pools.id` or `builtin:<key>`, beta.4 P1b). */
+  poolRefs: z.array(z.string().trim().min(1)).optional(),
+  /** Maps `poolRefs` entries whose template-local `pool.id` differs from the referenced object ID. */
+  poolLocalIds: z.record(z.string().trim().min(1), z.string().trim().min(1)).optional(),
   /** Generic node pool definitions (design §3). Preferred over legacy `regionGroups`. */
   pools: z.array(nodePoolSchema).optional(),
   /** Legacy region-based node groups retained for backward read compatibility. */
@@ -378,6 +382,8 @@ export type TemplateRecord = z.output<typeof templateSchema>;
 export const backupTemplateBodySchema = z
   .object({
     slots: z.array(nodeSlotSchema).optional(),
+    poolRefs: z.array(z.string().trim().min(1)).optional(),
+    poolLocalIds: z.record(z.string().trim().min(1), z.string().trim().min(1)).optional(),
     pools: z.array(nodePoolSchema).optional(),
     regionGroups: z.array(regionGroupSchema).optional(),
     cards: z.array(templateCardRefSchema).optional(),

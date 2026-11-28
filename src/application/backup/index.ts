@@ -1,4 +1,5 @@
 import { asc } from 'drizzle-orm';
+import { getBuiltinPoolByKey, isBuiltinPoolRef, parseBuiltinPoolRef } from '../../builtin/pools';
 import {
   createRepositories,
   resolveSettingsPatch,
@@ -9,7 +10,7 @@ import { appCards, builtinEdits, nodePools, publications, templates } from '../.
 import { id, slugify } from '../../domain/rules/slug';
 import { diffSnapshotObjects } from '../../domain/snapshots';
 import { applyOverlay } from '../../domain/templates/overlay';
-import { serializeTemplateBodyForStorage } from '../../domain/templates/pools';
+import { resolvePoolsFromRefs, serializeTemplateBodyForStorage } from '../../domain/templates/pools';
 import { AppError } from '../../shared/errors';
 import {
   BACKUP_FORMAT_VERSION,
@@ -23,6 +24,7 @@ import {
   type BackupSnapshot,
   type BackupTemplate,
 } from '../../shared/schemas/backup';
+import { nodePoolBodySchema, type NodePoolRecord } from '../../shared/schemas/pool';
 import { templateBodySchema, templateOverlaySchema, type TemplateOverlayOp } from '../../shared/schemas/template';
 import type { TemplateClientId } from '../../shared/clients';
 import type { Env } from '../../types';
@@ -288,6 +290,18 @@ export type ImportBackupOptions = {
   beforeRestoreSummary?: string;
 };
 
+type PreparedNodePoolForImport = {
+  id: string;
+  slug: string;
+  name: string;
+  icon: string | null;
+  bodyJson: string;
+  origin: 'user';
+  createdAt: string;
+  updatedAt: string;
+  record: NodePoolRecord;
+};
+
 type PreparedTemplateForImport = {
   templateId: string;
   slug: string;
@@ -328,10 +342,11 @@ export async function importBackupWithMetadata(
   const { parsed: data, summary } = validateBackupPayload(input);
   const timestamp = now();
   const repos = createRepositories(env.DB);
-  const [preImportRawBackup, existingTemplates, existingPublications] = await Promise.all([
+  const [preImportRawBackup, existingTemplates, existingPublications, existingNodePools] = await Promise.all([
     getBackupData(env, { includeSnapshots: false }),
     repos.templates.listAll(),
     repos.publications.listAll(),
+    repos.nodePools.listAll(),
   ]);
   const preImportBackup: ExportedBackup = {
     ...preImportRawBackup,
@@ -341,8 +356,62 @@ export async function importBackupWithMetadata(
   };
   const settings = resolveSettingsPatch(await repos.settings.getAll(), data.settings);
 
-  // 1. Precompute imported templates & snapshots so ALL pin references can be
-  //    validated atomically BEFORE creating or executing any write statements.
+  // 1. Precompute imported nodePools, templates & snapshots so ALL references
+  //    (poolRefs + publication pins) are validated atomically BEFORE any DB write.
+  const willReplaceNodePools = data.nodePools !== undefined || !summary.preservesExistingTemplatesAndCards;
+  const preparedNodePools: PreparedNodePoolForImport[] = [];
+  const postImportNodePoolById = new Map<string, NodePoolRecord>();
+
+  if (willReplaceNodePools) {
+    for (const pool of data.nodePools ?? []) {
+      const poolId = pool.id || id('pool');
+      const createdAt = pool.createdAt ?? timestamp;
+      const updatedAt = pool.updatedAt ?? timestamp;
+      const parsedPoolBody = nodePoolBodySchema.safeParse(pool.body);
+      const record: NodePoolRecord = parsedPoolBody.success
+        ? {
+            id: poolId,
+            slug: pool.slug,
+            name: pool.name,
+            ...(pool.icon ? { icon: pool.icon } : {}),
+            ...parsedPoolBody.data,
+            origin: 'user',
+            createdAt,
+            updatedAt,
+          }
+        : {
+            id: poolId,
+            slug: pool.slug,
+            name: pool.name,
+            ...(pool.icon ? { icon: pool.icon } : {}),
+            sources: 'all',
+            kind: 'all',
+            type: 'url-test',
+            hidden: true,
+            origin: 'user',
+            createdAt,
+            updatedAt,
+          };
+      preparedNodePools.push({
+        id: poolId,
+        slug: pool.slug,
+        name: pool.name,
+        icon: pool.icon ?? null,
+        bodyJson: JSON.stringify(pool.body),
+        origin: 'user',
+        createdAt,
+        updatedAt,
+        record,
+      });
+      postImportNodePoolById.set(poolId, record);
+    }
+  } else {
+    for (const pool of existingNodePools) {
+      postImportNodePoolById.set(pool.id, pool);
+    }
+  }
+
+  const poolRefProblems: string[] = [];
   const preparedTemplates: PreparedTemplateForImport[] = [];
   const preparedTemplateById = new Map<string, PreparedTemplateForImport>();
 
@@ -356,10 +425,43 @@ export async function importBackupWithMetadata(
           ? { ...template.baseBody, output: template.output }
           : template.baseBody;
       const parsedBody = templateBodySchema.safeParse(baseBody);
-      const resolvedBody = parsedBody.success ? applyOverlay(parsedBody.data, template.overlay).resolved : baseBody;
+
+      let effectiveBaseBody = parsedBody.success ? parsedBody.data : baseBody;
+      if (parsedBody.success && parsedBody.data.poolRefs) {
+        let refsValid = true;
+        for (const ref of parsedBody.data.poolRefs) {
+          if (isBuiltinPoolRef(ref)) {
+            const key = parseBuiltinPoolRef(ref);
+            if (!key || !getBuiltinPoolByKey(key)) {
+              poolRefProblems.push(`模板 ${template.slug} 引用了不存在的内置节点池 ${ref}`);
+              refsValid = false;
+            }
+          } else if (!postImportNodePoolById.has(ref)) {
+            poolRefProblems.push(`模板 ${template.slug} 引用了不存在的节点池 ${ref}`);
+            refsValid = false;
+          }
+        }
+        if (refsValid) {
+          effectiveBaseBody = {
+            ...parsedBody.data,
+            pools: resolvePoolsFromRefs({
+              poolRefs: parsedBody.data.poolRefs,
+              poolLocalIds: parsedBody.data.poolLocalIds,
+              customPoolsById: postImportNodePoolById,
+              fallbackInlinePools: parsedBody.data.pools,
+            }),
+          };
+        }
+      }
+
+      const resolvedBody = parsedBody.success
+        ? applyOverlay(effectiveBaseBody as ReturnType<typeof templateBodySchema.parse>, template.overlay).resolved
+        : effectiveBaseBody;
       const storedBaseBodyJson = parsedBody.success
-        ? serializeTemplateBodyForStorage(parsedBody.data, { slug: template.slug })
-        : JSON.stringify(baseBody);
+        ? serializeTemplateBodyForStorage(effectiveBaseBody as ReturnType<typeof templateBodySchema.parse>, {
+            slug: template.slug,
+          })
+        : JSON.stringify(effectiveBaseBody);
       const storedResolvedBodyJson = parsedBody.success
         ? serializeTemplateBodyForStorage(resolvedBody as ReturnType<typeof templateBodySchema.parse>, {
             slug: template.slug,
@@ -385,6 +487,13 @@ export async function importBackupWithMetadata(
     }
   } else {
     for (const tpl of existingTemplates) {
+      if (willReplaceNodePools && tpl.baseBody.poolRefs) {
+        for (const ref of tpl.baseBody.poolRefs) {
+          if (!isBuiltinPoolRef(ref) && !postImportNodePoolById.has(ref)) {
+            poolRefProblems.push(`现有模板 ${tpl.slug} 引用的节点池 ${ref} 不在新导入的节点池集合中`);
+          }
+        }
+      }
       const resolved = applyOverlay(tpl.baseBody, tpl.overlay).resolved;
       const storedResolvedBodyJson = serializeTemplateBodyForStorage(resolved, { slug: tpl.slug });
       preparedTemplateById.set(tpl.id, {
@@ -563,8 +672,9 @@ export async function importBackupWithMetadata(
     }
   }
 
-  if (pinProblems.length > 0) {
-    throw new BackupValidationError(pinProblems);
+  const allValidationProblems = [...poolRefProblems, ...pinProblems];
+  if (allValidationProblems.length > 0) {
+    throw new BackupValidationError(allValidationProblems);
   }
 
   const statements = [
@@ -781,22 +891,13 @@ export async function importBackupWithMetadata(
   }
 
   // Restore nodePools & builtinEdits when provided, or treat missing as empty on full v2 restores.
-  if (data.nodePools !== undefined || !summary.preservesExistingTemplatesAndCards) {
+  if (willReplaceNodePools) {
     statements.push(env.DB.prepare('DELETE FROM node_pools'));
-    for (const pool of data.nodePools ?? []) {
+    for (const pool of preparedNodePools) {
       statements.push(
         env.DB.prepare(
           'INSERT INTO node_pools (id, slug, name, icon, body, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        ).bind(
-          pool.id || id('pool'),
-          pool.slug,
-          pool.name,
-          pool.icon ?? null,
-          JSON.stringify(pool.body),
-          pool.origin ?? 'user',
-          pool.createdAt ?? timestamp,
-          pool.updatedAt ?? timestamp,
-        ),
+        ).bind(pool.id, pool.slug, pool.name, pool.icon, pool.bodyJson, pool.origin, pool.createdAt, pool.updatedAt),
       );
     }
   }

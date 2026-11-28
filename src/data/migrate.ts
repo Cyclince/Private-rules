@@ -1,6 +1,8 @@
 import type { DatabasePort } from '../application/ports/database';
+import { migrateTemplateInlinePools } from './migrate-pools';
 import {
   BASELINE_MIGRATION_NAME,
+  BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
   LEGACY_BASELINE_COLUMNS,
   LEGACY_CATCHUP_ALTER_COLUMNS,
   LEGACY_CATCHUP_TABLES,
@@ -360,6 +362,9 @@ export async function migrateDatabase(
     const appliedNow: string[] = [];
     for (const migration of pending) {
       await executeMigration(database, migration, hasD1MigrationsTable);
+      if (migration.name === BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME) {
+        await migrateTemplateInlinePools(database);
+      }
       appliedNow.push(migration.name);
     }
 
@@ -372,6 +377,8 @@ export async function migrateDatabase(
     await releaseMigrationLock(database, ownerId);
   }
 }
+
+export { migrateTemplateInlinePools, type PoolMigrationResult } from './migrate-pools';
 
 /**
  * Deduplicates migration execution per database instance within a single

@@ -57,6 +57,7 @@ import type {
 import type { Env } from '../../types';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
+import { prepareTemplatePoolsForSave } from '../pools';
 import { now } from '../rulesets';
 import { recordSnapshot } from '../snapshots';
 
@@ -350,9 +351,14 @@ export async function createTemplate(
   const rawBaseBody: TemplateBody = structuredClone(input.baseBody ?? starter?.baseBody ?? DEFAULT_BLANK_BODY);
   if (input.groupMode) rawBaseBody.groupMode = input.groupMode;
   if (input.output) rawBaseBody.output = input.output;
-  const baseBody = prepareTemplateBodyForStorage(rawBaseBody, {
-    starterTier: input.starterTier,
-    slug: input.slug || starter?.slug || name,
+  const timestamp = now();
+  const slug = await resolveUniqueTemplateSlug(env, input.slug || starter?.slug || name, Boolean(input.slug));
+  const baseBody = await prepareTemplatePoolsForSave(env, rawBaseBody, {
+    hints: {
+      starterTier: input.starterTier,
+      slug,
+    },
+    timestamp,
   });
   const overlay: TemplateOverlay = input.overlay ?? [];
 
@@ -360,12 +366,10 @@ export async function createTemplate(
   assertValidModuleCombination(applied.resolved);
   const resolvedBody = prepareTemplateBodyForStorage(applied.resolved, {
     starterTier: input.starterTier,
-    slug: input.slug || starter?.slug || name,
+    slug,
   });
 
   const templateId = id('tpl');
-  const slug = await resolveUniqueTemplateSlug(env, input.slug || starter?.slug || name, Boolean(input.slug));
-  const timestamp = now();
 
   const repos = createRepositories(env.DB);
   await repos.templates.create({
@@ -430,8 +434,13 @@ export async function updateTemplate(
   const nextBaseKind = patch.baseKind ?? existing.baseKind;
   const nextBaseSourceUrl =
     patch.baseSourceUrl === undefined ? (existing.baseSourceUrl ?? null) : patch.baseSourceUrl?.trim() || null;
+  const timestamp = now();
   const nextBaseBody = patch.baseBody
-    ? prepareTemplateBodyForStorage(patch.baseBody, { slug: nextSlug })
+    ? await prepareTemplatePoolsForSave(env, patch.baseBody, {
+        existingBody: existing.baseBody,
+        hints: { slug: nextSlug },
+        timestamp,
+      })
     : existing.baseBody;
   const nextOverlay = patch.overlay ?? existing.overlay;
 
@@ -444,8 +453,6 @@ export async function updateTemplate(
   if (nextName !== existing.name) changedFields.unshift('name');
   if (nextDescription !== existing.description) changedFields.unshift('description');
   if (nextSlug !== existing.slug) changedFields.unshift('slug');
-
-  const timestamp = now();
 
   await repos.templates.saveSnapshotState({
     id: existing.id,
@@ -586,7 +593,10 @@ export async function importTemplate(
   const templateName = input.name?.trim() || imported.name;
   const slug = await resolveUniqueTemplateSlug(env, input.slug || templateName, Boolean(input.slug));
 
-  const storedImportedBody = prepareTemplateBodyForStorage(imported.body, { slug });
+  const storedImportedBody = await prepareTemplatePoolsForSave(env, imported.body, {
+    hints: { slug },
+    timestamp,
+  });
 
   await repos.templates.create({
     id: templateId,
@@ -688,8 +698,14 @@ export async function rebaseTemplate(
   assertValidModuleCombination(finalResolved);
   const previousResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
   const timestamp = now();
-  const storedBaseBody = prepareTemplateBodyForStorage(normalizedBaseBody, { slug: existing.slug });
-  const storedResolvedBody = prepareTemplateBodyForStorage(finalResolved, { slug: existing.slug });
+  const storedBaseBody = await prepareTemplatePoolsForSave(env, normalizedBaseBody, {
+    existingBody: existing.baseBody,
+    hints: { slug: existing.slug },
+    timestamp,
+  });
+  const storedResolvedBody = prepareTemplateBodyForStorage(applyOverlay(storedBaseBody, nextOverlay).resolved, {
+    slug: existing.slug,
+  });
   const changedFields = diffSnapshotObjects(previousResolved, storedResolvedBody).changedFields;
 
   await repos.templates.saveSnapshotState({
@@ -775,7 +791,11 @@ export async function restoreTemplateVersion(
   });
 
   const timestamp = now();
-  const restoredBody = structuredClone(target.resolvedBody);
+  const restoredBody = await prepareTemplatePoolsForSave(env, target.resolvedBody, {
+    existingBody: existing.baseBody,
+    hints: { slug: existing.slug },
+    timestamp,
+  });
 
   await repos.templates.saveSnapshotState({
     id: existing.id,

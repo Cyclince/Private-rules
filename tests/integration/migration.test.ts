@@ -795,10 +795,10 @@ describe('1.1.0 schema and migrations', () => {
             .first<{ pinned_version: number | null; pinned_snapshot_id: string | null }>(),
         ).toEqual({ pinned_version: 1, pinned_snapshot_id: 'tv:tpl_beta3:1' });
 
-        // template_versions rows are copied deterministically into snapshots
+        // template_versions rows are copied deterministically into snapshots (+ Step 3 pool migration snapshot)
         const snaps = await db
           .prepare(
-            'SELECT id, kind, object_id, created_at, reason, summary, body, pinned FROM snapshots ORDER BY created_at ASC',
+            'SELECT id, kind, object_id, created_at, reason, summary, body, pinned FROM snapshots ORDER BY created_at ASC, rowid ASC',
           )
           .all<{
             id: string;
@@ -810,7 +810,8 @@ describe('1.1.0 schema and migrations', () => {
             body: string;
             pinned: number;
           }>();
-        expect(snaps.results).toEqual([
+        expect(snaps.results).toHaveLength(3);
+        expect(snaps.results?.slice(0, 2)).toEqual([
           {
             id: 'tv:tpl_beta3:1',
             kind: 'template',
@@ -832,6 +833,15 @@ describe('1.1.0 schema and migrations', () => {
             pinned: 0,
           },
         ]);
+        expect(snaps.results?.[2]).toMatchObject({
+          id: 'pool-migrate:tpl_beta3',
+          kind: 'template',
+          object_id: 'tpl_beta3',
+          reason: 'migrate',
+          summary: '迁移节点池引用',
+          pinned: 0,
+        });
+        expect(await db.prepare('SELECT COUNT(*) AS c FROM node_pools').first<{ c: number }>()).toEqual({ c: 1 });
 
         // Reentrancy: delete 0004 tracking row and re-run -> zero errors, zero duplicate rows
         await db
@@ -843,7 +853,8 @@ describe('1.1.0 schema and migrations', () => {
           upgradedFromLegacy: false,
           applied: [BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME],
         });
-        expect(await db.prepare('SELECT COUNT(*) AS c FROM snapshots').first<{ c: number }>()).toEqual({ c: 2 });
+        expect(await db.prepare('SELECT COUNT(*) AS c FROM snapshots').first<{ c: number }>()).toEqual({ c: 3 });
+        expect(await db.prepare('SELECT COUNT(*) AS c FROM node_pools').first<{ c: number }>()).toEqual({ c: 1 });
         // Second call is an immediate no-op
         expect(await migrateDatabase(db)).toEqual({ upgradedFromLegacy: false, applied: [] });
 

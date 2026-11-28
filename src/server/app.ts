@@ -13,6 +13,7 @@ import { catalogRoutes } from './routes/catalog';
 import { healthRoutes } from './routes/health';
 import { legacyAliasRoutes } from './routes/legacy-aliases';
 import { linksRoutes } from './routes/links';
+import { poolRoutes } from './routes/pools';
 import { publicationRoutes } from './routes/publications';
 import { rulesetRoutes } from './routes/rulesets';
 import { settingsRoutes } from './routes/settings';
@@ -47,6 +48,7 @@ export function createApp() {
     .route('/', syncRoutes)
     .route('/', catalogRoutes)
     .route('/', cardRoutes)
+    .route('/', poolRoutes)
     .route('/', templateRoutes)
     .route('/', snapshotRoutes)
     .route('/', publicationRoutes)

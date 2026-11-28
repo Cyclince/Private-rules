@@ -5,6 +5,7 @@ import { CardsRepository } from './cards';
 import { CatalogRepository } from './catalog';
 import { IconPacksRepository } from './icon-packs';
 import { NodeBindingsRepository } from './node-bindings';
+import { NodePoolsRepository } from './node-pools';
 import { NodeSnapshotsRepository } from './node-snapshots';
 import { PublicationsRepository } from './publications';
 import { RateLimitsRepository } from './rate-limits';
@@ -31,6 +32,7 @@ export type Repositories = {
   templates: TemplatesRepository;
   snapshots: SnapshotsRepository;
   publications: PublicationsRepository;
+  nodePools: NodePoolsRepository;
   nodeBindings: NodeBindingsRepository;
   nodeSnapshots: NodeSnapshotsRepository;
 };
@@ -52,6 +54,7 @@ export function createRepositories(database: DatabasePort): Repositories {
     templates: new TemplatesRepository(db, database),
     snapshots: new SnapshotsRepository(db, database),
     publications: new PublicationsRepository(db, database),
+    nodePools: new NodePoolsRepository(db, database),
     nodeBindings: new NodeBindingsRepository(db, database),
     nodeSnapshots: new NodeSnapshotsRepository(db, database),
   };
@@ -62,6 +65,7 @@ export * from './cards';
 export * from './catalog';
 export * from './icon-packs';
 export * from './node-bindings';
+export * from './node-pools';
 export * from './node-snapshots';
 export * from './publications';
 export * from './rate-limits';

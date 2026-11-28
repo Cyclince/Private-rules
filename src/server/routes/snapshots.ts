@@ -39,6 +39,14 @@ export const snapshotRoutes = new Hono<AppBindings>()
     const result = await restoreSnapshot(c.env, c.req.param('id'));
     if (result.kind === 'template') {
       await purgePublicationCacheForTemplate(c.env, result.objectId);
+    } else if (result.kind === 'pool') {
+      if (result.updatedTemplateIds && result.updatedTemplateIds.length > 0) {
+        for (const templateId of result.updatedTemplateIds) {
+          await purgePublicationCacheForTemplate(c.env, templateId);
+        }
+      } else {
+        await purgeAllPublicationCaches(c.env);
+      }
     } else if (result.kind === 'card') {
       await purgeAllPublicationCaches(c.env);
     } else {

@@ -39,6 +39,7 @@ import {
 import type { ComplexityTier, NodeSlot, TemplateBody, TemplateRecord } from '../../shared/schemas/template';
 import type { Env } from '../../types';
 import { loadCardLookup } from '../cards';
+import { prepareTemplatePoolsForSave } from '../pools';
 import { bindingAad, snapshotAad } from '../publications/nodes';
 import { now } from '../rulesets';
 import { recordSnapshot } from '../snapshots';
@@ -784,6 +785,12 @@ export async function patchSimpleTemplateView(
   });
 
   const timestamp = now();
+  const dualWrittenBody = await prepareTemplatePoolsForSave(env, patched.body, {
+    existingBody: existing.baseBody,
+    hints: { slug: existing.slug },
+    timestamp,
+  });
+
   for (const card of patched.generatedCards) {
     const alreadyExists = await repos.cards.findById(card.id);
     if (alreadyExists) continue;
@@ -808,7 +815,7 @@ export async function patchSimpleTemplateView(
 
   const nextName = input.name?.trim() || existing.name;
   const previousResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
-  const changedFields = diffSnapshotObjects(previousResolved, patched.body).changedFields;
+  const changedFields = diffSnapshotObjects(previousResolved, dualWrittenBody).changedFields;
   if (nextName !== existing.name) changedFields.unshift('name');
 
   await repos.templates.saveSnapshotState({
@@ -818,7 +825,7 @@ export async function patchSimpleTemplateView(
     description: existing.description,
     baseKind: existing.baseKind,
     baseSourceUrl: existing.baseSourceUrl ?? null,
-    baseBody: JSON.stringify(patched.body),
+    baseBody: JSON.stringify(dualWrittenBody),
     overlay: '[]',
     updatedAt: timestamp,
   });
@@ -827,7 +834,7 @@ export async function patchSimpleTemplateView(
     kind: 'template',
     objectId: existing.id,
     reason: 'save',
-    body: patched.body,
+    body: dualWrittenBody,
     summary: input.note?.trim() || summarizeChangedFields(changedFields),
     createdAt: timestamp,
   });

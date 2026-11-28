@@ -184,6 +184,68 @@ export const BUILTIN_STATIC_POOLS: readonly NodePool[] = [
   ...STABILITY_POOLS,
 ];
 
+export const BUILTIN_POOL_PREFIX = 'builtin:' as const;
+
+export type BuiltinPoolEntry = {
+  key: string;
+  ref: string;
+  pool: NodePool;
+};
+
+/**
+ * Stable keys for every static built-in pool preset (`builtin:<key>`).
+ * Keys match `spec-beta4-p1-blocks.md` §1.2 / §4 (`builtin:hk`, `builtin:all-auto`, etc.).
+ */
+export const BUILTIN_POOL_ENTRIES: readonly BuiltinPoolEntry[] = [
+  { key: 'all-auto', ref: 'builtin:all-auto', pool: ALL_AUTO_POOL },
+  { key: 'all-manual', ref: 'builtin:all-manual', pool: ALL_MANUAL_POOL },
+  ...REGION_POOLS.map((pool) => {
+    const key = (pool.region ?? pool.id.replace(/^region-/i, '')).toLowerCase();
+    return { key, ref: `${BUILTIN_POOL_PREFIX}${key}`, pool };
+  }),
+  { key: 'trait-low-rate', ref: 'builtin:trait-low-rate', pool: LOW_RATE_POOL },
+  { key: 'trait-residential', ref: 'builtin:trait-residential', pool: RESIDENTIAL_POOL },
+  { key: 'trait-dedicated', ref: 'builtin:trait-dedicated', pool: DEDICATED_POOL },
+  { key: 'trait-gaming', ref: 'builtin:trait-gaming', pool: GAMING_POOL },
+  { key: 'stability-fallback', ref: 'builtin:stability-fallback', pool: STABILITY_FALLBACK_POOL },
+  { key: 'stability-load-balance', ref: 'builtin:stability-load-balance', pool: STABILITY_LOAD_BALANCE_POOL },
+];
+
+export const BUILTIN_POOL_KEYS: readonly string[] = BUILTIN_POOL_ENTRIES.map((entry) => entry.key);
+
+export const BUILTIN_POOL_BY_KEY: ReadonlyMap<string, NodePool> = new Map(
+  BUILTIN_POOL_ENTRIES.map((entry) => [entry.key, entry.pool]),
+);
+
+export const BUILTIN_POOL_KEY_BY_ID: ReadonlyMap<string, string> = new Map(
+  BUILTIN_POOL_ENTRIES.map((entry) => [entry.pool.id, entry.key]),
+);
+
+export function toBuiltinPoolRef(key: string): string {
+  return `${BUILTIN_POOL_PREFIX}${key}`;
+}
+
+export function isBuiltinPoolRef(ref: string): boolean {
+  return ref.startsWith(BUILTIN_POOL_PREFIX);
+}
+
+export function parseBuiltinPoolRef(ref: string): string | null {
+  if (!ref.startsWith(BUILTIN_POOL_PREFIX)) return null;
+  const key = ref.slice(BUILTIN_POOL_PREFIX.length);
+  return key.length > 0 ? key : null;
+}
+
+/** Returns a cloned static built-in pool by its stable key (`hk`, `all-auto`, etc.). */
+export function getBuiltinPoolByKey(key: string): NodePool | undefined {
+  const found = BUILTIN_POOL_BY_KEY.get(key);
+  return found ? structuredClone(found) : undefined;
+}
+
+/** Returns the stable key for a static built-in pool ID (`region-hk` -> `'hk'`). */
+export function getBuiltinPoolKeyById(id: string): string | undefined {
+  return BUILTIN_POOL_KEY_BY_ID.get(id);
+}
+
 /**
  * Lists all built-in pool presets, dynamically prepending per-slot `provider`
  * pools right after region pools when `slots` are supplied (design §3.2).

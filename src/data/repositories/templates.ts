@@ -1,10 +1,13 @@
 import { and, desc, eq } from 'drizzle-orm';
 import type { DatabasePort } from '../../application/ports/database';
+import { isBuiltinPoolRef } from '../../builtin/pools';
 import {
   migrateTemplateBody,
+  resolvePoolsFromRefs,
   serializeTemplateBodyForStorage,
   type InferComplexityHints,
 } from '../../domain/templates/pools';
+import type { NodePoolRecord } from '../../shared/schemas/pool';
 import {
   templateBodySchema,
   templateOverlaySchema,
@@ -15,6 +18,7 @@ import {
 } from '../../shared/schemas/template';
 import type { AppDatabase } from '../db';
 import { templates, templateVersions } from '../schema';
+import { NodePoolsRepository } from './node-pools';
 
 export const TEMPLATE_VERSION_RETENTION = 50;
 
@@ -102,24 +106,64 @@ export function mapTemplateVersionRow(row: TemplateVersionRow): TemplateVersionR
 }
 
 export class TemplatesRepository {
+  private readonly nodePoolsRepo: NodePoolsRepository;
+
   constructor(
     private readonly db: AppDatabase,
     private readonly rawDb: DatabasePort,
-  ) {}
+  ) {
+    this.nodePoolsRepo = new NodePoolsRepository(db, rawDb);
+  }
+
+  private async resolvePoolRefsOnRecords(records: TemplateRecord[]): Promise<TemplateRecord[]> {
+    const customPoolIds: string[] = [];
+    let hasAnyPoolRefs = false;
+    for (const record of records) {
+      if (!record.baseBody.poolRefs) continue;
+      hasAnyPoolRefs = true;
+      for (const ref of record.baseBody.poolRefs) {
+        if (!isBuiltinPoolRef(ref)) {
+          customPoolIds.push(ref);
+        }
+      }
+    }
+    if (!hasAnyPoolRefs) return records;
+
+    const customPools = customPoolIds.length > 0 ? await this.nodePoolsRepo.findByIds(customPoolIds) : [];
+    const customPoolsById = new Map<string, NodePoolRecord>(customPools.map((pool) => [pool.id, pool]));
+
+    for (const record of records) {
+      if (!record.baseBody.poolRefs) continue;
+      record.baseBody = {
+        ...record.baseBody,
+        pools: resolvePoolsFromRefs({
+          poolRefs: record.baseBody.poolRefs,
+          poolLocalIds: record.baseBody.poolLocalIds,
+          customPoolsById,
+          fallbackInlinePools: record.baseBody.pools,
+        }),
+      };
+    }
+    return records;
+  }
 
   async listAll(): Promise<TemplateRecord[]> {
     const rows = await this.db.select().from(templates).orderBy(desc(templates.updatedAt), desc(templates.createdAt));
-    return rows.map(mapTemplateRow);
+    return this.resolvePoolRefsOnRecords(rows.map(mapTemplateRow));
   }
 
   async findById(id: string): Promise<TemplateRecord | null> {
     const rows = await this.db.select().from(templates).where(eq(templates.id, id)).limit(1);
-    return rows[0] ? mapTemplateRow(rows[0]) : null;
+    if (!rows[0]) return null;
+    const [resolved] = await this.resolvePoolRefsOnRecords([mapTemplateRow(rows[0])]);
+    return resolved ?? null;
   }
 
   async findBySlug(slug: string): Promise<TemplateRecord | null> {
     const rows = await this.db.select().from(templates).where(eq(templates.slug, slug)).limit(1);
-    return rows[0] ? mapTemplateRow(rows[0]) : null;
+    if (!rows[0]) return null;
+    const [resolved] = await this.resolvePoolRefsOnRecords([mapTemplateRow(rows[0])]);
+    return resolved ?? null;
   }
 
   /** Creates a template row (`template_versions` is read-only since beta.4 P1a). */

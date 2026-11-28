@@ -42,6 +42,7 @@ import type { TemplateBody, TemplateRecord } from '../../shared/schemas/template
 import type { Env } from '../../types';
 import type { DatabaseStatement } from '../ports/database';
 import { bindingAad, sanitizeNodeFetchErrorMessage } from '../publications/nodes';
+import { prepareTemplatePoolsForSave } from '../pools';
 import { now } from '../rulesets';
 import { pruneSnapshotsForObject } from '../snapshots';
 
@@ -427,7 +428,21 @@ export async function quickCreateTemplate(
     }
   }
 
-  const resolvedBody = applyOverlay(body, []).resolved;
+  const poolStatements: DatabaseStatement[] = [];
+  const dualWrittenBody = await prepareTemplatePoolsForSave(env, body, {
+    hints: { starterTier: complexity },
+    batchPoolStatements: poolStatements,
+    timestamp,
+  });
+  const storedResolvedBody = applyOverlay(dualWrittenBody, []).resolved;
+  // Preserve `body.regionGroups` on the returned API payload for legacy callers while DB storage omits it.
+  const responseBaseBody: TemplateBody = {
+    ...body,
+    ...(dualWrittenBody.poolRefs ? { poolRefs: dualWrittenBody.poolRefs } : {}),
+    ...(dualWrittenBody.poolLocalIds ? { poolLocalIds: dualWrittenBody.poolLocalIds } : {}),
+    pools: dualWrittenBody.pools,
+  };
+  const resolvedBody = applyOverlay(responseBaseBody, []).resolved;
 
   // Prepare per-client publications and encrypted bindings for every subscription
   const preparedPublications: Array<{
@@ -505,8 +520,10 @@ export async function quickCreateTemplate(
     );
   }
 
-  const baseBodyJson = serializeTemplateBodyForStorage(body, { starterTier: complexity });
-  const resolvedBodyJson = serializeTemplateBodyForStorage(resolvedBody, { starterTier: complexity });
+  const baseBodyJson = serializeTemplateBodyForStorage(dualWrittenBody, { starterTier: complexity });
+  const resolvedBodyJson = serializeTemplateBodyForStorage(storedResolvedBody, { starterTier: complexity });
+
+  statements.push(...poolStatements);
 
   statements.push(
     env.DB.prepare(
@@ -582,7 +599,7 @@ export async function quickCreateTemplate(
     name: templateName,
     description: '',
     baseKind: 'builtin',
-    baseBody: body,
+    baseBody: responseBaseBody,
     overlay: [],
     currentVersion: 1,
     createdAt: timestamp,

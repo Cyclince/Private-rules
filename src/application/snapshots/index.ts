@@ -1,4 +1,4 @@
-import { createRepositories, serializeCardBody } from '../../data/repositories';
+import { createRepositories, serializeCardBody, serializeNodePoolBody } from '../../data/repositories';
 import { id } from '../../domain/rules/slug';
 import { diffSnapshotObjects, planSnapshotPrune, type SnapshotObjectDiff } from '../../domain/snapshots';
 import { applyOverlay, computeRebaseDiff, type RebaseDiff } from '../../domain/templates';
@@ -9,11 +9,13 @@ import {
 } from '../../domain/templates/pools';
 import { AppError } from '../../shared/errors';
 import { appCardBodySchema, catalogCategorySchema, type AppCard } from '../../shared/schemas/card';
+import { nodePoolBodySchema } from '../../shared/schemas/pool';
 import { settingsPatchSchema } from '../../shared/schemas/settings';
 import type { SnapshotKind, SnapshotReason, SnapshotRecord, SnapshotSummary } from '../../shared/schemas/snapshot';
 import { templateBodySchema, type TemplateBody } from '../../shared/schemas/template';
 import type { Env } from '../../types';
 import { getBackupData, importBackupWithMetadata, validateBackupPayload } from '../backup';
+import { poolSnapshotBody, prepareTemplatePoolsForSave, syncTemplatesReferencingPool } from '../pools';
 import { now } from '../rulesets';
 
 export type RecordSnapshotInput = {
@@ -34,6 +36,7 @@ export type RestoreSnapshotResult = {
   snapshot: SnapshotRecord;
   preRestoreSnapshot: SnapshotRecord;
   resolvedBody?: TemplateBody;
+  updatedTemplateIds?: string[];
 };
 
 export type SnapshotDiffResult = SnapshotObjectDiff & {
@@ -173,6 +176,11 @@ async function loadCurrentObjectBody(
     if (!card) throw new AppError('CARD_NOT_FOUND', '策略组不存在。');
     return { body: cardSnapshotBody(card) };
   }
+  if (kind === 'pool') {
+    const pool = await repos.nodePools.findById(objectId);
+    if (!pool) throw new AppError('NOT_FOUND', '节点池不存在。');
+    return { body: poolSnapshotBody(pool) };
+  }
   if (kind === 'settings') {
     if (objectId === 'backup') {
       return { body: await getBackupData(env, { includeSnapshots: false }) };
@@ -203,9 +211,14 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       createdAt: timestamp,
     });
 
-    const restoredBody = normalizeTemplateSnapshotBody(target.body, existing.slug);
-    const storedBodyJson = serializeTemplateBodyForStorage(restoredBody, { slug: existing.slug });
+    const normalizedTarget = normalizeTemplateSnapshotBody(target.body, existing.slug);
     const restoreTimestamp = now();
+    const restoredBody = await prepareTemplatePoolsForSave(env, normalizedTarget, {
+      existingBody: existing.baseBody,
+      hints: { slug: existing.slug },
+      timestamp: restoreTimestamp,
+    });
+    const storedBodyJson = serializeTemplateBodyForStorage(restoredBody, { slug: existing.slug });
 
     await repos.templates.saveSnapshotState({
       id: existing.id,
@@ -291,6 +304,79 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       objectId: existing.id,
       snapshot: restoredSnapshot,
       preRestoreSnapshot,
+    };
+  }
+
+  if (target.kind === 'pool') {
+    const existing = await repos.nodePools.findById(target.objectId);
+    if (!existing) throw new AppError('NOT_FOUND', '节点池不存在。');
+
+    const preRestoreSnapshot = await recordSnapshot(env, {
+      kind: 'pool',
+      objectId: existing.id,
+      reason: 'save',
+      body: poolSnapshotBody(existing),
+      summary: '还原前自动保存',
+      createdAt: timestamp,
+    });
+
+    const raw = (target.body && typeof target.body === 'object' ? target.body : {}) as Record<string, unknown>;
+    const parsedBody = nodePoolBodySchema.safeParse({
+      sources: raw.sources ?? existing.sources,
+      ...(raw.include !== undefined ? { include: raw.include } : {}),
+      ...(raw.exclude !== undefined ? { exclude: raw.exclude } : {}),
+      ...(raw.region !== undefined ? { region: raw.region } : {}),
+      kind: raw.kind ?? existing.kind,
+      type: raw.type ?? existing.type,
+      ...(raw.members !== undefined ? { members: raw.members } : {}),
+      ...(raw.test !== undefined ? { test: raw.test } : {}),
+      hidden: raw.hidden ?? existing.hidden,
+    });
+    if (!parsedBody.success) {
+      throw new AppError('VALIDATION_FAILED', '快照中的节点池内容无效。');
+    }
+    const nextName = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : existing.name;
+    const nextIcon =
+      typeof raw.icon === 'string' && raw.icon.trim()
+        ? raw.icon.trim()
+        : raw.icon === null || raw.icon === undefined
+          ? null
+          : (existing.icon ?? null);
+    const restoreTimestamp = now();
+
+    await repos.nodePools.update(existing.id, {
+      name: nextName,
+      icon: nextIcon,
+      body: serializeNodePoolBody(parsedBody.data),
+      updatedAt: restoreTimestamp,
+    });
+
+    const updatedPool = await repos.nodePools.findById(existing.id);
+    if (!updatedPool) throw new AppError('NOT_FOUND', '节点池不存在。');
+
+    const restoredBody = poolSnapshotBody(updatedPool);
+    const restoredSnapshot = await recordSnapshot(env, {
+      kind: 'pool',
+      objectId: existing.id,
+      reason: 'restore',
+      body: restoredBody,
+      summary: `还原自 ${target.createdAt}`,
+      createdAt: restoreTimestamp,
+    });
+
+    const { updatedTemplateIds } = await syncTemplatesReferencingPool(env, updatedPool, {
+      snapshotSummary: `节点池「${updatedPool.name}」已还原`,
+      snapshotReason: 'restore',
+      timestamp: restoreTimestamp,
+    });
+
+    return {
+      restored: true,
+      kind: 'pool',
+      objectId: existing.id,
+      snapshot: restoredSnapshot,
+      preRestoreSnapshot,
+      updatedTemplateIds,
     };
   }
 

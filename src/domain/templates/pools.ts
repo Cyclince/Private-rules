@@ -1,3 +1,5 @@
+import { getBuiltinPoolByKey, getBuiltinPoolKeyById, parseBuiltinPoolRef } from '../../builtin/pools';
+import type { NodePoolRecord } from '../../shared/schemas/pool';
 import type { ComplexityTier, NodePool, NodePoolKind, RegionGroup, TemplateBody } from '../../shared/schemas/template';
 import { recognizeGroupEmoji } from './icons-emoji';
 
@@ -230,4 +232,120 @@ export function prepareTemplateBodyForStorage(body: TemplateBody, hints?: InferC
 /** Serializes a `TemplateBody` cleanly for SQLite/D1 storage (only `pools`, never `regionGroups`). */
 export function serializeTemplateBodyForStorage(body: TemplateBody, hints?: InferComplexityHints): string {
   return JSON.stringify(prepareTemplateBodyForStorage(body, hints));
+}
+
+function stablePoolJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stablePoolJson).join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stablePoolJson(v)}`).join(',')}}`;
+}
+
+/**
+ * Returns a deterministic canonical fingerprint for a pool's content (excluding `id`),
+ * used to match built-in pools and deduplicate identical custom pools across templates.
+ */
+export function canonicalPoolFingerprint(pool: Omit<NodePool, 'id'> & { id?: string }): string {
+  const normalized = normalizeNodePool({
+    ...pool,
+    id: pool.id?.trim() || '__pool__',
+  });
+  return stablePoolJson({
+    name: normalized.name,
+    icon: normalized.icon,
+    sources: normalized.sources,
+    include: normalized.include,
+    exclude: normalized.exclude,
+    region: normalized.region,
+    kind: normalized.kind,
+    type: normalized.type,
+    members: normalized.members,
+    test: normalized.test,
+    hidden: normalized.hidden,
+  });
+}
+
+/** Converts a persisted `NodePoolRecord` into a template-level `NodePool` with the given local `id`. */
+export function nodePoolRecordToNodePool(record: NodePoolRecord, localId?: string): NodePool {
+  return normalizeNodePool({
+    id: localId ?? record.id,
+    name: record.name,
+    icon: record.icon,
+    sources: record.sources,
+    ...(record.include !== undefined ? { include: record.include } : {}),
+    ...(record.exclude !== undefined ? { exclude: record.exclude } : {}),
+    ...(record.region !== undefined ? { region: record.region } : {}),
+    kind: record.kind,
+    type: record.type,
+    ...(record.members !== undefined ? { members: record.members } : {}),
+    ...(record.test !== undefined ? { test: record.test } : {}),
+    hidden: record.hidden,
+  });
+}
+
+/**
+ * Returns the built-in pool key (`hk`, `all-auto`, ...) when `pool` has the same ID
+ * and completely identical normalized content as that built-in pool.
+ */
+export function matchBuiltinPoolKey(pool: NodePool): string | undefined {
+  const key = getBuiltinPoolKeyById(pool.id);
+  if (!key) return undefined;
+  const builtin = getBuiltinPoolByKey(key);
+  if (!builtin) return undefined;
+  return canonicalPoolFingerprint(pool) === canonicalPoolFingerprint(builtin) ? key : undefined;
+}
+
+/**
+ * Resolves `TemplateBody.poolRefs` against built-in pools and `node_pools` records.
+ * Preserves template-local pool IDs from `poolLocalIds` (or `fallbackInlinePools`)
+ * so existing card / stability / `final` references stay intact.
+ */
+export function resolvePoolsFromRefs(options: {
+  poolRefs: readonly string[];
+  poolLocalIds?: Readonly<Record<string, string>>;
+  customPoolsById: ReadonlyMap<string, NodePoolRecord>;
+  fallbackInlinePools?: readonly NodePool[];
+}): NodePool[] {
+  const fallbackById = new Map<string, NodePool>(
+    (options.fallbackInlinePools ?? []).map((pool) => [pool.id, normalizeNodePool(pool)]),
+  );
+  const resolved: NodePool[] = [];
+
+  for (const ref of options.poolRefs) {
+    const builtinKey = parseBuiltinPoolRef(ref);
+    if (builtinKey) {
+      const builtin = getBuiltinPoolByKey(builtinKey);
+      if (builtin) {
+        const localId = options.poolLocalIds?.[ref] ?? builtin.id;
+        resolved.push(normalizeNodePool({ ...builtin, id: localId }));
+        continue;
+      }
+      const fallbackId = options.poolLocalIds?.[ref];
+      if (fallbackId && fallbackById.has(fallbackId)) {
+        resolved.push(fallbackById.get(fallbackId)!);
+      }
+      continue;
+    }
+
+    const custom = options.customPoolsById.get(ref);
+    if (custom) {
+      const localId = options.poolLocalIds?.[ref] ?? custom.id;
+      resolved.push(nodePoolRecordToNodePool(custom, localId));
+      continue;
+    }
+
+    const fallbackId = options.poolLocalIds?.[ref] ?? ref;
+    const fallbackPool = fallbackById.get(fallbackId);
+    if (fallbackPool) {
+      resolved.push(fallbackPool);
+    }
+  }
+
+  return resolved;
 }
