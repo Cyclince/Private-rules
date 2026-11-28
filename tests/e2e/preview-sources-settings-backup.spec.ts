@@ -368,7 +368,11 @@ test.describe('M3.2 Rule Sources, Settings, API Keys, Backup & Restore, About, a
       // A real export (not a hand-written fixture) must preview the same counts it contains.
       const exportRes = await page.request.get('/api/backup');
       expect(exportRes.status()).toBe(200);
-      const exported = (await exportRes.json()) as { categories: Array<{ rules: unknown[] }>; templates: unknown[] };
+      const exported = (await exportRes.json()) as {
+        categories: Array<{ rules: unknown[] }>;
+        templates: unknown[];
+        nodePools?: unknown[];
+      };
       expect(exported.categories).toHaveLength(1);
       expect(exported.categories[0].rules).toHaveLength(2);
       expect(exported.templates).toHaveLength(1);
@@ -383,7 +387,12 @@ test.describe('M3.2 Rule Sources, Settings, API Keys, Backup & Restore, About, a
       await expect(page.getByTestId('backup-preview-count-rules')).toHaveText(/^手工规则\s*2$/);
       await expect(page.getByTestId('backup-preview-count-templates')).toHaveText(/^模板\s*1$/);
       await expect(page.getByTestId('backup-preview-count-publications')).toHaveText(/^发布\s*0$/);
-      await expect(page.getByTestId('backup-preview-count-node-pools')).toHaveText(/^节点池\s*0$/);
+      // Node pools are shared across e2e specs (earlier specs leave user pools behind), so the
+      // expected count comes from the real export, an independent path from the preview.
+      const exportedPools = exported.nodePools?.length ?? 0;
+      await expect(page.getByTestId('backup-preview-count-node-pools')).toHaveText(
+        new RegExp(`^节点池\\s*${exportedPools}$`),
+      );
       // The export above did not bundle history, so that cell must stay hidden (not a fake 0).
       await expect(page.getByTestId('backup-preview-count-snapshots')).toHaveCount(0);
     } finally {
