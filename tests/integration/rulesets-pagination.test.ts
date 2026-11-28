@@ -86,12 +86,26 @@ describe('M3.1 rulesets summary & cursor pagination API', () => {
 
     // Lightweight summary skips returning 10,000 rule rows
     const { ms: summaryMs, payload: summaryPayload } = await measureWarmGet<{
-      data: { categories: Array<{ id: string; enabled: boolean; ruleCount: number; rules: unknown[] }> };
+      data: {
+        categories: Array<{
+          id: string;
+          enabled: boolean;
+          ruleCount: number;
+          domainRuleCount?: number;
+          ipRuleCount?: number;
+          otherRuleCount?: number;
+          rules: unknown[];
+        }>;
+      };
       links: Record<string, ClientLink[]>;
     }>('/api/rulesets?summary=1');
     const cat = summaryPayload.data.categories.find((c) => c.id === categoryId)!;
     expect(cat.rules).toEqual([]);
     expect(cat.ruleCount).toBe(10_000);
+    // Overview buckets are aggregated server-side from the same deduplicated rows.
+    expect(cat.domainRuleCount).toBe(10_000);
+    expect(cat.ipRuleCount).toBe(0);
+    expect(cat.otherRuleCount).toBe(0);
     expect(cat.enabled).toBe(true);
     expect(summaryMs).toBeLessThan(200);
 

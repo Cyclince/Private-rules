@@ -66,7 +66,7 @@ describe('M3.5 unified motion tokens and reduced-motion rules', () => {
       ).then((contents) => contents.join('\n')),
       readFile(resolve(process.cwd(), 'src/web/components/templates/wizard/wizard-motion.css'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/web/components/templates/TemplateSimpleNodesTab.tsx'), 'utf8'),
-      readFile(resolve(process.cwd(), 'src/web/routes/index.tsx'), 'utf8'),
+      readFile(resolve(process.cwd(), 'src/web/components/overview/OverviewGrid.tsx'), 'utf8'),
     ]);
 
     expect(subs).toContain('motion-card');

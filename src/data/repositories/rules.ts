@@ -256,6 +256,31 @@ export class RulesRepository {
     return counts;
   }
 
+  /**
+   * Per-type counts behind the overview's stacked "域名 / IP / 其他" bars.
+   * Grouped by the raw rule type so the shared grouping helper owns the classification.
+   */
+  async getTypeCountsByCategory(): Promise<Map<string, Map<string, number>>> {
+    const rows = await this.rawDb
+      .prepare(
+        `${DEDUPLICATED_RULE_CTE}
+        SELECT category_id, UPPER(type) AS type, COUNT(*) AS rule_count
+        FROM ranked_rules WHERE duplicate_rank = 1 GROUP BY category_id, UPPER(type)`,
+      )
+      .all<{ category_id: string; type: string; rule_count: number }>();
+
+    const counts = new Map<string, Map<string, number>>();
+    for (const row of rows.results ?? []) {
+      let byType = counts.get(row.category_id);
+      if (!byType) {
+        byType = new Map<string, number>();
+        counts.set(row.category_id, byType);
+      }
+      byType.set(row.type, (byType.get(row.type) ?? 0) + row.rule_count);
+    }
+    return counts;
+  }
+
   async listFiltered(
     options: {
       categoryId?: string;

@@ -19,6 +19,7 @@ import { parseBulkImport, parseRuleInput } from '../../domain/rules/parser';
 import { id, slugify, validateCategoryName } from '../../domain/rules/slug';
 import { sourceNameFromSubscriptionUrl } from '../../lib/github-mirror';
 import { AppError } from '../../shared/errors';
+import { summarizeRuleKindCounts, type RuleKindCounts } from '../../shared/rule-groups';
 import type { RuleOptions } from '../../shared/schemas/rule';
 import type { Env } from '../../types';
 import {
@@ -59,6 +60,7 @@ function buildCategory(
   categoryRules: DomainRule[],
   sources: RuleSource[],
   counts?: RuleCountSummary,
+  kindCounts?: RuleKindCounts,
 ): RuleCategory {
   const uniqueRules = new Map<string, DomainRule>();
   for (const rule of categoryRules) {
@@ -67,6 +69,7 @@ function buildCategory(
     if (!existing || (!rule.sourceId && existing.sourceId)) uniqueRules.set(key, rule);
   }
   const deduped = [...uniqueRules.values()];
+  const kinds = kindCounts ?? summarizeRuleKindCounts(deduped.map((rule) => [rule.type, 1] as const));
   return {
     id: row.id,
     name: row.name,
@@ -92,6 +95,9 @@ function buildCategory(
     manualRuleCount: counts?.manualRuleCount ?? deduped.filter((rule) => !rule.sourceId).length,
     urlRuleCount: counts?.urlRuleCount ?? deduped.filter((rule) => rule.sourceType === 'url').length,
     geoRuleCount: counts?.geoRuleCount ?? deduped.filter((rule) => rule.sourceId && rule.sourceType !== 'url').length,
+    domainRuleCount: kinds.domain,
+    ipRuleCount: kinds.ip,
+    otherRuleCount: kinds.other,
   };
 }
 
@@ -329,16 +335,18 @@ export async function listRules(
  */
 export async function getRulesetsSummary(env: Env): Promise<RulesData> {
   const repos = createRepositories(env.DB);
-  const [categoryRows, allSources, settings, hasApiKey, countsByCategory] = await Promise.all([
+  const [categoryRows, allSources, settings, hasApiKey, countsByCategory, typeCountsByCategory] = await Promise.all([
     repos.rulesets.listAll(),
     repos.sources.listAll(),
     repos.settings.getAll(),
     repos.apiKeys.hasAny(),
     repos.rules.getCountsByCategory(),
+    repos.rules.getTypeCountsByCategory(),
   ]);
 
-  const categories = categoryRows.map((row) =>
-    buildCategory(
+  const categories = categoryRows.map((row) => {
+    const typeCounts = typeCountsByCategory.get(row.id);
+    return buildCategory(
       row,
       [],
       allSources.filter((source) => source.categoryId === row.id),
@@ -350,8 +358,9 @@ export async function getRulesetsSummary(env: Env): Promise<RulesData> {
         urlRuleCount: 0,
         geoRuleCount: 0,
       },
-    ),
-  );
+      summarizeRuleKindCounts(typeCounts ? typeCounts.entries() : []),
+    );
+  });
   const updatedAt = categories.reduce(
     (latest, category) => (category.updatedAt > latest ? category.updatedAt : latest),
     '',

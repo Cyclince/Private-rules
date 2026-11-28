@@ -97,6 +97,10 @@ export type RuleCategory = {
   manualRuleCount?: number;
   urlRuleCount?: number;
   geoRuleCount?: number;
+  /** Overview grouping: domain-like, IP-like and everything else (design r3 §2). */
+  domainRuleCount?: number;
+  ipRuleCount?: number;
+  otherRuleCount?: number;
 };
 
 export type RuleSettings = {
@@ -148,7 +152,9 @@ export type RulesData = {
 
 export type BackupRuleSource = Partial<RuleSource> & Pick<RuleSource, 'sourceType'>;
 export type BackupRuleCategory = Omit<RuleCategory, 'sources'> & { sources?: BackupRuleSource[] };
-export type RulesBackupData = Omit<RulesData, 'categories' | 'meta' | 'lastSyncedAt'> & { categories: BackupRuleCategory[] };
+export type RulesBackupData = Omit<RulesData, 'categories' | 'meta' | 'lastSyncedAt'> & {
+  categories: BackupRuleCategory[];
+};
 
 export type ClientId =
   | 'general'
