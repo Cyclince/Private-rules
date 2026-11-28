@@ -297,6 +297,8 @@ function RulesIndexPage() {
           to: '/rules',
           search: trimmed ? { q: trimmed } : {},
           replace: true,
+          // Keep the reader's scroll position while typing; the default resets the page to the top.
+          resetScroll: false,
         });
       }
     }, 260);
@@ -323,7 +325,7 @@ function RulesIndexPage() {
         );
         if (!cancelled) setGlobalSearchRules(payload.rules ?? []);
       } catch {
-        if (!cancelled) setGlobalSearchRules([]);
+        // Keep the previous results on screen so the list does not collapse mid-typing.
       } finally {
         if (!cancelled) setSearchingGlobal(false);
       }
@@ -665,72 +667,82 @@ function RulesIndexPage() {
         </CardHeader>
 
         <CardContent className="flex flex-col gap-3">
-          {searchingGlobal ? <p className="py-2 text-xs text-text-muted">{t('common.loading')}</p> : null}
+          <p className="min-h-5 py-2 text-xs text-text-muted" aria-live="polite">
+            {searchingGlobal ? t('common.loading') : null}
+          </p>
 
-          {ruleGroups.map((group) => {
-            const GroupIcon = group.icon;
-            const categoryEntries = sortedCategories
-              .map((item) => {
-                const matched = group.matchedRules.filter((rule) => rule.categoryId === item.id);
-                const count = isSearching
-                  ? matched.length
-                  : group.id === 'manual'
-                    ? (item.manualRuleCount ?? 0)
-                    : group.id === 'url'
-                      ? (item.urlRuleCount ?? 0)
-                      : (item.geoRuleCount ?? 0);
-                return { category: item, count, matched };
-              })
-              .filter((entry) => entry.count > 0);
+          <div
+            data-testid="all-rules-results"
+            aria-busy={searchingGlobal}
+            className={`flex min-h-[16rem] flex-col gap-3 transition-opacity duration-[var(--motion-base)] ease-[var(--ease-out)] ${
+              searchingGlobal ? 'opacity-60' : 'opacity-100'
+            }`}
+          >
+            {ruleGroups.map((group) => {
+              const GroupIcon = group.icon;
+              const categoryEntries = sortedCategories
+                .map((item) => {
+                  const matched = group.matchedRules.filter((rule) => rule.categoryId === item.id);
+                  const count = isSearching
+                    ? matched.length
+                    : group.id === 'manual'
+                      ? (item.manualRuleCount ?? 0)
+                      : group.id === 'url'
+                        ? (item.urlRuleCount ?? 0)
+                        : (item.geoRuleCount ?? 0);
+                  return { category: item, count, matched };
+                })
+                .filter((entry) => entry.count > 0);
 
-            return (
-              <CollapsibleDetails
-                key={group.id}
-                open={isSearching ? group.count > 0 : undefined}
-                data-testid={`all-rules-group-${group.id}`}
-                className="rounded-[var(--radius-md)] border border-border bg-surface-muted/30"
-                summaryClassName="gap-3 px-4 py-3.5"
-                summary={(expanded) => (
-                  <>
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-surface text-text-muted">
-                        <GroupIcon className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-text">{group.title}</div>
-                        <div className="truncate text-xs text-text-muted">{group.description}</div>
+              return (
+                <CollapsibleDetails
+                  key={group.id}
+                  open={isSearching ? group.count > 0 : undefined}
+                  data-testid={`all-rules-group-${group.id}`}
+                  className="rounded-[var(--radius-md)] border border-border bg-surface-muted/30"
+                  summaryClassName="gap-3 px-4 py-3.5"
+                  summary={(expanded) => (
+                    <>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-surface text-text-muted">
+                          <GroupIcon className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold text-text">{group.title}</div>
+                          <div className="truncate text-xs text-text-muted">{group.description}</div>
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2 text-xs text-text-muted">
-                      <span className="font-semibold tabular-nums text-text">{group.count.toLocaleString()}</span>
-                      <span>{t('rules.unitItems')}</span>
-                      <ChevronDown
-                        className={`h-4 w-4 transition-transform duration-[var(--motion-base)] ease-[var(--ease-out)] ${
-                          expanded ? 'rotate-180' : ''
-                        }`}
+                      <div className="flex shrink-0 items-center gap-2 text-xs text-text-muted">
+                        <span className="font-semibold tabular-nums text-text">{group.count.toLocaleString()}</span>
+                        <span>{t('rules.unitItems')}</span>
+                        <ChevronDown
+                          className={`h-4 w-4 transition-transform duration-[var(--motion-base)] ease-[var(--ease-out)] ${
+                            expanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </div>
+                    </>
+                  )}
+                  contentClassName="flex flex-col gap-2.5 border-t border-border p-3"
+                >
+                  {categoryEntries.length === 0 ? (
+                    <p className="py-2 text-center text-xs text-text-muted">{t('ruleLibrary.emptyGroup')}</p>
+                  ) : (
+                    categoryEntries.map((entry) => (
+                      <CategoryRuleFolder
+                        key={entry.category.id}
+                        category={entry.category}
+                        count={entry.count}
+                        groupId={group.id}
+                        searchedRules={entry.matched}
+                        searching={isSearching}
                       />
-                    </div>
-                  </>
-                )}
-                contentClassName="flex flex-col gap-2.5 border-t border-border p-3"
-              >
-                {categoryEntries.length === 0 ? (
-                  <p className="py-2 text-center text-xs text-text-muted">{t('ruleLibrary.emptyGroup')}</p>
-                ) : (
-                  categoryEntries.map((entry) => (
-                    <CategoryRuleFolder
-                      key={entry.category.id}
-                      category={entry.category}
-                      count={entry.count}
-                      groupId={group.id}
-                      searchedRules={entry.matched}
-                      searching={isSearching}
-                    />
-                  ))
-                )}
-              </CollapsibleDetails>
-            );
-          })}
+                    ))
+                  )}
+                </CollapsibleDetails>
+              );
+            })}
+          </div>
         </CardContent>
       </Card>
 
