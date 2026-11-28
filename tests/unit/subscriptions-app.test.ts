@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { linksForCategory } from '../../src/lib/links';
-import { APPS, getApp, ruleLinkForApp } from '../../src/shared/apps';
+import { APPS, getApp, ruleLinkForApp, type AppFamily } from '../../src/shared/apps';
 import type { RuleCategory, RulesData } from '../../src/types/domain-rules';
 import { formatGroupForLink, linkCopyState } from '../../src/web/components/subscriptions/subscription-helpers';
 import {
@@ -39,11 +39,15 @@ const category: RuleCategory = {
 
 const links = linksForCategory(category, data, 'https://rules.example.com/admin/subscriptions', 'e2e-rule-token');
 
-const FAMILY_LINK_IDS = {
+const FAMILY_LINK_IDS: Record<AppFamily, readonly string[]> = {
   mihomo: ['yaml-classical', 'mihomo', 'clash', 'openclash', 'clash-verge', 'stash'],
+  // Own kernel, Clash-compatible files: same fallback chain as the mihomo family.
+  'clash-compatible': ['yaml-classical', 'mihomo', 'clash', 'openclash', 'clash-verge', 'stash'],
   singbox: ['sing-box', 'json'],
   apple: ['general', 'loon', 'quantumult-x', 'shadowrocket', 'surge', 'surge-mac', 'egern', 'surfboard'],
-} as const;
+  // Surge format from Android; keeps the Apple fallback order so Surfboard is unchanged.
+  'surge-compatible': ['general', 'loon', 'quantumult-x', 'shadowrocket', 'surge', 'surge-mac', 'egern', 'surfboard'],
+};
 
 const FORBIDDEN = /内核|语法|格式|YAML|LIST|JSON/i;
 
@@ -120,6 +124,7 @@ describe('R2 subscription page: per-app usage copy', () => {
       expect(steps.length, `${app.id} steps`).toBeLessThanOrEqual(3);
       // Ordinary copy: no internal vocabulary; the app's own name is expected though.
       expect(zh, app.id).not.toMatch(FORBIDDEN);
+      // The app's own first word must appear; multi-segment names (GUI.for.Clash) are matched whole.
       expect(zh, app.id).toContain(app.name.split(' ')[0]);
     }
   });

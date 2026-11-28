@@ -162,6 +162,33 @@ export const en: Messages = {
   'apps.picker.noAppBody': 'Here are a few common ones (names only, no download links):',
   'apps.picker.yourApp': 'Your app',
   'apps.picker.chooseApp': 'Choose your app',
+  'apps.picker.viewLabel': 'View',
+  'apps.picker.view.device': 'By my device',
+  'apps.picker.view.family': 'By software type',
+  'apps.picker.familyLabel': 'Software type',
+  'apps.picker.family.mihomo': 'Clash family',
+  'apps.picker.family.clash-compatible': 'Clash compatible',
+  'apps.picker.family.singbox': 'sing-box',
+  'apps.picker.family.apple': 'Apple family',
+  'apps.picker.family.surge-compatible': 'Surge compatible',
+  'apps.picker.license.open-source': 'Open source',
+  'apps.picker.license.partial': 'Partly open source',
+  'apps.picker.license.closed': 'Closed source',
+  'apps.picker.license.unknown': 'Unknown',
+  'apps.picker.price.free': 'Free',
+  'apps.picker.price.paid': 'Paid',
+  'apps.picker.price.iap': 'In-app purchase',
+  'apps.picker.price.unknown': 'Unknown',
+  'apps.picker.officialLink': 'Open the official {name} page',
+  'apps.platform.ios': 'iOS',
+  'apps.platform.ipados': 'iPadOS',
+  'apps.platform.macos': 'macOS',
+  'apps.platform.tvos': 'tvOS',
+  'apps.platform.android': 'Android',
+  'apps.platform.windows': 'Windows',
+  'apps.platform.linux': 'Linux',
+  'apps.platform.openwrt': 'OpenWrt',
+  'apps.platform.harmonyos': 'HarmonyOS',
   'apps.ruleHowTo.shadowrocket':
     '1. Open Shadowrocket and tap + in the top-right corner\n2. Paste the address and save it\n3. Select it on the home screen and turn the switch on',
   'apps.ruleHowTo.quantumult-x':
@@ -193,6 +220,24 @@ export const en: Messages = {
     '1. Open ClashMi and go to Subscriptions\n2. Paste the address, update it and select it\n3. Turn the switch on',
   'apps.ruleHowTo.hiddify':
     '1. Open Hiddify and add a remote profile\n2. Paste the address and save it\n3. Select it and connect',
+  'apps.ruleHowTo.sparkle':
+    '1. Open Sparkle and go to Subscriptions\n2. Paste the address, save it and select it\n3. Turn on the system proxy switch',
+  'apps.ruleHowTo.clashx-meta':
+    '1. Open ClashX Meta and add a remote address under Configurations\n2. Paste the address and update it\n3. Select this configuration and turn it on',
+  'apps.ruleHowTo.nikki':
+    '1. Open the configuration page in Nikki\n2. Add the subscription address, paste it and save\n3. Select this configuration and enable it',
+  'apps.ruleHowTo.shellcrash':
+    '1. Open ShellCrash and go to its configuration files\n2. Paste the address and save it\n3. Select this configuration and start it',
+  'apps.ruleHowTo.gui-for-clash':
+    '1. Open GUI.for.Clash and add a remote configuration\n2. Paste the address and update it\n3. Select it and start',
+  'apps.ruleHowTo.gui-for-singbox':
+    '1. Open GUI.for.SingBox and add a remote configuration\n2. Paste the address and save it\n3. Select it and connect',
+  'apps.ruleHowTo.homeproxy':
+    '1. Open the configuration page in HomeProxy\n2. Add the subscription address, paste it and save\n3. Select this configuration and enable it',
+  'apps.ruleHowTo.clash-by-hako':
+    '1. Open Clash by Hako and add a remote address under Configurations\n2. Paste the address and update it\n3. Select this configuration and turn it on',
+  'apps.ruleHowTo.loon-lite':
+    '1. Open Loon Lite and go to Remote Rules\n2. Paste the address and update\n3. Select this configuration and turn it on',
   'apps.howTo.shadowrocket':
     'Open Shadowrocket, tap + in the top-right corner, paste the link and save. Select it on the home screen and turn the switch on.',
   'apps.howTo.quantumult-x':
@@ -217,6 +262,19 @@ export const en: Messages = {
     'In OpenClash, add the subscription link under Configurations, update it, and select this configuration.',
   'apps.howTo.clashmi': 'Open ClashMi, add the link under Subscriptions, update it, select it, and turn it on.',
   'apps.howTo.hiddify': 'Open Hiddify, add a remote profile, paste the link, save it, select it, and connect.',
+  'apps.howTo.sparkle':
+    'Open Sparkle, paste the link under Subscriptions and save it, then select it and turn on the system proxy.',
+  'apps.howTo.clashx-meta':
+    'Open ClashX Meta, add the link under Configurations and update it, then select it and turn it on.',
+  'apps.howTo.nikki': 'In Nikki, add the link on its configuration page, save it, select it, and enable it.',
+  'apps.howTo.shellcrash':
+    'In ShellCrash, paste the link into its configuration files, save it, select it, and start it.',
+  'apps.howTo.gui-for-clash': 'Open GUI.for.Clash, add the remote link and update it, then select it and start.',
+  'apps.howTo.gui-for-singbox': 'Open GUI.for.SingBox, add the remote link and save it, then select it and connect.',
+  'apps.howTo.homeproxy': 'In HomeProxy, add the link on its configuration page, save it, select it, and enable it.',
+  'apps.howTo.clash-by-hako':
+    'Open Clash by Hako, add the link under Configurations and update it, then select it and turn it on.',
+  'apps.howTo.loon-lite': 'Open Loon Lite, add the link to its remote rules, update, and select this configuration.',
   'subscriptions.exampleCopied': 'Example copied',
   'subscriptions.exampleTitle': 'How do I reference this in my client?',
   'subscriptions.exampleHint':

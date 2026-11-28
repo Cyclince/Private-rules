@@ -1,5 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { APPS, getApp, type AppDefinition, type AppPlatform, type AppStatus } from '../../../shared/apps';
+import {
+  APPS,
+  APP_FAMILIES,
+  getApp,
+  type AppDefinition,
+  type AppFamily,
+  type AppPlatform,
+  type AppStatus,
+} from '../../../shared/apps';
 import { extendZhCNDictionary, useI18n, type MessageKey } from '../../i18n';
 import { zhCNApps } from '../../i18n/zh-CN.apps';
 import { AppIcon } from './AppIcon';
@@ -12,14 +20,20 @@ export const APP_PICKER_PLATFORMS = ['iphone', 'mac', 'windows', 'android', 'lin
 export type AppPickerPlatform = (typeof APP_PICKER_PLATFORMS)[number];
 export type AppPickerMode = 'single' | 'multiple';
 
+/** r3 §1.1: "by my device" (default) or "by software type" (kernel family groups). */
+export const APP_PICKER_VIEWS = ['device', 'family'] as const;
+export type AppPickerView = (typeof APP_PICKER_VIEWS)[number];
+
 export const APP_PICKER_STORAGE_KEY = 'private-rules-app-platform';
 
 const PLATFORM_MATCH: Record<AppPickerPlatform, readonly AppPlatform[]> = {
-  iphone: ['ios', 'ipados'],
+  // tvOS software shares the iPhone/iPad tab: it is the same App Store account and format.
+  iphone: ['ios', 'ipados', 'tvos'],
   mac: ['macos'],
   windows: ['windows'],
   android: ['android'],
-  'linux-router': ['linux', 'router'],
+  // OpenWrt is its own platform tag now (r3 §1.1); the tab keeps Linux and routers together.
+  'linux-router': ['linux', 'openwrt'],
 };
 
 /** One or two familiar names per platform; text only, never download links (design §3). */
@@ -90,6 +104,30 @@ export function visibleApps(
   );
 }
 
+/**
+ * Rows for the current view. "By software type" ignores the platform tabs and lists every visible
+ * app once, grouped by family afterwards; planned software stays hidden in both views.
+ */
+export function visibleAppsForView(
+  view: AppPickerView,
+  platform: AppPickerPlatform,
+  query: string,
+  apps: readonly AppDefinition[] = APPS,
+): AppDefinition[] {
+  if (view === 'device') return visibleApps(platform, query, apps);
+  return searchApps(
+    apps.filter((app) => app.status !== 'planned'),
+    query,
+  );
+}
+
+/** Groups the current rows in canonical family order, dropping empty families. */
+export function groupAppsByFamily(apps: readonly AppDefinition[]): Array<{ family: AppFamily; apps: AppDefinition[] }> {
+  return APP_FAMILIES.map((family) => ({ family, apps: apps.filter((app) => app.family === family) })).filter(
+    (group) => group.apps.length > 0,
+  );
+}
+
 export function isAppSelectable(app: AppDefinition, mode: AppPickerMode): boolean {
   if (app.status === 'planned') return false;
   // Rules-only software cannot produce a full client config, so it is disabled in template picking.
@@ -128,17 +166,34 @@ export type AppPickerProps = {
   onChange: (next: string[]) => void;
   /** Optional override; storage and user-agent guessing are used otherwise. */
   initialPlatform?: AppPickerPlatform;
+  /** Optional override for the two views; the default is "by my device". */
+  initialView?: AppPickerView;
   className?: string;
 };
 
+const CHIP_CLASS =
+  'rounded-full border border-border bg-surface-muted/60 px-1.5 py-0.5 text-[10px] leading-tight text-text-muted';
+
 /**
- * Shared "which software do you use?" picker (design §3). Controlled component:
+ * Shared "which software do you use?" picker (design revision r3 §1.1). Controlled component:
  * the parent owns the selection; only the platform choice is remembered locally.
+ *
+ * Each card shows the platform line, the open-source/price tags and a small official-link icon.
+ * The card is a `role="option"` div rather than a button because the official link must stay a real
+ * anchor (nested interactive content inside a button is invalid HTML).
  */
-export function AppPicker({ mode, value, onChange, initialPlatform, className = '' }: AppPickerProps) {
+export function AppPicker({
+  mode,
+  value,
+  onChange,
+  initialPlatform,
+  initialView = 'device',
+  className = '',
+}: AppPickerProps) {
   const { t } = useI18n();
   const titleId = useId();
   const searchId = useId();
+  const [view, setView] = useState<AppPickerView>(initialView);
   const [platform, setPlatform] = useState<AppPickerPlatform>(
     () =>
       initialPlatform ??
@@ -150,9 +205,10 @@ export function AppPicker({ mode, value, onChange, initialPlatform, className = 
   );
   const [query, setQuery] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
-  const optionRefs = useRef(new Map<string, HTMLButtonElement>());
+  const optionRefs = useRef(new Map<string, HTMLElement>());
 
-  const apps = useMemo(() => visibleApps(platform, query), [platform, query]);
+  const apps = useMemo(() => visibleAppsForView(view, platform, query), [view, platform, query]);
+  const groups = useMemo(() => (view === 'family' ? groupAppsByFamily(apps) : null), [apps, view]);
   const navigableIds = useMemo(
     () => apps.filter((app) => isAppSelectable(app, mode)).map((app) => app.id),
     [apps, mode],
@@ -195,6 +251,98 @@ export function AppPicker({ mode, value, onChange, initialPlatform, className = 
     selectApp(app);
   };
 
+  const renderApp = (app: AppDefinition) => {
+    const selected = value.includes(app.id);
+    const selectable = isAppSelectable(app, mode);
+    const platforms = app.platforms.map((item) => t(`apps.platform.${item}` as MessageKey)).join(' · ');
+    return (
+      <div
+        key={app.id}
+        role="option"
+        aria-selected={selected}
+        aria-disabled={selectable ? undefined : true}
+        tabIndex={activeId === app.id ? 0 : -1}
+        ref={(element) => {
+          if (element) optionRefs.current.set(app.id, element);
+          else optionRefs.current.delete(app.id);
+        }}
+        data-testid={`app-option-${app.id}`}
+        data-family={app.family}
+        onFocus={() => {
+          // A disabled option must never become the roving tab stop.
+          if (selectable) setActiveId(app.id);
+        }}
+        onClick={() => {
+          if (selectable) selectApp(app);
+        }}
+        className={`motion-card flex flex-col items-center gap-1.5 rounded-[var(--radius-md)] border p-3 text-center focus-visible:outline-2 focus-visible:outline-primary ${
+          selected ? 'border-primary bg-primary/10' : 'border-border bg-surface hover:bg-surface-muted/60'
+        } ${selectable ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}
+      >
+        <AppIcon app={app} size="md" />
+        <span className="flex w-full min-w-0 items-center justify-center gap-1">
+          <span className="min-w-0 truncate text-xs font-medium text-text">{app.name}</span>
+          {app.officialUrl ? (
+            <a
+              href={app.officialUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t('apps.picker.officialLink').replace('{name}', app.name)}
+              data-testid={`app-official-${app.id}`}
+              onClick={(event) => event.stopPropagation()}
+              className="shrink-0 text-text-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                className="h-3 w-3"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M6.5 3H13v6.5" />
+                <path d="M13 3 6.5 9.5" />
+                <path d="M11 11.5V13H3V5h1.5" />
+              </svg>
+            </a>
+          ) : null}
+        </span>
+        <span className="w-full truncate text-[11px] leading-snug text-text-muted" title={platforms}>
+          {platforms}
+        </span>
+        <span className="flex flex-wrap items-center justify-center gap-1">
+          {view === 'device' ? (
+            <span data-testid={`app-family-${app.id}`} className={CHIP_CLASS}>
+              {t(`apps.picker.family.${app.family}` as MessageKey)}
+            </span>
+          ) : null}
+          {app.license !== 'unknown' ? (
+            <span data-testid={`app-license-${app.id}`} className={CHIP_CLASS}>
+              {t(`apps.picker.license.${app.license}` as MessageKey)}
+            </span>
+          ) : null}
+          {app.pricing !== 'unknown' ? (
+            <span data-testid={`app-price-${app.id}`} className={CHIP_CLASS}>
+              {t(`apps.picker.price.${app.pricing}` as MessageKey)}
+            </span>
+          ) : null}
+        </span>
+        {selected ? (
+          <span aria-hidden="true" className="text-[11px] font-semibold text-primary">
+            ✓
+          </span>
+        ) : null}
+        {!selectable ? (
+          <span data-testid={`app-option-rules-only-${app.id}`} className="text-[11px] leading-snug text-text-muted">
+            {t('apps.picker.rulesOnlyHint')}
+          </span>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <section className={`flex flex-col gap-4 ${className}`} data-testid="app-picker" aria-labelledby={titleId}>
       <div className="flex flex-col gap-1">
@@ -206,31 +354,60 @@ export function AppPicker({ mode, value, onChange, initialPlatform, className = 
         </p>
       </div>
 
-      <div role="group" aria-label={t('apps.picker.platformLabel')} className="flex flex-wrap gap-2">
-        {APP_PICKER_PLATFORMS.map((item) => {
-          const selected = platform === item;
-          return (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={selected}
-              data-testid={`app-picker-platform-${item}`}
-              onClick={() => {
-                setPlatform(item);
-                writeStoredAppPickerPlatform(item);
-                setQuery('');
-              }}
-              className={`motion-btn inline-flex h-9 items-center rounded-[var(--radius-sm)] border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
-                selected
-                  ? 'border-primary bg-primary/15 text-text'
-                  : 'border-border bg-surface text-text-muted hover:bg-surface-muted'
-              }`}
-            >
-              {t(`apps.picker.platform.${item}` as MessageKey)}
-            </button>
-          );
-        })}
+      <div className="flex flex-col gap-1.5">
+        <span id={`${titleId}-view`} className="text-xs font-medium text-text-muted">
+          {t('apps.picker.viewLabel')}
+        </span>
+        <div role="group" aria-labelledby={`${titleId}-view`} className="flex flex-wrap gap-2">
+          {APP_PICKER_VIEWS.map((item) => {
+            const selected = view === item;
+            return (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={selected}
+                data-testid={`app-picker-view-${item}`}
+                onClick={() => setView(item)}
+                className={`motion-btn inline-flex h-9 items-center rounded-[var(--radius-sm)] border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
+                  selected
+                    ? 'border-primary bg-primary/15 text-text'
+                    : 'border-border bg-surface text-text-muted hover:bg-surface-muted'
+                }`}
+              >
+                {t(`apps.picker.view.${item}` as MessageKey)}
+              </button>
+            );
+          })}
+        </div>
       </div>
+
+      {view === 'device' ? (
+        <div role="group" aria-label={t('apps.picker.platformLabel')} className="flex flex-wrap gap-2">
+          {APP_PICKER_PLATFORMS.map((item) => {
+            const selected = platform === item;
+            return (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={selected}
+                data-testid={`app-picker-platform-${item}`}
+                onClick={() => {
+                  setPlatform(item);
+                  writeStoredAppPickerPlatform(item);
+                  setQuery('');
+                }}
+                className={`motion-btn inline-flex h-9 items-center rounded-[var(--radius-sm)] border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
+                  selected
+                    ? 'border-primary bg-primary/15 text-text'
+                    : 'border-border bg-surface text-text-muted hover:bg-surface-muted'
+                }`}
+              >
+                {t(`apps.picker.platform.${item}` as MessageKey)}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor={searchId} className="sr-only">
@@ -257,54 +434,22 @@ export function AppPicker({ mode, value, onChange, initialPlatform, className = 
           aria-labelledby={titleId}
           aria-multiselectable={mode === 'multiple' ? true : undefined}
           data-testid="app-picker-list"
+          data-view={view}
           onKeyDown={handleKeyDown}
-          className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4"
+          className="flex flex-col gap-4"
         >
-          {apps.map((app) => {
-            const selected = value.includes(app.id);
-            const selectable = isAppSelectable(app, mode);
-            return (
-              <button
-                key={app.id}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                aria-disabled={selectable ? undefined : true}
-                tabIndex={activeId === app.id ? 0 : -1}
-                ref={(element) => {
-                  if (element) optionRefs.current.set(app.id, element);
-                  else optionRefs.current.delete(app.id);
-                }}
-                data-testid={`app-option-${app.id}`}
-                onFocus={() => {
-                  // A disabled option must never become the roving tab stop.
-                  if (selectable) setActiveId(app.id);
-                }}
-                onClick={() => {
-                  if (selectable) selectApp(app);
-                }}
-                className={`motion-card flex flex-col items-center gap-2 rounded-[var(--radius-md)] border p-3 text-center focus-visible:outline-2 focus-visible:outline-primary ${
-                  selected ? 'border-primary bg-primary/10' : 'border-border bg-surface hover:bg-surface-muted/60'
-                } ${selectable ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}
-              >
-                <AppIcon app={app} size="md" />
-                <span className="min-w-0 text-xs font-medium text-text">{app.name}</span>
-                {selected ? (
-                  <span aria-hidden="true" className="text-[11px] font-semibold text-primary">
-                    ✓
-                  </span>
-                ) : null}
-                {!selectable ? (
-                  <span
-                    data-testid={`app-option-rules-only-${app.id}`}
-                    className="text-[11px] leading-snug text-text-muted"
-                  >
-                    {t('apps.picker.rulesOnlyHint')}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
+          {groups ? (
+            groups.map((group) => (
+              <div key={group.family} className="flex flex-col gap-2" data-testid={`app-picker-family-${group.family}`}>
+                <h4 className="text-xs font-semibold text-text-muted">
+                  {t(`apps.picker.family.${group.family}` as MessageKey)}
+                </h4>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">{group.apps.map(renderApp)}</div>
+              </div>
+            ))
+          ) : (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">{apps.map(renderApp)}</div>
+          )}
         </div>
       )}
 

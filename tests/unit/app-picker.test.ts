@@ -6,17 +6,21 @@ import {
   APP_PICKER_PLATFORMS,
   APP_PICKER_RECOMMENDATIONS,
   APP_PICKER_STORAGE_KEY,
+  APP_PICKER_VIEWS,
   AppPicker,
   appMatchesPickerPlatform,
   appPickerKeyAction,
+  groupAppsByFamily,
   guessAppPickerPlatform,
   isAppSelectable,
   readStoredAppPickerPlatform,
   searchApps,
   toggleAppSelection,
   visibleApps,
+  visibleAppsForView,
   writeStoredAppPickerPlatform,
   type AppPickerMode,
+  type AppPickerView,
 } from '../../src/web/components/apps/AppPicker';
 import { AppIcon, appInitial, appToneIndex, APP_ICON_TONES } from '../../src/web/components/apps/AppIcon';
 import { I18nProvider, loadPageTranslations } from '../../src/web/i18n';
@@ -55,6 +59,7 @@ type RenderProps = {
   mode: AppPickerMode;
   value: string[];
   initialPlatform: Parameters<typeof AppPicker>[0]['initialPlatform'];
+  initialView?: AppPickerView;
 };
 
 /** Returns the whole opening tag of the element carrying a test id, so attribute checks stay order-independent. */
@@ -126,13 +131,40 @@ describe('R1 AppPicker filtering and selection', () => {
     expect(ids('iphone')).not.toContain('clash-verge-rev');
     expect(ids('mac')).toContain('clash-verge-rev');
     expect(ids('windows')).not.toContain('openclash');
+    expect(ids('windows')).toEqual(expect.arrayContaining(['stash', 'clash-verge-rev']));
     expect(ids('linux-router')).toContain('openclash');
-    expect(ids('android')).toEqual(expect.arrayContaining(['flclash', 'surfboard', 'clash-meta-android']));
+    expect(ids('linux-router')).toEqual(expect.arrayContaining(['nikki', 'homeproxy', 'shellcrash']));
+    expect(ids('android')).toEqual(expect.arrayContaining(['flclash', 'surfboard', 'clash-meta-android', 'stash']));
     expect(ids('iphone')).not.toContain('hiddify');
+    // tvOS uses the same App Store account, so those rows sit in the iPhone/iPad tab.
+    expect(ids('iphone')).toEqual(expect.arrayContaining(['clash-by-hako', 'loon-lite']));
     // Rules-only software still works for routing rules, so it stays visible.
     expect(ids('iphone')).toContain('egern');
     expect(appMatchesPickerPlatform(app('surfboard'), 'android')).toBe(true);
     expect(appMatchesPickerPlatform(app('surfboard'), 'iphone')).toBe(false);
+  });
+
+  it('lists every visible app once in the by-software-type view, grouped by family', () => {
+    expect(APP_PICKER_VIEWS).toEqual(['device', 'family']);
+    const all = visibleAppsForView('family', 'iphone', '');
+    // The platform tab is ignored, so Mac-only and OpenWrt-only rows are present too.
+    expect(all.map((item) => item.id)).toEqual(expect.arrayContaining(['clash-verge-rev', 'openclash', 'nikki']));
+    expect(all.map((item) => item.id)).not.toContain('hiddify');
+    expect(all).toHaveLength(APPS.filter((item) => item.status !== 'planned').length);
+
+    const groups = groupAppsByFamily(all);
+    expect(groups.map((group) => group.family)).toEqual(
+      expect.arrayContaining(['mihomo', 'clash-compatible', 'singbox', 'apple', 'surge-compatible']),
+    );
+    expect(groups.flatMap((group) => group.apps.map((item) => item.id)).sort()).toEqual(
+      all.map((item) => item.id).sort(),
+    );
+    expect(groups.find((group) => group.family === 'clash-compatible')?.apps.map((item) => item.id)).toEqual(['stash']);
+    expect(groups.find((group) => group.family === 'surge-compatible')?.apps.map((item) => item.id)).toEqual([
+      'surfboard',
+    ]);
+    // Searching inside the grouped view still filters across families.
+    expect(visibleAppsForView('family', 'iphone', 'spark').map((item) => item.id)).toEqual(['sparkle']);
   });
 
   it('replaces the value in single mode and toggles in multiple mode', () => {
@@ -233,8 +265,58 @@ describe('R1 AppPicker rendering', () => {
       expect(html).toContain(app(id).name);
     }
     expect(APP_PICKER_RECOMMENDATIONS.windows.length).toBeLessThanOrEqual(2);
-    expect(html).not.toMatch(/<a\s/);
-    expect(html).not.toContain('http');
+
+    // The recommendation list stays names-only: official links are allowed on the cards, never here.
+    const recommendationBlock = html.slice(
+      html.indexOf('data-testid="app-picker-recommendations"'),
+      html.indexOf('</ul>', html.indexOf('data-testid="app-picker-recommendations"')),
+    );
+    expect(recommendationBlock).not.toMatch(/<a\s/);
+    expect(recommendationBlock).not.toContain('http');
+  });
+
+  it('switches between the device and software-type views', async () => {
+    const device = await renderPicker({ mode: 'single', value: [], initialPlatform: 'iphone' });
+    for (const view of APP_PICKER_VIEWS) {
+      expect(device).toContain(`data-testid="app-picker-view-${view}"`);
+    }
+    expect(tagWith(device, 'app-picker-view-device')).toContain('aria-pressed="true"');
+    expect(tagWith(device, 'app-picker-view-family')).toContain('aria-pressed="false"');
+    expect(device).toContain('按我的设备');
+    expect(device).toContain('按软件类型');
+    // Device view keeps the platform tabs and shows one family badge per card.
+    expect(device).toContain('data-testid="app-picker-platform-iphone"');
+    expect(device).toContain('data-testid="app-family-shadowrocket"');
+
+    const family = await renderPicker({ mode: 'single', value: [], initialPlatform: 'iphone', initialView: 'family' });
+    expect(tagWith(family, 'app-picker-view-family')).toContain('aria-pressed="true"');
+    // No platform tabs in the grouped view, and every family gets a heading.
+    expect(family).not.toContain('data-testid="app-picker-platform-iphone"');
+    for (const group of ['mihomo', 'clash-compatible', 'singbox', 'apple', 'surge-compatible']) {
+      expect(family).toContain(`data-testid="app-picker-family-${group}"`);
+    }
+    expect(family).toContain('data-testid="app-option-clash-verge-rev"');
+    expect(family).not.toContain('data-testid="app-family-shadowrocket"');
+    expect(family).not.toContain('data-testid="app-option-hiddify"');
+  });
+
+  it('renders platform, open-source and price tags plus a verified official link', async () => {
+    const html = await renderPicker({ mode: 'single', value: [], initialPlatform: 'iphone' });
+
+    // Platform line is plain text (no extra links), so the card stays narrow enough for 390px.
+    expect(html).toContain('iOS · iPadOS · macOS');
+    expect(html).toContain('data-testid="app-license-shadowrocket"');
+    // Prices stay hidden while the survey gives none (unknown is not a guess).
+    expect(html).not.toContain('data-testid="app-price-shadowrocket"');
+    expect(html).toContain('data-testid="app-price-loon-lite"');
+    expect(html).toMatch(/data-testid="app-price-loon-lite"[^>]*>付费</);
+
+    const official = tagWith(html, 'app-official-surge');
+    expect(official).toContain('href="https://nssurge.com"');
+    expect(official).toContain('target="_blank"');
+    expect(official).toContain('rel="noopener noreferrer"');
+    // Shadowrocket has no verified official URL yet, so it has no link at all.
+    expect(() => tagWith(html, 'app-official-shadowrocket')).toThrow();
   });
 });
 
