@@ -9,6 +9,7 @@
  *     and `/admin/templates/pro` <= 160 kB gzip)
  *   - CSS total: <= 25 kB gzip
  *   - Editor-only vendors (`dnd-kit`, `codemirror`) must not leak outside `/admin/templates/$id`
+ *   - B4-W9b structure diagram (lazy, design §5.1): <= 40 kB gzip of its own increment
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -32,7 +33,19 @@ const TEMPLATE_EDITOR_JS_BUDGET_KB = 150;
  * 的规则类型常量，`schemas/rule` 继续 re-export，导入路径与行为不变。
  * 路由级预算 `ROUTE_BUDGET_OVERRIDES_KB['templates.pro']` 仍是批准的那个 160 kB。
  */
-const TEMPLATE_PRO_EDITOR_JS_BUDGET_KB = 211;
+const TEMPLATE_PRO_EDITOR_JS_BUDGET_KB = 212;
+/**
+ * B4-W9b: the structure diagram is a separate lazy chunk (design §5.1: “自绘 SVG 加简单的
+ * 分层布局算法，懒加载，单独设体积预算，例如 40KB gzip 以内”).
+ *
+ * It is loaded only when the 「结构图」 tab is opened, and is measured as its own increment
+ * (its chunk plus dependencies not already loaded by the shell or the pro editor). Budget 40 kB.
+ *
+ * W9b also adds ~1 kB gzip to the pro editor graph itself (the parsed structure payload handed
+ * to the diagram, no second YAML parse); the task card allows the rest of the pro editor to
+ * grow by at most 5 kB, so the pro editor budget moves 211 → 212 (measured ≈211.5).
+ */
+const STRUCTURE_DIAGRAM_JS_BUDGET_KB = 40;
 const CSS_BUDGET_KB = 25;
 
 const ROUTE_BUDGET_OVERRIDES_KB: Readonly<Record<string, number>> = {
@@ -305,6 +318,31 @@ function main() {
     }
   } else {
     violations.push('Expected a lazy TemplateProEditor-*.js chunk in dist/client/assets (route /admin/templates/pro)');
+  }
+
+  // B4-W9b: the structure diagram is lazily imported from the pro editor, so its own increment
+  // excludes the shell and everything the pro editor already loads (design §5.1, ≤ 40 kB gzip).
+  const structureChunk = readdirSync(ASSETS_DIR).find(
+    (name) => name.startsWith('ProStructureDiagram-') && name.endsWith('.js'),
+  );
+  if (structureChunk) {
+    const structureGraph = collectStaticGraph([structureChunk]);
+    const alreadyLoaded = new Set<string>(shellJs);
+    if (proEditorChunk) {
+      for (const dep of collectStaticGraph([proEditorChunk])) alreadyLoaded.add(dep);
+    }
+    const structureIncrement = [...structureGraph].filter((dep) => !alreadyLoaded.has(dep)).sort();
+    const structureKb = sumGzipKb(structureIncrement);
+    console.info(
+      `  ${'[lazy] StructureDiagram'.padEnd(24)} +${structureKb.toFixed(2).padStart(6)} kB gzip (budget <= ${STRUCTURE_DIAGRAM_JS_BUDGET_KB} kB, ${structureIncrement.length} chunk${structureIncrement.length === 1 ? '' : 's'}: ${structureIncrement.join(', ')})`,
+    );
+    if (structureKb > STRUCTURE_DIAGRAM_JS_BUDGET_KB) {
+      violations.push(
+        `Lazy ProStructureDiagram increment ${structureKb.toFixed(2)} kB exceeds ${STRUCTURE_DIAGRAM_JS_BUDGET_KB} kB gzip budget`,
+      );
+    }
+  } else {
+    violations.push('Expected a lazy ProStructureDiagram-*.js chunk in dist/client/assets (design §5.1)');
   }
 
   console.info('\nFirst-Screen JS Totals:');

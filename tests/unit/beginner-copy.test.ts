@@ -60,6 +60,7 @@ const NORMAL_FILES = [
   // normal file; only its own `templates.pro.` prefix is exempted below.
   'src/web/components/templates/pro/TemplateProEditor.tsx',
   'src/web/components/templates/pro/ProYamlEditor.tsx',
+  'src/web/components/templates/pro/ProStructureDiagram.tsx',
 ];
 const NORMAL_PREFIXES = [
   'dashboard.',

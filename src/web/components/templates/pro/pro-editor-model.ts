@@ -2,7 +2,7 @@ import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
 import { importMihomoYaml } from '../../../../domain/templates/importers';
 import { lintTemplate, type LintCode, type LintIssue, type LintSeverity } from '../../../../domain/templates/lint';
 import { ENHANCEMENT_MODULE_METADATA } from '../../../../domain/templates/modules/metadata';
-import type { AppCard } from '../../../../shared/schemas/card';
+import type { AppCard, PolicyRef } from '../../../../shared/schemas/card';
 import type { TemplateBody } from '../../../../shared/schemas/template';
 
 /**
@@ -80,6 +80,81 @@ export type ProCounts = {
   preserved: number;
 };
 
+/** One rule line from `rules:` (already parsed once by W9a; the structure diagram reuses it). */
+export type ProRuleEntry = {
+  /** 1-based line in the `rules:` block. */
+  line: number;
+  /** Upper-case rule head, e.g. `RULE-SET`, `MATCH`, `DOMAIN-SUFFIX`. */
+  type: string;
+  /** Second token (rule-set name, domain, IP, …). */
+  value: string;
+  /** Policy group / builtin policy this rule routes to. */
+  target: string;
+  /** `rule-providers` key when `type === 'RULE-SET'`. */
+  provider?: string;
+  /** Raw rule line, shown in the diagram's readable list view. */
+  raw: string;
+};
+
+/** Parsed group definition with the raw "has members" flag the importer cannot keep. */
+export type ProStructureGroup = {
+  /** App-card id from the existing importer (synthetic rule targets included). */
+  cardId: string;
+  name: string;
+  /** 1-based line of the group key, or `null` when the importer synthesized it from a rule. */
+  line: number | null;
+  type: string;
+  hidden: boolean;
+  /** `true` when the group is declared in `proxy-groups` (not synthesized from a rule). */
+  declared: boolean;
+  /** `false` when `proxy-groups` declares the group without proxies / use / include-all. */
+  hasMembers: boolean;
+  /** Candidate references, straight from the importer's parsed card. */
+  candidates: PolicyRef[];
+  matchers: number;
+};
+
+export type ProStructurePool = {
+  id: string;
+  name: string;
+  line: number | null;
+  type: string;
+  slotId?: string;
+};
+
+export type ProStructureSlot = { id: string; name: string; line: number | null };
+
+export type ProStructureRuleProvider = {
+  name: string;
+  line: number;
+  behavior?: string;
+  format?: string;
+};
+
+/**
+ * Compact structure payload derived from the same single parse that already feeds the
+ * 「积木」/「问题」 tabs (B4-W9b design §5.1). The lazily loaded diagram turns it into a
+ * four-layer graph; nothing here re-reads the YAML text.
+ */
+export type ProStructure = {
+  rules: ProRuleEntry[];
+  groups: ProStructureGroup[];
+  pools: ProStructurePool[];
+  slots: ProStructureSlot[];
+  ruleProviders: ProStructureRuleProvider[];
+  /** Number of static `proxies` entries (ignored by templates, shown as one node). */
+  staticProxyCount: number;
+};
+
+export const EMPTY_STRUCTURE: ProStructure = {
+  rules: [],
+  groups: [],
+  pools: [],
+  slots: [],
+  ruleProviders: [],
+  staticProxyCount: 0,
+};
+
 export type ProAnalysis = {
   /** `false` when the YAML itself cannot be parsed. */
   ok: boolean;
@@ -90,6 +165,8 @@ export type ProAnalysis = {
   blocks: ProBlockItem[];
   issues: ProIssue[];
   counts: ProCounts;
+  /** Four-layer structure source for the lazily loaded diagram (design §5.1). */
+  structure: ProStructure;
 };
 
 const EMPTY_COUNTS: ProCounts = { sources: 0, pools: 0, groups: 0, modules: 0, rulesets: 0, preserved: 0 };
@@ -244,8 +321,10 @@ type RawDocumentIndex = {
   lineCounter: LineCounter;
   doc: ReturnType<typeof parseDocument>;
   groupLines: NameLine[];
+  groupHasMembers: Map<string, boolean>;
   providerLines: NameLine[];
   ruleProviderLines: NameLine[];
+  ruleProviderMeta: Map<string, { behavior?: string; format?: string }>;
   ruleLines: number[];
   proxyNames: string[];
   hasSniffer: boolean;
@@ -270,12 +349,58 @@ function indexRawDocument(text: string): RawDocumentIndex {
       if (name) proxyNames.push(name);
     }
   }
+
+  const providerLines = readNamedEntries(root?.get('proxy-providers'), lineCounter, 'mapping');
+  const providerNames = new Set(providerLines.map((entry) => entry.name));
+
+  // B4-W9b: keep the raw "has members" flag per declared group. The importer pads empty
+  // groups with a default slot, so the parsed cards alone cannot reveal the empty-pool
+  // case that makes mihomo fall back to COMPATIBLE. A `use` entry only counts when the
+  // provider is actually declared; `include-all` needs at least one provider to draw from.
+  const groupHasMembers = new Map<string, boolean>();
+  const rawGroups = root?.get('proxy-groups');
+  if (isSeq(rawGroups)) {
+    for (const item of rawGroups.items) {
+      if (!isMap(item)) continue;
+      const name = scalarString(item.get('name', true))?.trim();
+      if (!name) continue;
+      const proxiesNode = item.get('proxies', true);
+      const useNode = item.get('use', true);
+      const hasProxies = isSeq(proxiesNode) && proxiesNode.items.length > 0;
+      const usedProviders = isSeq(useNode)
+        ? useNode.items.map((entry) => scalarString(entry)?.trim() ?? '').filter(Boolean)
+        : [];
+      const hasUse = usedProviders.some((provider) => providerNames.has(provider));
+      const includeAll = Boolean(item.get('include-all') ?? item.get('include-all-proxies'));
+      // `include-all` draws from declared providers and static `proxies`; with neither it is empty.
+      const includeAllHasSource = includeAll && (providerNames.size > 0 || proxyNames.length > 0);
+      groupHasMembers.set(name, hasProxies || hasUse || includeAllHasSource);
+    }
+  }
+
+  const ruleProviderMeta = new Map<string, { behavior?: string; format?: string }>();
+  const rawRuleProviders = root?.get('rule-providers');
+  if (isMap(rawRuleProviders)) {
+    for (const pair of rawRuleProviders.items) {
+      const name = scalarString(pair.key);
+      if (!name || !isMap(pair.value)) continue;
+      const behavior = scalarString(pair.value.get('behavior', true));
+      const format = scalarString(pair.value.get('format', true));
+      ruleProviderMeta.set(name, {
+        ...(behavior ? { behavior } : {}),
+        ...(format ? { format } : {}),
+      });
+    }
+  }
+
   return {
     lineCounter,
     doc,
     groupLines: readNamedEntries(root?.get('proxy-groups'), lineCounter, 'sequence'),
-    providerLines: readNamedEntries(root?.get('proxy-providers'), lineCounter, 'mapping'),
+    groupHasMembers,
+    providerLines,
     ruleProviderLines: readNamedEntries(root?.get('rule-providers'), lineCounter, 'mapping'),
+    ruleProviderMeta,
     ruleLines,
     proxyNames,
     hasSniffer: Boolean(root?.get('sniffer')),
@@ -537,6 +662,79 @@ function buildBlocks(
   return blocks;
 }
 
+function buildStructure(
+  body: TemplateBody,
+  cards: readonly AppCard[],
+  blocks: readonly ProBlockItem[],
+  index: RawDocumentIndex,
+  ruleTexts: readonly string[],
+): ProStructure {
+  // Lines come from the blocks the 「积木」 tab already built, so nothing is re-parsed here.
+  const lineById = new Map(blocks.map((block) => [block.id, block.line]));
+
+  const rules: ProRuleEntry[] = ruleTexts.map((raw, idx) => {
+    const parts = raw.split(',').map((part) => part.trim());
+    const type = (parts[0] ?? '').toUpperCase();
+    const target = parts.length > 1 ? (parts[parts.length - 1] ?? '') : '';
+    const value = parts.length > 1 ? (parts[1] ?? '') : '';
+    const provider = type === 'RULE-SET' ? parts[1] : undefined;
+    return {
+      line: index.ruleLines[idx] ?? 1,
+      type,
+      value,
+      target,
+      ...(provider ? { provider } : {}),
+      raw,
+    };
+  });
+
+  // A group block anchored to `proxy-groups` was declared; one anchored to `rules` was
+  // synthesized by the importer because a rule pointed at it.
+  const declaredGroupIds = new Set(
+    blocks
+      .filter((block) => block.kind === 'group' && block.sectionKey === 'proxy-groups')
+      .map((block) => block.id.slice('group:'.length)),
+  );
+
+  const groups: ProStructureGroup[] = cards.map((card) => ({
+    cardId: card.id,
+    name: card.name,
+    line: lineById.get(`group:${card.id}`) ?? null,
+    type: card.group.type,
+    hidden: Boolean(card.hidden),
+    declared: declaredGroupIds.has(card.id),
+    hasMembers: declaredGroupIds.has(card.id) ? (index.groupHasMembers.get(card.name) ?? true) : true,
+    candidates: card.group.candidates,
+    matchers: card.matchers.length,
+  }));
+
+  const pools: ProStructurePool[] = (body.regionGroups ?? []).map((pool) => ({
+    id: pool.id,
+    name: pool.name,
+    line: lineById.get(`pool:${pool.id}`) ?? null,
+    type: pool.type,
+    ...(pool.slotId ? { slotId: pool.slotId } : {}),
+  }));
+
+  const slots: ProStructureSlot[] = body.slots.map((slot) => ({
+    id: slot.id,
+    name: slot.name,
+    line: lineById.get(`source:${slot.id}`) ?? null,
+  }));
+
+  const ruleProviders: ProStructureRuleProvider[] = index.ruleProviderLines.map((entry) => {
+    const meta = index.ruleProviderMeta.get(entry.name);
+    return {
+      name: entry.name,
+      line: entry.line,
+      ...(meta?.behavior ? { behavior: meta.behavior } : {}),
+      ...(meta?.format ? { format: meta.format } : {}),
+    };
+  });
+
+  return { rules, groups, pools, slots, ruleProviders, staticProxyCount: index.proxyNames.length };
+}
+
 function emptyAnalysis(syntaxErrors: ProSyntaxError[], sections: ProSection[]): ProAnalysis {
   return {
     ok: syntaxErrors.length === 0,
@@ -553,6 +751,7 @@ function emptyAnalysis(syntaxErrors: ProSyntaxError[], sections: ProSection[]): 
       line: error.line,
     })),
     counts: EMPTY_COUNTS,
+    structure: EMPTY_STRUCTURE,
   };
 }
 
@@ -567,6 +766,7 @@ export function analyzeProConfig(text: string): ProAnalysis {
       blocks: [],
       issues: [],
       counts: EMPTY_COUNTS,
+      structure: EMPTY_STRUCTURE,
     };
   }
 
@@ -650,6 +850,7 @@ export function analyzeProConfig(text: string): ProAnalysis {
     blocks,
     issues,
     counts,
+    structure: buildStructure(imported.body, imported.cards, blocks, index, ruleTexts),
   };
 }
 

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { AlertTriangle, Code2, FileUp, Puzzle, RefreshCw, Save, ShieldAlert, Upload } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CompiledConfigResult } from '../../../../domain/templates/compilers/types';
 import type { TemplateRecord } from '../../../../shared/schemas/template';
 import { useI18n, type MessageKey } from '../../../i18n';
@@ -32,6 +32,13 @@ import {
  */
 
 const ANALYZE_DELAY_MS = 300;
+
+// B4-W9b: the structure diagram is its own lazy chunk (design §5.1) and only loads when the
+// 「结构图」 tab is opened. It receives W9a's parsed structure + lint issues, so it never parses
+// the YAML again and adds nothing to the editor chunk beyond this import.
+const ProStructureDiagram = lazy(() =>
+  import('./ProStructureDiagram').then((m) => ({ default: m.ProStructureDiagram })),
+);
 
 const MOBILE_PANES = ['source', 'result'] as const;
 type MobilePane = (typeof MOBILE_PANES)[number];
@@ -72,7 +79,7 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
   const [analysis, setAnalysis] = useState<ProAnalysis>(() => analyzeProConfig(''));
   const [lastGood, setLastGood] = useState<ProAnalysis | null>(null);
   const [cursorLine, setCursorLine] = useState(1);
-  const [activeTab, setActiveTab] = useState<'blocks' | 'issues'>('blocks');
+  const [activeTab, setActiveTab] = useState<'blocks' | 'issues' | 'diagram'>('blocks');
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [jump, setJump] = useState<{ line: number; token: number } | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>('source');
@@ -444,11 +451,13 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
             {[
               { id: 'blocks' as const, label: t('templates.pro.tabBlocks'), count: shown.blocks.length },
               { id: 'issues' as const, label: t('templates.pro.tabIssues'), count: issueCount },
+              { id: 'diagram' as const, label: t('templates.pro.tabDiagram'), count: 0 },
             ].map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 data-testid={`pro-result-tab-${tab.id}`}
+                aria-pressed={activeTab === tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={`flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-[var(--radius-sm)] px-2 py-1.5 text-[11px] font-medium transition-colors ${
                   activeTab === tab.id ? 'bg-primary text-primary-foreground' : 'text-text-muted hover:text-text'
@@ -462,22 +471,14 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
                 ) : null}
               </button>
             ))}
-            {(
-              [
-                { id: 'diagram', label: t('templates.pro.tabDiagram') },
-                { id: 'test', label: t('templates.pro.tabTest') },
-              ] as const
-            ).map((tab) => (
-              <span
-                key={tab.id}
-                data-testid={`pro-result-tab-${tab.id}-coming-soon`}
-                aria-disabled="true"
-                title={t('templates.pro.comingSoon')}
-                className="flex flex-1 items-center justify-center gap-1 rounded-[var(--radius-sm)] px-2 py-1.5 text-[11px] font-medium text-text-muted/60"
-              >
-                <span className="truncate">{tab.label}</span>
-              </span>
-            ))}
+            <span
+              data-testid="pro-result-tab-test-coming-soon"
+              aria-disabled="true"
+              title={t('templates.pro.comingSoon')}
+              className="flex flex-1 items-center justify-center gap-1 rounded-[var(--radius-sm)] px-2 py-1.5 text-[11px] font-medium text-text-muted/60"
+            >
+              <span className="truncate">{t('templates.pro.tabTest')}</span>
+            </span>
           </div>
 
           {stale ? (
@@ -507,6 +508,17 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
                   {BLOCK_GROUP_ORDER.map((group) => renderBlockGroup(group.kind, group.labelKey))}
                 </div>
               )
+            ) : activeTab === 'diagram' ? (
+              <Suspense
+                fallback={
+                  <div
+                    data-testid="pro-structure-loading"
+                    className="h-[320px] animate-pulse rounded-[var(--radius-md)] bg-surface-muted"
+                  />
+                }
+              >
+                <ProStructureDiagram structure={shown.structure} issues={shown.issues} onJumpToLine={jumpToLine} />
+              </Suspense>
             ) : panelIssues.length === 0 ? (
               <p data-testid="pro-issues-empty" className="py-8 text-center text-xs text-text-muted">
                 {t('templates.pro.issuesEmpty')}
