@@ -38,6 +38,11 @@ export type PlannedProvider = {
 
 export type PlannedMatcherStrategy = 'provider' | 'native-geosite' | 'native-geoip' | 'self-hosted-ruleset' | 'inline';
 
+export type ResolvedCatalogGeo = {
+  geosite?: string;
+  geoip?: { name: string; noResolve: boolean };
+};
+
 export type PlannedMatcherBinding = {
   cardId: string;
   matcherIndex: number;
@@ -47,6 +52,8 @@ export type PlannedMatcherBinding = {
   providerIds: string[];
   /** Present when `inlineForPriority` forced a remote ruleset to inline on Loon / QX. */
   inlinedForPriority: boolean;
+  /** Populated when a `catalog` matcher resolved through GeoSite / GeoIP metadata. */
+  resolvedGeo?: ResolvedCatalogGeo;
 };
 
 export type PlannerWarningCode =
@@ -248,6 +255,96 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
     return provider;
   };
 
+  const planGeosite = (
+    rawName: string,
+    updateIntervalSec: number | undefined,
+    cardId: string,
+    beforeInlineRule: boolean,
+  ): { strategy: PlannedMatcherStrategy; providerIds: string[]; inlinedForPriority: boolean } => {
+    const normalizedName = rawName.trim().toLowerCase();
+    if (NATIVE_GEOSITE_CLIENTS.has(input.client)) {
+      if (input.client === 'sing-box') {
+        const dedupeKey = `geosite-ruleset:${normalizedName}`;
+        const provider = registerProvider({
+          dedupeKey,
+          preferredId: `geosite-${normalizedName}`,
+          source: { kind: 'geosite-hosted', name: normalizedName },
+          behavior: 'domain',
+          format: 'text',
+          updateIntervalSec,
+          inlineForPriority: false,
+          cardId,
+        });
+        return {
+          strategy: 'provider',
+          providerIds: [provider.id],
+          inlinedForPriority: false,
+        };
+      }
+      return {
+        strategy: 'native-geosite',
+        providerIds: [],
+        inlinedForPriority: false,
+      };
+    }
+
+    // Clients without native GEOSITE use a deduplicated self-hosted ruleset
+    const url = buildSelfHostedGeositeUrl(input.baseUrl, normalizedName, input.client);
+    const dedupeKey = `geosite-hosted:${normalizedName}`;
+    const provider = registerProvider({
+      dedupeKey,
+      preferredId: `geosite-${normalizedName}`,
+      source: { kind: 'geosite-hosted', name: normalizedName, url },
+      behavior: 'domain',
+      format: 'text',
+      updateIntervalSec,
+      inlineForPriority: beforeInlineRule,
+      cardId,
+    });
+    warnings.push({
+      code: 'GEOSITE_CONVERTED_TO_SELF_HOSTED',
+      cardId,
+      message: `${input.client} 不原生支持 GEOSITE(${rawName})，已规划为自托管规则集 ${provider.id}。`,
+    });
+    return {
+      strategy: beforeInlineRule ? 'inline' : 'self-hosted-ruleset',
+      providerIds: [provider.id],
+      inlinedForPriority: beforeInlineRule,
+    };
+  };
+
+  const planGeoip = (
+    rawName: string,
+    updateIntervalSec: number | undefined,
+    cardId: string,
+  ): { strategy: PlannedMatcherStrategy; providerIds: string[]; inlinedForPriority: boolean } => {
+    const normalizedName = rawName.trim().toLowerCase();
+    if (input.client === 'sing-box') {
+      const dedupeKey = `geoip-ruleset:${normalizedName}`;
+      const provider = registerProvider({
+        dedupeKey,
+        preferredId: `geoip-${normalizedName}`,
+        source: { kind: 'geoip-ruleset', name: normalizedName },
+        behavior: 'ipcidr',
+        format: 'text',
+        updateIntervalSec,
+        inlineForPriority: false,
+        cardId,
+      });
+      return {
+        strategy: 'provider',
+        providerIds: [provider.id],
+        inlinedForPriority: false,
+      };
+    }
+
+    return {
+      strategy: 'native-geoip',
+      providerIds: [],
+      inlinedForPriority: false,
+    };
+  };
+
   activeCards.forEach((card, cardIdx) => {
     const beforeInlineRule = LOCAL_FIRST_CLIENTS.has(input.client) && cardIdx < lastInlineCardIdx;
 
@@ -323,6 +420,41 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
               strategy: beforeInlineRule ? 'inline' : 'provider',
               providerIds: [provider.id],
               inlinedForPriority: beforeInlineRule,
+            });
+            return;
+          }
+
+          if (entry.geosite || entry.geoip) {
+            const providerIds: string[] = [];
+            let primaryStrategy: PlannedMatcherStrategy = 'native-geoip';
+            let inlinedForPriority = false;
+            const resolvedGeo: ResolvedCatalogGeo = {};
+
+            if (entry.geosite) {
+              const geoPlan = planGeosite(entry.geosite, matcher.updateIntervalSec, card.cardId, beforeInlineRule);
+              providerIds.push(...geoPlan.providerIds);
+              primaryStrategy = geoPlan.strategy;
+              inlinedForPriority = geoPlan.inlinedForPriority;
+              resolvedGeo.geosite = entry.geosite;
+            }
+
+            if (entry.geoip) {
+              const ipPlan = planGeoip(entry.geoip, matcher.updateIntervalSec, card.cardId);
+              providerIds.push(...ipPlan.providerIds);
+              if (!entry.geosite) {
+                primaryStrategy = ipPlan.strategy;
+              }
+              resolvedGeo.geoip = { name: entry.geoip, noResolve: true };
+            }
+
+            bindings.push({
+              cardId: card.cardId,
+              matcherIndex,
+              matcher,
+              strategy: primaryStrategy,
+              providerIds,
+              inlinedForPriority,
+              resolvedGeo,
             });
             return;
           }
@@ -434,102 +566,23 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
         }
 
         case 'geosite': {
-          const normalizedName = matcher.name.trim().toLowerCase();
-          if (NATIVE_GEOSITE_CLIENTS.has(input.client)) {
-            if (input.client === 'sing-box') {
-              const dedupeKey = `geosite-ruleset:${normalizedName}`;
-              const provider = registerProvider({
-                dedupeKey,
-                preferredId: `geosite-${normalizedName}`,
-                source: { kind: 'geosite-hosted', name: normalizedName },
-                behavior: 'domain',
-                format: 'text',
-                updateIntervalSec: matcher.updateIntervalSec,
-                inlineForPriority: false,
-                cardId: card.cardId,
-              });
-              bindings.push({
-                cardId: card.cardId,
-                matcherIndex,
-                matcher,
-                strategy: 'provider',
-                providerIds: [provider.id],
-                inlinedForPriority: false,
-              });
-            } else {
-              bindings.push({
-                cardId: card.cardId,
-                matcherIndex,
-                matcher,
-                strategy: 'native-geosite',
-                providerIds: [],
-                inlinedForPriority: false,
-              });
-            }
-            return;
-          }
-
-          // Clients without native GEOSITE use a deduplicated self-hosted ruleset
-          const url = buildSelfHostedGeositeUrl(input.baseUrl, normalizedName, input.client);
-          const dedupeKey = `geosite-hosted:${normalizedName}`;
-          const provider = registerProvider({
-            dedupeKey,
-            preferredId: `geosite-${normalizedName}`,
-            source: { kind: 'geosite-hosted', name: normalizedName, url },
-            behavior: 'domain',
-            format: 'text',
-            updateIntervalSec: matcher.updateIntervalSec,
-            inlineForPriority: beforeInlineRule,
-            cardId: card.cardId,
-          });
-          warnings.push({
-            code: 'GEOSITE_CONVERTED_TO_SELF_HOSTED',
-            cardId: card.cardId,
-            message: `${input.client} 不原生支持 GEOSITE(${matcher.name})，已规划为自托管规则集 ${provider.id}。`,
-          });
+          const planned = planGeosite(matcher.name, matcher.updateIntervalSec, card.cardId, beforeInlineRule);
           bindings.push({
             cardId: card.cardId,
             matcherIndex,
             matcher,
-            strategy: beforeInlineRule ? 'inline' : 'self-hosted-ruleset',
-            providerIds: [provider.id],
-            inlinedForPriority: beforeInlineRule,
+            ...planned,
           });
           return;
         }
 
         case 'geoip': {
-          const normalizedName = matcher.name.trim().toLowerCase();
-          if (input.client === 'sing-box') {
-            const dedupeKey = `geoip-ruleset:${normalizedName}`;
-            const provider = registerProvider({
-              dedupeKey,
-              preferredId: `geoip-${normalizedName}`,
-              source: { kind: 'geoip-ruleset', name: normalizedName },
-              behavior: 'ipcidr',
-              format: 'text',
-              updateIntervalSec: matcher.updateIntervalSec,
-              inlineForPriority: false,
-              cardId: card.cardId,
-            });
-            bindings.push({
-              cardId: card.cardId,
-              matcherIndex,
-              matcher,
-              strategy: 'provider',
-              providerIds: [provider.id],
-              inlinedForPriority: false,
-            });
-            return;
-          }
-
+          const planned = planGeoip(matcher.name, matcher.updateIntervalSec, card.cardId);
           bindings.push({
             cardId: card.cardId,
             matcherIndex,
             matcher,
-            strategy: 'native-geoip',
-            providerIds: [],
-            inlinedForPriority: false,
+            ...planned,
           });
         }
       }

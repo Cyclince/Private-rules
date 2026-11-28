@@ -3,6 +3,13 @@ import { BUILTIN_CARDS, BUILTIN_CATALOG, buildStarterTemplate } from '../../src/
 import {
   STAGES,
   checkStageOrdering,
+  compileLoon,
+  compileMihomo,
+  compileQuanx,
+  compileShadowrocket,
+  compileSingbox,
+  compileStash,
+  compileSurge,
   findInsertIndexForStage,
   inferCardStage,
   planRulesetReferences,
@@ -12,6 +19,7 @@ import {
   type AppCard,
   type ResolvedTemplateCard,
 } from '../../src/domain/templates';
+import type { TemplateBody } from '../../src/shared/schemas/template';
 
 describe('7-layer stage rule stratification', () => {
   it('defines all 7 stages in strict priority order', () => {
@@ -228,24 +236,24 @@ describe('ruleset reference planner (deduplication & client strategies)', () => 
 
   it('deduplicates identical remote rulesets referenced by multiple cards and catalog entries', () => {
     const sharedUrl =
-      'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/OpenAI/OpenAI.list';
+      'https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list';
 
     const cardA = makeResolvedCard({
       id: 'card-a',
       slug: 'card-a',
       name: 'Card A',
-      category: 'ai',
-      stage: 'app',
+      category: 'domestic',
+      stage: 'pre-direct',
       group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
-      matchers: [{ kind: 'catalog', entryId: 'ai-openai', updateIntervalSec: 7200 }],
+      matchers: [{ kind: 'catalog', entryId: 'domestic-direct-custom', updateIntervalSec: 7200 }],
     });
 
     const cardB = makeResolvedCard({
       id: 'card-b',
       slug: 'card-b',
       name: 'Card B',
-      category: 'ai',
-      stage: 'app',
+      category: 'domestic',
+      stage: 'pre-direct',
       group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
       matchers: [{ kind: 'remote', url: sharedUrl, behavior: 'classical', format: 'text', updateIntervalSec: 1800 }],
     });
@@ -261,6 +269,140 @@ describe('ruleset reference planner (deduplication & client strategies)', () => 
     expect(plan.providers[0].updateIntervalSec).toBe(1800);
     expect(plan.bindings).toHaveLength(2);
     expect(plan.bindings[0].providerIds).toEqual(plan.bindings[1].providerIds);
+  });
+
+  it('routes MetaCubeX catalog entries through geosite/geoip planning across all 7 clients with no-resolve and preserves rule order', () => {
+    const baseCards: AppCard[] = [
+      {
+        id: 'card-before',
+        slug: 'card-before',
+        name: 'Before',
+        category: 'other',
+        stage: 'app',
+        group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+        matchers: [{ kind: 'inline', conditions: [{ op: 'rule', rule: { type: 'DOMAIN', value: 'first.test' } }] }],
+      },
+      {
+        id: 'card-telegram',
+        slug: 'card-telegram',
+        name: 'Telegram Cat',
+        category: 'social',
+        stage: 'app',
+        group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+        matchers: [{ kind: 'catalog', entryId: 'social-telegram' }],
+      },
+      {
+        id: 'card-steam-cn',
+        slug: 'card-steam-cn',
+        name: 'Steam CN Cat',
+        category: 'gaming',
+        stage: 'app',
+        group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+        matchers: [{ kind: 'catalog', entryId: 'gaming-steam-cn' }],
+      },
+      {
+        id: 'card-cn-ip',
+        slug: 'card-cn-ip',
+        name: 'CN IP Cat',
+        category: 'domestic',
+        stage: 'domestic',
+        group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+        matchers: [{ kind: 'catalog', entryId: 'domestic-china-ip' }],
+      },
+    ];
+    const body: TemplateBody = {
+      slots: [],
+      regionGroups: [],
+      cards: baseCards.map((c) => ({ cardId: c.id, enabled: true })),
+      groupMode: 'select',
+      final: { kind: 'builtin', id: 'DIRECT' },
+      output: 'full',
+      dns: { mode: 'fake-ip' },
+      modules: [],
+    };
+    const common = {
+      body,
+      cards: baseCards,
+      catalogIndex: BUILTIN_CATALOG,
+      baseUrl: 'https://rules.example.com',
+      generatedAt: '2026-01-01T00:00:00.000Z',
+      applyModules: false,
+    };
+
+    const rawMetacubexListRe =
+      /https:\/\/raw\.githubusercontent\.com\/MetaCubeX\/meta-rules-dat\/[^,\s]+\/(?:geosite|geoip)\/[^,\s]+\.list/;
+
+    // 1) Surge: self-hosted geosite RULE-SET + native GEOIP with no-resolve, never raw MetaCubeX .list
+    const surgeOut = compileSurge(common).content;
+    expect(surgeOut).not.toMatch(rawMetacubexListRe);
+    expect(surgeOut).toContain('RULE-SET,https://rules.example.com/rules/geosite-telegram-surge.list,Telegram Cat');
+    expect(surgeOut).toContain('GEOIP,TELEGRAM,Telegram Cat,no-resolve');
+    expect(surgeOut).toContain('RULE-SET,https://rules.example.com/rules/geosite-steam%40cn-surge.list,Steam CN Cat');
+    expect(surgeOut).toContain('GEOIP,CN,CN IP Cat,no-resolve');
+    expect(surgeOut.indexOf('DOMAIN,first.test,Before')).toBeLessThan(
+      surgeOut.indexOf('RULE-SET,https://rules.example.com/rules/geosite-telegram-surge.list'),
+    );
+    expect(surgeOut.indexOf('GEOIP,TELEGRAM,Telegram Cat,no-resolve')).toBeLessThan(
+      surgeOut.indexOf('RULE-SET,https://rules.example.com/rules/geosite-steam%40cn-surge.list'),
+    );
+
+    // 2) Loon: self-hosted geosite + native GEOIP with no-resolve, never raw MetaCubeX .list
+    const loonOut = compileLoon({ ...common, experimentalFullConfig: true }).content;
+    expect(loonOut).not.toMatch(rawMetacubexListRe);
+    expect(loonOut).toContain('https://rules.example.com/rules/geosite-telegram-loon.list');
+    expect(loonOut).toContain('GEOIP,TELEGRAM,Telegram Cat,no-resolve');
+    expect(loonOut).toContain('https://rules.example.com/rules/geosite-steam%40cn-loon.list');
+    expect(loonOut).toContain('GEOIP,CN,CN IP Cat,no-resolve');
+
+    // 3) Quantumult X: self-hosted geosite + native lowercase geoip, never raw MetaCubeX .list
+    const qxOut = compileQuanx({ ...common, experimentalFullConfig: true }).content;
+    expect(qxOut).not.toMatch(rawMetacubexListRe);
+    expect(qxOut).toContain('https://rules.example.com/rules/geosite-telegram-qx.list');
+    expect(qxOut).toContain('geoip, telegram, Telegram Cat');
+    expect(qxOut).toContain('https://rules.example.com/rules/geosite-steam%40cn-qx.list');
+    expect(qxOut).toContain('geoip, cn, CN IP Cat');
+
+    // 4) Shadowrocket: self-hosted geosite RULE-SET + native GEOIP with no-resolve, never raw MetaCubeX .list
+    const srOut = compileShadowrocket(common).content;
+    expect(srOut).not.toMatch(rawMetacubexListRe);
+    expect(srOut).toContain('RULE-SET,https://rules.example.com/rules/geosite-telegram-shadowrocket.list,Telegram Cat');
+    expect(srOut).toContain('GEOIP,TELEGRAM,Telegram Cat,no-resolve');
+    expect(srOut).toContain(
+      'RULE-SET,https://rules.example.com/rules/geosite-steam%40cn-shadowrocket.list,Steam CN Cat',
+    );
+    expect(srOut).toContain('GEOIP,CN,CN IP Cat,no-resolve');
+
+    // 5) Mihomo: native GEOSITE / mrs + GEOIP/mrs with no-resolve
+    const mihomoOut = compileMihomo(common).content;
+    expect(mihomoOut).not.toMatch(rawMetacubexListRe);
+    expect(mihomoOut).toContain('RULE-SET,geosite-telegram,Telegram Cat');
+    expect(mihomoOut).toContain('RULE-SET,geoip-telegram,Telegram Cat,no-resolve');
+    expect(mihomoOut).toContain('GEOSITE,steam@cn,Steam CN Cat');
+    expect(mihomoOut).toContain('RULE-SET,geoip-cn,CN IP Cat,no-resolve');
+
+    // 6) Stash: native GEOSITE + GEOIP with no-resolve
+    const stashOut = compileStash(common).content;
+    expect(stashOut).not.toMatch(rawMetacubexListRe);
+    expect(stashOut).toContain('GEOSITE,telegram,Telegram Cat');
+    expect(stashOut).toContain('GEOIP,TELEGRAM,Telegram Cat,no-resolve');
+    expect(stashOut).toContain('GEOSITE,steam@cn,Steam CN Cat');
+    expect(stashOut).toContain('GEOIP,CN,CN IP Cat,no-resolve');
+
+    // 7) sing-box: hosted MetaCubeX .srs rule_set for both geosite and geoip
+    const singboxJson = JSON.parse(compileSingbox(common).content) as {
+      route: { rule_set: Array<{ tag: string; url: string }>; rules: Array<Record<string, unknown>> };
+    };
+    const ruleSetUrls = singboxJson.route.rule_set.map((r) => r.url);
+    expect(ruleSetUrls).toContain(
+      'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/telegram.srs',
+    );
+    expect(ruleSetUrls).toContain(
+      'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/telegram.srs',
+    );
+    expect(ruleSetUrls).toContain(
+      'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/steam%40cn.srs',
+    );
+    expect(ruleSetUrls).toContain('https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/cn.srs');
   });
 
   it('splits self-hosted rulesets in Domain -> Classical -> IP order and deduplicates repeated geosite on Surge', () => {

@@ -520,24 +520,12 @@ rule-providers:
     url: https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list
     path: ./providers/rules/catalog-domestic-direct-custom.list
     interval: 1800
-  catalog-gaming-steam-cn:
-    behavior: classical
-    format: text
-    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/SteamCN/SteamCN.list
-    path: ./providers/rules/catalog-gaming-steam-cn.list
-    interval: 28800
-  catalog-infra-tunnel-direct:
-    behavior: classical
-    format: text
-    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Tailscale/Tailscale.list
-    path: ./providers/rules/catalog-infra-tunnel-direct.list
-    interval: 28800
 rules:
   - GEOSITE,private,🏠 局域网直连
   - GEOIP,PRIVATE,🏠 局域网直连,no-resolve
   - RULE-SET,catalog-domestic-direct-custom,🧭 常用直连补充
   - GEOSITE,category-ads-all,🛡️ 广告拦截
-  - RULE-SET,catalog-gaming-steam-cn,🎮 游戏下载直连
+  - GEOSITE,steam@cn,🎮 游戏下载直连
   - DOMAIN-SUFFIX,steamcontent.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,dl.steam.clngaa.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,xz.pphimalayanrt.com,🎮 游戏下载直连
@@ -548,7 +536,7 @@ rules:
   - DOMAIN-SUFFIX,fastly-download.epicgames.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,🎮 游戏下载直连
   - DOMAIN-SUFFIX,level3.blizzard.com,🎮 游戏下载直连
-  - RULE-SET,catalog-infra-tunnel-direct,🔗 局域网与内网穿透直连
+  - GEOSITE,tailscale,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,tailscale.com,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,tailscale.io,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,ts.net,🔗 局域网与内网穿透直连
@@ -1077,24 +1065,12 @@ rule-providers:
     url: https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list
     path: ./providers/rules/catalog-domestic-direct-custom.list
     interval: 1800
-  catalog-gaming-steam-cn:
-    behavior: classical
-    format: text
-    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/SteamCN/SteamCN.list
-    path: ./providers/rules/catalog-gaming-steam-cn.list
-    interval: 28800
-  catalog-infra-tunnel-direct:
-    behavior: classical
-    format: text
-    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Tailscale/Tailscale.list
-    path: ./providers/rules/catalog-infra-tunnel-direct.list
-    interval: 28800
 rules:
   - GEOSITE,private,🏠 局域网直连
   - GEOIP,PRIVATE,🏠 局域网直连,no-resolve
   - RULE-SET,catalog-domestic-direct-custom,🧭 常用直连补充
   - GEOSITE,category-ads-all,🛡️ 广告拦截
-  - RULE-SET,catalog-gaming-steam-cn,🎮 游戏下载直连
+  - GEOSITE,steam@cn,🎮 游戏下载直连
   - DOMAIN-SUFFIX,steamcontent.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,dl.steam.clngaa.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,xz.pphimalayanrt.com,🎮 游戏下载直连
@@ -1105,7 +1081,7 @@ rules:
   - DOMAIN-SUFFIX,fastly-download.epicgames.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,🎮 游戏下载直连
   - DOMAIN-SUFFIX,level3.blizzard.com,🎮 游戏下载直连
-  - RULE-SET,catalog-infra-tunnel-direct,🔗 局域网与内网穿透直连
+  - GEOSITE,tailscale,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,tailscale.com,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,tailscale.io,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,ts.net,🔗 局域网与内网穿透直连
@@ -1648,24 +1624,12 @@ rule-providers:
     url: https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list
     path: ./providers/rules/catalog-domestic-direct-custom.list
     interval: 1800
-  catalog-gaming-steam-cn:
-    behavior: classical
-    format: text
-    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/SteamCN/SteamCN.list
-    path: ./providers/rules/catalog-gaming-steam-cn.list
-    interval: 28800
-  catalog-infra-tunnel-direct:
-    behavior: classical
-    format: text
-    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Tailscale/Tailscale.list
-    path: ./providers/rules/catalog-infra-tunnel-direct.list
-    interval: 28800
 rules:
   - GEOSITE,private,🏠 局域网直连
   - GEOIP,PRIVATE,🏠 局域网直连,no-resolve
   - RULE-SET,catalog-domestic-direct-custom,🧭 常用直连补充
   - GEOSITE,category-ads-all,🛡️ 广告拦截
-  - RULE-SET,catalog-gaming-steam-cn,🎮 游戏下载直连
+  - GEOSITE,steam@cn,🎮 游戏下载直连
   - DOMAIN-SUFFIX,steamcontent.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,dl.steam.clngaa.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,xz.pphimalayanrt.com,🎮 游戏下载直连
@@ -1676,7 +1640,7 @@ rules:
   - DOMAIN-SUFFIX,fastly-download.epicgames.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,🎮 游戏下载直连
   - DOMAIN-SUFFIX,level3.blizzard.com,🎮 游戏下载直连
-  - RULE-SET,catalog-infra-tunnel-direct,🔗 局域网与内网穿透直连
+  - GEOSITE,tailscale,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,tailscale.com,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,tailscale.io,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,ts.net,🔗 局域网与内网穿透直连
@@ -2183,24 +2147,12 @@ rule-providers:
     url: https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list
     path: ./providers/rules/catalog-domestic-direct-custom.list
     interval: 1800
-  catalog-gaming-steam-cn:
-    behavior: classical
-    format: text
-    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/SteamCN/SteamCN.list
-    path: ./providers/rules/catalog-gaming-steam-cn.list
-    interval: 28800
-  catalog-infra-tunnel-direct:
-    behavior: classical
-    format: text
-    url: https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Tailscale/Tailscale.list
-    path: ./providers/rules/catalog-infra-tunnel-direct.list
-    interval: 28800
 rules:
   - GEOSITE,private,🏠 局域网直连
   - GEOIP,PRIVATE,🏠 局域网直连,no-resolve
   - RULE-SET,catalog-domestic-direct-custom,🧭 常用直连补充
   - GEOSITE,category-ads-all,🛡️ 广告拦截
-  - RULE-SET,catalog-gaming-steam-cn,🎮 游戏下载直连
+  - GEOSITE,steam@cn,🎮 游戏下载直连
   - DOMAIN-SUFFIX,steamcontent.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,dl.steam.clngaa.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,xz.pphimalayanrt.com,🎮 游戏下载直连
@@ -2211,7 +2163,7 @@ rules:
   - DOMAIN-SUFFIX,fastly-download.epicgames.com,🎮 游戏下载直连
   - DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,🎮 游戏下载直连
   - DOMAIN-SUFFIX,level3.blizzard.com,🎮 游戏下载直连
-  - RULE-SET,catalog-infra-tunnel-direct,🔗 局域网与内网穿透直连
+  - GEOSITE,tailscale,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,tailscale.com,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,tailscale.io,🔗 局域网与内网穿透直连
   - DOMAIN-SUFFIX,ts.net,🔗 局域网与内网穿透直连

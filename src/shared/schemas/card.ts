@@ -61,6 +61,10 @@ export const REMOTE_RULE_FORMAT_VALUES = ['yaml', 'text', 'mrs'] as const;
 export const remoteRuleFormatSchema = z.enum(REMOTE_RULE_FORMAT_VALUES);
 export type RemoteRuleFormat = z.infer<typeof remoteRuleFormatSchema>;
 
+export const CATALOG_UPSTREAM_STATUS_VALUES = ['archived'] as const;
+export const catalogUpstreamStatusSchema = z.enum(CATALOG_UPSTREAM_STATUS_VALUES);
+export type CatalogUpstreamStatus = z.infer<typeof catalogUpstreamStatusSchema>;
+
 const optionalText = z
   .string()
   .nullish()
@@ -255,7 +259,10 @@ export const catalogEntrySchema = z.object({
   sourceUrl: z.string().trim().url(),
   behavior: remoteRuleBehaviorSchema.optional(),
   format: remoteRuleFormatSchema.optional(),
+  geosite: z.string().trim().min(1).optional(),
+  geoip: z.string().trim().min(1).optional(),
   ruleCount: z.number().int().nonnegative().nullable().optional(),
+  upstreamStatus: catalogUpstreamStatusSchema.optional(),
 });
 export type CatalogEntry = z.output<typeof catalogEntrySchema>;
 

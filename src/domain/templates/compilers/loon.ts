@@ -1009,6 +1009,12 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
     }
   };
 
+  const emitGeoipRule = (rawName: string, appendNoResolve: boolean, policyName: string): void => {
+    const name = sanitizeLoonRuleValue(rawName).toUpperCase();
+    if (!name) return;
+    localRules.push(appendNoResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
+  };
+
   for (const card of enabledCards) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
@@ -1017,10 +1023,7 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
       const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
       if (matcher.kind === 'geoip') {
-        const name = sanitizeLoonRuleValue(matcher.name).toUpperCase();
-        if (name) {
-          localRules.push(matcher.noResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
-        }
+        emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
         return;
       }
 
@@ -1036,7 +1039,7 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
         return;
       }
 
-      if (!binding || binding.providerIds.length === 0) return;
+      if (!binding) return;
 
       for (const providerId of binding.providerIds) {
         const provider = providerById.get(providerId);
@@ -1097,6 +1100,9 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
           countedProviderIds.add(providerId);
           activeRuleProviders += 1;
         }
+      }
+      if (binding.resolvedGeo?.geoip) {
+        emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
       }
     });
   }

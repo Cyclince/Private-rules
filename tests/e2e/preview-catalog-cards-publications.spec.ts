@@ -130,7 +130,7 @@ test.describe('M2b Consolidated Scenes Library, Community Rules Picker, and Adva
         await page.getByTestId('card-form-catalog-detail-ai-openai').click();
         await expect(page.getByTestId('catalog-detail-sheet')).toBeVisible();
         await expect(page.getByTestId('catalog-detail-repository')).toContainText(
-          'github.com/blackmatrix7/ios_rule_script',
+          'github.com/MetaCubeX/meta-rules-dat',
         );
         await expect(page.getByTestId('catalog-detail-license')).not.toBeEmpty();
         await expect(page.getByTestId('catalog-detail-rule-count')).not.toBeEmpty();

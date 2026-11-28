@@ -105,6 +105,7 @@ export {
   type PlannedProviderSource,
   type PlannerWarning,
   type PlannerWarningCode,
+  type ResolvedCatalogGeo,
   type RulesetPlan,
   type RulesetPlannerInput,
 } from './planner';

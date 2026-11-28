@@ -5,6 +5,18 @@ export {
   getBuiltinCatalogMap,
   type CatalogProviderMetadata,
 } from './catalog';
+export {
+  BLACKMATRIX7_CATALOG_MIGRATIONS,
+  METACUBEX_GEO_BASE,
+  applyBlackmatrix7CatalogMigration,
+  buildMetacubexGeoipListUrl,
+  buildMetacubexGeositeListUrl,
+  getBlackmatrix7Migration,
+  isBlackmatrix7Url,
+  resolveCatalogUpstreamStatus,
+  withCatalogMigrationGeo,
+  type Blackmatrix7CatalogMapping,
+} from './catalog-migration';
 export { BUILTIN_CARDS, getBuiltinCard, getBuiltinCardMap } from './cards';
 export {
   ALL_BUILTIN_POOLS,

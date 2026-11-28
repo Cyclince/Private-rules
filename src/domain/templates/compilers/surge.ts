@@ -1604,6 +1604,12 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
   const countedProviderIds = new Set<string>();
   const reportedProcessNameCards = new Set<string>();
 
+  const emitGeoipRule = (rawName: string, appendNoResolve: boolean, policyName: string): void => {
+    const name = sanitizeSurgeRuleValue(rawName).toUpperCase();
+    if (!name) return;
+    rules.push(appendNoResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
+  };
+
   for (const card of enabledCards) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
@@ -1612,10 +1618,7 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
       const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
       if (matcher.kind === 'geoip') {
-        const name = sanitizeSurgeRuleValue(matcher.name).toUpperCase();
-        if (name) {
-          rules.push(matcher.noResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
-        }
+        emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
         return;
       }
 
@@ -1638,7 +1641,7 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
       }
 
       // 'ruleset' | 'catalog' | 'remote' | 'geosite' (converted by planner to self-hosted text ruleset)
-      if (!binding || binding.providerIds.length === 0) return;
+      if (!binding) return;
       for (const providerId of binding.providerIds) {
         const resolvedRef = resolvedProviderRef.get(providerId);
         if (!resolvedRef || resolvedRef.kind === 'skipped') {
@@ -1657,6 +1660,9 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
           parts.push(`update-interval=${resolvedRef.updateIntervalSec}`);
         }
         rules.push(parts.join(','));
+      }
+      if (binding.resolvedGeo?.geoip) {
+        emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
       }
     });
   }

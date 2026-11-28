@@ -1,10 +1,18 @@
-import { BUILTIN_CARDS, BUILTIN_CATALOG, CATALOG_PROVIDERS, type CatalogProviderMetadata } from '../../builtin';
+import {
+  BUILTIN_CARDS,
+  BUILTIN_CATALOG,
+  CATALOG_PROVIDERS,
+  isBlackmatrix7Url,
+  resolveCatalogUpstreamStatus,
+  type CatalogProviderMetadata,
+} from '../../builtin';
 import { createRepositories } from '../../data/repositories';
 import { AppError } from '../../shared/errors';
 import type {
   CatalogCategory,
   CatalogDefaultRoute,
   CatalogEntry,
+  CatalogUpstreamStatus,
   RemoteRuleBehavior,
   RemoteRuleFormat,
 } from '../../shared/schemas/card';
@@ -24,10 +32,13 @@ export type CatalogItem = {
   sourceUrl?: string;
   behavior?: RemoteRuleBehavior;
   format?: RemoteRuleFormat;
+  geosite?: string;
+  geoip?: string;
   ruleCount?: number | null;
   ruleSetId?: string;
   ruleSetSlug?: string;
   geoName?: string;
+  upstreamStatus?: CatalogUpstreamStatus;
 };
 
 export type ListCatalogOptions = {
@@ -206,12 +217,16 @@ export async function loadCatalogIndexMap(env: Env): Promise<Map<string, Catalog
   }
   for (const row of dbEntries) {
     const builtin = map.get(row.id);
-    map.set(row.id, {
+    const merged: CatalogEntry = {
       ...builtin,
       ...row,
       behavior: row.behavior ?? builtin?.behavior,
       format: row.format ?? builtin?.format,
-    });
+      geosite: row.geosite ?? builtin?.geosite,
+      geoip: row.geoip ?? builtin?.geoip,
+    };
+    const upstreamStatus = resolveCatalogUpstreamStatus(merged);
+    map.set(row.id, upstreamStatus ? { ...merged, upstreamStatus } : merged);
   }
   return map;
 }
@@ -222,16 +237,28 @@ export async function loadCatalogIndexMap(env: Env): Promise<Map<string, Catalog
  */
 export async function listCatalog(env: Env, options: ListCatalogOptions = {}): Promise<ListCatalogResult> {
   const repos = createRepositories(env.DB);
-  const [catalogMap, rulesets, counts] = await Promise.all([
+  const [catalogMap, rulesets, counts, allSources] = await Promise.all([
     loadCatalogIndexMap(env),
     repos.rulesets.listAll(),
     repos.rules.getCountsByCategory(),
+    repos.sources.listAll(),
   ]);
 
-  const builtinItems: CatalogItem[] = [...catalogMap.values()].map((entry) => ({
-    ...entry,
-    kind: 'builtin',
-  }));
+  const archivedRulesetIds = new Set<string>();
+  for (const source of allSources) {
+    if (isBlackmatrix7Url(source.url)) {
+      archivedRulesetIds.add(source.categoryId);
+    }
+  }
+
+  const builtinItems: CatalogItem[] = [...catalogMap.values()].map((entry) => {
+    const upstreamStatus = resolveCatalogUpstreamStatus(entry);
+    return {
+      ...entry,
+      kind: 'builtin',
+      ...(upstreamStatus ? { upstreamStatus } : {}),
+    };
+  });
 
   const rulesetItems: CatalogItem[] = rulesets.map((row) => ({
     id: `ruleset:${row.id}`,
@@ -244,6 +271,7 @@ export async function listCatalog(env: Env, options: ListCatalogOptions = {}): P
     ruleCount: counts.get(row.id)?.enabledRuleCount ?? 0,
     ruleSetId: row.id,
     ruleSetSlug: row.slug,
+    ...(archivedRulesetIds.has(row.id) ? { upstreamStatus: 'archived' as const } : {}),
   }));
 
   let merged: CatalogItem[] = [...rulesetItems, ...builtinItems, ...CURATED_GEO_ITEMS];
@@ -297,7 +325,12 @@ export async function getCatalogEntry(env: Env, entryId: string): Promise<Catalo
   const catalogMap = await loadCatalogIndexMap(env);
   const builtin = catalogMap.get(trimmed);
   if (builtin) {
-    return { ...builtin, kind: 'builtin' };
+    const upstreamStatus = resolveCatalogUpstreamStatus(builtin);
+    return {
+      ...builtin,
+      kind: 'builtin',
+      ...(upstreamStatus ? { upstreamStatus } : {}),
+    };
   }
 
   if (trimmed.startsWith('ruleset:')) {
@@ -305,7 +338,11 @@ export async function getCatalogEntry(env: Env, entryId: string): Promise<Catalo
     const repos = createRepositories(env.DB);
     const row = (await repos.rulesets.findById(ruleSetId)) ?? (await repos.rulesets.findBySlug(ruleSetId));
     if (row) {
-      const counts = await repos.rules.getCountsByCategory();
+      const [counts, sources] = await Promise.all([
+        repos.rules.getCountsByCategory(),
+        repos.sources.listByCategory(row.id),
+      ]);
+      const hasArchivedSource = sources.some((source) => isBlackmatrix7Url(source.url));
       return {
         id: `ruleset:${row.id}`,
         kind: 'ruleset',
@@ -317,6 +354,7 @@ export async function getCatalogEntry(env: Env, entryId: string): Promise<Catalo
         ruleCount: counts.get(row.id)?.enabledRuleCount ?? 0,
         ruleSetId: row.id,
         ruleSetSlug: row.slug,
+        ...(hasArchivedSource ? { upstreamStatus: 'archived' as const } : {}),
       };
     }
   }

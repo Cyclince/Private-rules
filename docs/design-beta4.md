@@ -178,6 +178,14 @@ v2fly/domain-list-community（MIT）共有 1558 个列表，其中 121 个是 `c
 - **社区补充（L3）**：内置一份「推荐社区规则」清单，每条写明仓库、许可证、最近更新时间和适用客户端。用户主动添加时才会引用，默认不启用。
 - **健康检查**：同步时，如果上游 404、超过 180 天未更新，或仓库已归档（通过 GitHub API 判断，可关闭），在总览的「待处理」卡片里提示。
 
+### B.3 实施记录（B4-B1）
+
+- 已核对 MetaCubeX `meta` 分支 `geo/geosite/*.list` 与 `geo/geoip/*.list`（`curl -sI` 均返回 HTTP 200），`src/builtin/catalog.ts` 原 30 条 `blackmatrix7` 条目**全部**完成映射（未映射条目数为 **0**；`gaming-steam-cn` → `steam@cn`，`infra-tunnel-direct` → `tailscale` 均存在且已映射）：
+  - 细分站点 / 品牌：`ai-openai` → `openai`、`ai-claude` → `anthropic`、`ai-gemini` → `google-gemini`、`ai-copilot` → `github-copilot`、`streaming-youtube` → `youtube`、`streaming-netflix` → `netflix`、`streaming-disney` → `disney`、`streaming-bilibili` → `bilibili`、`streaming-spotify` → `spotify`、`streaming-tiktok` → `tiktok`、`streaming-apple-tv` → `apple-tvplus`、`social-telegram` → `telegram`、`social-twitter` → `twitter`、`social-discord` → `discord`、`social-facebook` → `facebook`、`gaming-steam` → `steam`、`gaming-steam-cn` → `steam@cn`、`gaming-epic` → `epicgames`、`infra-github` → `github`、`infra-google` → `google`、`infra-google-fcm` → `googlefcm`、`infra-apple` → `apple`、`infra-microsoft` → `microsoft`、`infra-onedrive` → `onedrive`、`infra-tunnel-direct` → `tailscale`、`other-paypal` → `paypal`。
+  - 合并类：`streaming-global` → `category-media`、`gaming-all` → `category-games`、`infra-encrypted-dns` → `category-doh`、`other-speedtest` → `category-speedtest`。
+  - 附带 GeoIP 映射（`noResolve: true`）：`streaming-netflix`（`geoip/netflix`）、`social-telegram`（`geoip/telegram`）、`social-twitter`（`geoip/twitter`）、`social-facebook`（`geoip/facebook`）、`infra-google`（`geoip/google`）。
+- 未映射条目：0 条；`catalogEntrySchema` 与 `CatalogItem` 已支持可选 `upstreamStatus: 'archived'`，`CATALOG_PROVIDERS.blackmatrix7` 已标明 `GPL-2.0` 与已归档，用户自建规则源含 blackmatrix7 URL 时保持原库数据不变，仅在目录列表结果中带出 `upstreamStatus: 'archived'`。
+
 ---
 
 ## C. Telegram Bot 更新

@@ -93,7 +93,7 @@ url-latency-benchmark=🇦🇺 澳大利亚节点, server-tag-regex=(?i)🇦🇺
 geoip, private, 🏠 局域网直连
 # [Inlined Remote Filter Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
 # [Inlined Remote Filter Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-qx.list) -> 🛡️ 广告拦截
-# [Inlined Remote Filter Required] catalog-gaming-steam-cn (https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/SteamCN/SteamCN.list) -> 🎮 游戏下载直连
+# [Inlined Remote Filter Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-qx.list) -> 🎮 游戏下载直连
 host-suffix, steamcontent.com, 🎮 游戏下载直连
 host-suffix, dl.steam.clngaa.com, 🎮 游戏下载直连
 host-suffix, xz.pphimalayanrt.com, 🎮 游戏下载直连
@@ -104,7 +104,7 @@ host-suffix, epicgames-download1.akamaized.net, 🎮 游戏下载直连
 host-suffix, fastly-download.epicgames.com, 🎮 游戏下载直连
 host-suffix, blzddist1-a.akamaihd.net, 🎮 游戏下载直连
 host-suffix, level3.blizzard.com, 🎮 游戏下载直连
-# [Inlined Remote Filter Required] catalog-infra-tunnel-direct (https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Tailscale/Tailscale.list) -> 🔗 局域网与内网穿透直连
+# [Inlined Remote Filter Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-qx.list) -> 🔗 局域网与内网穿透直连
 host-suffix, tailscale.com, 🔗 局域网与内网穿透直连
 host-suffix, tailscale.io, 🔗 局域网与内网穿透直连
 host-suffix, ts.net, 🔗 局域网与内网穿透直连
@@ -156,7 +156,7 @@ exports[`compileQuanx — 4 starter tiers × (full/minimal) snapshots > matches 
 geoip, private, 🏠 局域网直连
 # [Inlined Remote Filter Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
 # [Inlined Remote Filter Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-qx.list) -> 🛡️ 广告拦截
-# [Inlined Remote Filter Required] catalog-gaming-steam-cn (https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/SteamCN/SteamCN.list) -> 🎮 游戏下载直连
+# [Inlined Remote Filter Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-qx.list) -> 🎮 游戏下载直连
 host-suffix, steamcontent.com, 🎮 游戏下载直连
 host-suffix, dl.steam.clngaa.com, 🎮 游戏下载直连
 host-suffix, xz.pphimalayanrt.com, 🎮 游戏下载直连
@@ -167,7 +167,7 @@ host-suffix, epicgames-download1.akamaized.net, 🎮 游戏下载直连
 host-suffix, fastly-download.epicgames.com, 🎮 游戏下载直连
 host-suffix, blzddist1-a.akamaihd.net, 🎮 游戏下载直连
 host-suffix, level3.blizzard.com, 🎮 游戏下载直连
-# [Inlined Remote Filter Required] catalog-infra-tunnel-direct (https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Tailscale/Tailscale.list) -> 🔗 局域网与内网穿透直连
+# [Inlined Remote Filter Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-qx.list) -> 🔗 局域网与内网穿透直连
 host-suffix, tailscale.com, 🔗 局域网与内网穿透直连
 host-suffix, tailscale.io, 🔗 局域网与内网穿透直连
 host-suffix, ts.net, 🔗 局域网与内网穿透直连
@@ -290,7 +290,7 @@ url-latency-benchmark=🇦🇺 澳大利亚节点, server-tag-regex=(?i)🇦🇺
 geoip, private, 🏠 局域网直连
 # [Inlined Remote Filter Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
 # [Inlined Remote Filter Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-qx.list) -> 🛡️ 广告拦截
-# [Inlined Remote Filter Required] catalog-gaming-steam-cn (https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/SteamCN/SteamCN.list) -> 🎮 游戏下载直连
+# [Inlined Remote Filter Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-qx.list) -> 🎮 游戏下载直连
 host-suffix, steamcontent.com, 🎮 游戏下载直连
 host-suffix, dl.steam.clngaa.com, 🎮 游戏下载直连
 host-suffix, xz.pphimalayanrt.com, 🎮 游戏下载直连
@@ -301,7 +301,7 @@ host-suffix, epicgames-download1.akamaized.net, 🎮 游戏下载直连
 host-suffix, fastly-download.epicgames.com, 🎮 游戏下载直连
 host-suffix, blzddist1-a.akamaihd.net, 🎮 游戏下载直连
 host-suffix, level3.blizzard.com, 🎮 游戏下载直连
-# [Inlined Remote Filter Required] catalog-infra-tunnel-direct (https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Tailscale/Tailscale.list) -> 🔗 局域网与内网穿透直连
+# [Inlined Remote Filter Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-qx.list) -> 🔗 局域网与内网穿透直连
 host-suffix, tailscale.com, 🔗 局域网与内网穿透直连
 host-suffix, tailscale.io, 🔗 局域网与内网穿透直连
 host-suffix, ts.net, 🔗 局域网与内网穿透直连
@@ -353,7 +353,7 @@ exports[`compileQuanx — 4 starter tiers × (full/minimal) snapshots > matches 
 geoip, private, 🏠 局域网直连
 # [Inlined Remote Filter Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
 # [Inlined Remote Filter Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-qx.list) -> 🛡️ 广告拦截
-# [Inlined Remote Filter Required] catalog-gaming-steam-cn (https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/SteamCN/SteamCN.list) -> 🎮 游戏下载直连
+# [Inlined Remote Filter Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-qx.list) -> 🎮 游戏下载直连
 host-suffix, steamcontent.com, 🎮 游戏下载直连
 host-suffix, dl.steam.clngaa.com, 🎮 游戏下载直连
 host-suffix, xz.pphimalayanrt.com, 🎮 游戏下载直连
@@ -364,7 +364,7 @@ host-suffix, epicgames-download1.akamaized.net, 🎮 游戏下载直连
 host-suffix, fastly-download.epicgames.com, 🎮 游戏下载直连
 host-suffix, blzddist1-a.akamaihd.net, 🎮 游戏下载直连
 host-suffix, level3.blizzard.com, 🎮 游戏下载直连
-# [Inlined Remote Filter Required] catalog-infra-tunnel-direct (https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Tailscale/Tailscale.list) -> 🔗 局域网与内网穿透直连
+# [Inlined Remote Filter Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-qx.list) -> 🔗 局域网与内网穿透直连
 host-suffix, tailscale.com, 🔗 局域网与内网穿透直连
 host-suffix, tailscale.io, 🔗 局域网与内网穿透直连
 host-suffix, ts.net, 🔗 局域网与内网穿透直连

@@ -26,6 +26,7 @@ export const LINTED = [
   'src/runtimes/worker.ts',
   'src/server/**/*.ts',
   'scripts/bundle-size.ts',
+  'scripts/check-catalog-upstream.ts',
   'scripts/check-contrast.ts',
   'scripts/generate-zh-tw.ts',
   'tests/shared/**/*.ts',

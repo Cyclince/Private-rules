@@ -266,13 +266,16 @@ const GEOSITE_SUPERSETS: Readonly<Record<string, readonly string[]>> = {
   openai: ['category-ai-!cn', 'category-ai-chat-!cn'],
   anthropic: ['category-ai-!cn', 'category-ai-chat-!cn'],
   claude: ['category-ai-!cn', 'category-ai-chat-!cn'],
+  'google-gemini': ['category-ai-!cn', 'google'],
   gemini: ['category-ai-!cn', 'google'],
+  'github-copilot': ['category-ai-!cn'],
   perplexity: ['category-ai-!cn'],
   googlefcm: ['google'],
   'google-cn': ['google'],
-  youtube: ['google', 'category-entertainment'],
+  youtube: ['google', 'category-media', 'category-entertainment'],
   onedrive: ['microsoft'],
-  'apple-tv': ['apple'],
+  'apple-tvplus': ['apple', 'category-media', 'category-entertainment'],
+  'apple-tv': ['apple', 'category-media', 'category-entertainment'],
   'apple-cn': ['apple'],
   'steam@cn': ['steam', 'category-games'],
   steam: ['category-games'],
@@ -282,36 +285,49 @@ const GEOSITE_SUPERSETS: Readonly<Record<string, readonly string[]>> = {
   ubisoft: ['category-games'],
   sony: ['category-games'],
   nintendo: ['category-games'],
-  netflix: ['category-entertainment'],
-  disney: ['category-entertainment'],
-  spotify: ['category-entertainment'],
-  tiktok: ['category-entertainment'],
+  netflix: ['category-media', 'category-entertainment'],
+  disney: ['category-media', 'category-entertainment'],
+  spotify: ['category-media', 'category-entertainment'],
+  tiktok: ['category-media', 'category-entertainment'],
   'bilibili@cn': ['bilibili'],
 };
 
-/** Maps built-in catalog IDs to equivalent GeoSite names for cross-matcher subset checks. */
+/** Fallback map from built-in catalog IDs to GeoSite names when catalog entry omits `geosite`. */
 const CATALOG_TO_GEOSITE: Readonly<Record<string, string>> = {
   'ai-all': 'category-ai-!cn',
   'ai-openai': 'openai',
-  'ai-claude': 'claude',
-  'ai-gemini': 'gemini',
-  'streaming-global': 'category-entertainment',
+  'ai-claude': 'anthropic',
+  'ai-gemini': 'google-gemini',
+  'ai-copilot': 'github-copilot',
+  'streaming-global': 'category-media',
   'streaming-youtube': 'youtube',
   'streaming-netflix': 'netflix',
   'streaming-disney': 'disney',
+  'streaming-bilibili': 'bilibili',
   'streaming-spotify': 'spotify',
   'streaming-tiktok': 'tiktok',
-  'streaming-apple-tv': 'apple-tv',
+  'streaming-apple-tv': 'apple-tvplus',
+  'social-telegram': 'telegram',
+  'social-twitter': 'twitter',
+  'social-discord': 'discord',
+  'social-facebook': 'facebook',
   'gaming-all': 'category-games',
   'gaming-steam': 'steam',
   'gaming-steam-cn': 'steam@cn',
   'gaming-epic': 'epicgames',
+  'infra-github': 'github',
   'infra-google': 'google',
   'infra-google-fcm': 'googlefcm',
   'infra-apple': 'apple',
   'infra-microsoft': 'microsoft',
   'infra-onedrive': 'onedrive',
+  'infra-gfw': 'gfw',
+  'infra-encrypted-dns': 'category-doh',
+  'infra-tunnel-direct': 'tailscale',
+  'other-speedtest': 'category-speedtest',
+  'other-paypal': 'paypal',
   'ads-all': 'category-ads-all',
+  'domestic-china-domain': 'cn',
 };
 
 type SemanticToken = {
@@ -365,9 +381,13 @@ function isStrictSubsetOf(
     if (ancestors.has(broad.catalogId)) return true;
   }
 
-  // 2. GeoSite hierarchy (direct or mapped from catalog)
-  const narrowGeo = narrow.geositeName ?? (narrow.catalogId ? CATALOG_TO_GEOSITE[narrow.catalogId] : undefined);
-  const broadGeo = broad.geositeName ?? (broad.catalogId ? CATALOG_TO_GEOSITE[broad.catalogId] : undefined);
+  // 2. GeoSite hierarchy (derived from catalog entry `geosite`, with fallback map)
+  const resolveCatalogGeosite = (catalogId: string | undefined): string | undefined => {
+    if (!catalogId) return undefined;
+    return catalogMap.get(catalogId)?.geosite?.trim().toLowerCase() ?? CATALOG_TO_GEOSITE[catalogId];
+  };
+  const narrowGeo = narrow.geositeName ?? resolveCatalogGeosite(narrow.catalogId);
+  const broadGeo = broad.geositeName ?? resolveCatalogGeosite(broad.catalogId);
   if (narrowGeo && broadGeo && narrowGeo !== broadGeo) {
     const supersets = getGeositeSupersets(narrowGeo);
     if (supersets.has(broadGeo)) return true;

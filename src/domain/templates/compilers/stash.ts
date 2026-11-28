@@ -1267,6 +1267,27 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
   let skippedRules = 0;
   const reportedGeosites = new Set<string>();
 
+  const emitGeositeRule = (rawName: string, policyName: string, cardId: string): void => {
+    const name = sanitizeStashRuleValue(rawName).toLowerCase();
+    if (!name) return;
+    if (!reportedGeosites.has(name)) {
+      reportedGeosites.add(name);
+      items.push({
+        code: 'PARTIAL_GEOSITE_SUPPORT',
+        severity: 'info',
+        message: `Stash 依赖内置 v2fly domain-list-community 支持 GEOSITE(${name})，请确认该分类在当前 Stash 版本中存在。`,
+        location: { cardId },
+      });
+    }
+    rules.push(`GEOSITE,${name},${policyName}`);
+  };
+
+  const emitGeoipRule = (rawName: string, appendNoResolve: boolean, policyName: string): void => {
+    const name = sanitizeStashRuleValue(rawName).toUpperCase();
+    if (!name) return;
+    rules.push(appendNoResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
+  };
+
   for (const card of enabledCards) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
@@ -1275,27 +1296,12 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
       const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
       if (matcher.kind === 'geosite') {
-        const name = sanitizeStashRuleValue(matcher.name).toLowerCase();
-        if (name) {
-          if (!reportedGeosites.has(name)) {
-            reportedGeosites.add(name);
-            items.push({
-              code: 'PARTIAL_GEOSITE_SUPPORT',
-              severity: 'info',
-              message: `Stash 依赖内置 v2fly domain-list-community 支持 GEOSITE(${name})，请确认该分类在当前 Stash 版本中存在。`,
-              location: { cardId: card.cardId },
-            });
-          }
-          rules.push(`GEOSITE,${name},${policyName}`);
-        }
+        emitGeositeRule(matcher.name, policyName, card.cardId);
         return;
       }
 
       if (matcher.kind === 'geoip') {
-        const name = sanitizeStashRuleValue(matcher.name).toUpperCase();
-        if (name) {
-          rules.push(matcher.noResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
-        }
+        emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
         return;
       }
 
@@ -1307,6 +1313,16 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
           } else {
             skippedRules += 1;
           }
+        }
+        return;
+      }
+
+      if (matcher.kind === 'catalog' && binding?.resolvedGeo) {
+        if (binding.resolvedGeo.geosite) {
+          emitGeositeRule(binding.resolvedGeo.geosite, policyName, card.cardId);
+        }
+        if (binding.resolvedGeo.geoip) {
+          emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
         }
         return;
       }

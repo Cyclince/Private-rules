@@ -1526,6 +1526,32 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
   const rules: string[] = [];
   let skippedRules = 0;
 
+  const emitGeositeRule = (rawName: string, policyName: string): void => {
+    const name = sanitizeMihomoRuleValue(rawName).toLowerCase();
+    if (!name) return;
+    if (!useLegacyGeodata && KNOWN_METACUBEX_GEOSITE_MRS.has(name)) {
+      const providerKey = ensureMrsRuleProvider('geosite', name);
+      rules.push(`RULE-SET,${providerKey},${policyName}`);
+    } else {
+      rules.push(`GEOSITE,${name},${policyName}`);
+    }
+  };
+
+  const emitGeoipRule = (rawName: string, appendNoResolve: boolean, policyName: string): void => {
+    const cleanVal = sanitizeMihomoRuleValue(rawName);
+    const lowerName = cleanVal.toLowerCase();
+    const upperName = cleanVal.toUpperCase();
+    if (!lowerName) return;
+    if (!useLegacyGeodata && KNOWN_METACUBEX_GEOIP_MRS.has(lowerName)) {
+      const providerKey = ensureMrsRuleProvider('geoip', lowerName);
+      rules.push(
+        appendNoResolve ? `RULE-SET,${providerKey},${policyName},no-resolve` : `RULE-SET,${providerKey},${policyName}`,
+      );
+    } else {
+      rules.push(appendNoResolve ? `GEOIP,${upperName},${policyName},no-resolve` : `GEOIP,${upperName},${policyName}`);
+    }
+  };
+
   for (const card of enabledCards) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
@@ -1534,37 +1560,12 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
       const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
       if (matcher.kind === 'geosite') {
-        const name = sanitizeMihomoRuleValue(matcher.name).toLowerCase();
-        if (name) {
-          if (!useLegacyGeodata && KNOWN_METACUBEX_GEOSITE_MRS.has(name)) {
-            const providerKey = ensureMrsRuleProvider('geosite', name);
-            rules.push(`RULE-SET,${providerKey},${policyName}`);
-          } else {
-            rules.push(`GEOSITE,${name},${policyName}`);
-          }
-        }
+        emitGeositeRule(matcher.name, policyName);
         return;
       }
 
       if (matcher.kind === 'geoip') {
-        const cleanVal = sanitizeMihomoRuleValue(matcher.name);
-        const lowerName = cleanVal.toLowerCase();
-        const upperName = cleanVal.toUpperCase();
-        if (lowerName) {
-          const appendNoResolve = Boolean(matcher.noResolve);
-          if (!useLegacyGeodata && KNOWN_METACUBEX_GEOIP_MRS.has(lowerName)) {
-            const providerKey = ensureMrsRuleProvider('geoip', lowerName);
-            rules.push(
-              appendNoResolve
-                ? `RULE-SET,${providerKey},${policyName},no-resolve`
-                : `RULE-SET,${providerKey},${policyName}`,
-            );
-          } else {
-            rules.push(
-              appendNoResolve ? `GEOIP,${upperName},${policyName},no-resolve` : `GEOIP,${upperName},${policyName}`,
-            );
-          }
-        }
+        emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
         return;
       }
 
@@ -1576,6 +1577,16 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
           } else {
             skippedRules += 1;
           }
+        }
+        return;
+      }
+
+      if (matcher.kind === 'catalog' && binding?.resolvedGeo) {
+        if (binding.resolvedGeo.geosite) {
+          emitGeositeRule(binding.resolvedGeo.geosite, policyName);
+        }
+        if (binding.resolvedGeo.geoip) {
+          emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
         }
         return;
       }

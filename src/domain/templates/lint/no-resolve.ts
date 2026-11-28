@@ -35,6 +35,10 @@ function matcherCanMatchDomain(matcher: Matcher, catalogMap: ReadonlyMap<string,
       return matcher.behavior !== 'ipcidr';
     case 'catalog': {
       const entry = catalogMap.get(matcher.entryId);
+      if (entry) {
+        if (entry.geosite) return true;
+        if (entry.geoip) return false;
+      }
       return !entry || entry.behavior !== 'ipcidr';
     }
     case 'inline': {

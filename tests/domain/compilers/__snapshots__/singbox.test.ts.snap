@@ -905,6 +905,12 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
         "action": "reject"
       },
       {
+        "rule_set": [
+          "geosite-steam-cn"
+        ],
+        "outbound": "🎮 游戏下载直连"
+      },
+      {
         "domain_suffix": [
           "steamcontent.com"
         ],
@@ -963,6 +969,12 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
           "level3.blizzard.com"
         ],
         "outbound": "🎮 游戏下载直连"
+      },
+      {
+        "rule_set": [
+          "geosite-tailscale"
+        ],
+        "outbound": "🔗 局域网与内网穿透直连"
       },
       {
         "domain_suffix": [
@@ -1230,6 +1242,20 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
         "type": "remote",
         "format": "binary",
         "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ads-all.srs",
+        "update_interval": "8h"
+      },
+      {
+        "tag": "geosite-steam-cn",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/steam%40cn.srs",
+        "update_interval": "8h"
+      },
+      {
+        "tag": "geosite-tailscale",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/tailscale.srs",
         "update_interval": "8h"
       },
       {
@@ -2305,6 +2331,12 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
         "action": "reject"
       },
       {
+        "rule_set": [
+          "geosite-steam-cn"
+        ],
+        "outbound": "🎮 游戏下载直连"
+      },
+      {
         "domain_suffix": [
           "steamcontent.com"
         ],
@@ -2363,6 +2395,12 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
           "level3.blizzard.com"
         ],
         "outbound": "🎮 游戏下载直连"
+      },
+      {
+        "rule_set": [
+          "geosite-tailscale"
+        ],
+        "outbound": "🔗 局域网与内网穿透直连"
       },
       {
         "domain_suffix": [
@@ -2630,6 +2668,20 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
         "type": "remote",
         "format": "binary",
         "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ads-all.srs",
+        "update_interval": "8h"
+      },
+      {
+        "tag": "geosite-steam-cn",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/steam%40cn.srs",
+        "update_interval": "8h"
+      },
+      {
+        "tag": "geosite-tailscale",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/tailscale.srs",
         "update_interval": "8h"
       },
       {
@@ -3672,6 +3724,12 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
         "action": "reject"
       },
       {
+        "rule_set": [
+          "geosite-steam-cn"
+        ],
+        "outbound": "🎮 游戏下载直连"
+      },
+      {
         "domain_suffix": [
           "steamcontent.com"
         ],
@@ -3730,6 +3788,12 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
           "level3.blizzard.com"
         ],
         "outbound": "🎮 游戏下载直连"
+      },
+      {
+        "rule_set": [
+          "geosite-tailscale"
+        ],
+        "outbound": "🔗 局域网与内网穿透直连"
       },
       {
         "domain_suffix": [
@@ -3997,6 +4061,20 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
         "type": "remote",
         "format": "binary",
         "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ads-all.srs",
+        "update_interval": "8h"
+      },
+      {
+        "tag": "geosite-steam-cn",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/steam%40cn.srs",
+        "update_interval": "8h"
+      },
+      {
+        "tag": "geosite-tailscale",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/tailscale.srs",
         "update_interval": "8h"
       },
       {
@@ -4995,6 +5073,12 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
         "action": "reject"
       },
       {
+        "rule_set": [
+          "geosite-steam-cn"
+        ],
+        "outbound": "🎮 游戏下载直连"
+      },
+      {
         "domain_suffix": [
           "steamcontent.com"
         ],
@@ -5053,6 +5137,12 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
           "level3.blizzard.com"
         ],
         "outbound": "🎮 游戏下载直连"
+      },
+      {
+        "rule_set": [
+          "geosite-tailscale"
+        ],
+        "outbound": "🔗 局域网与内网穿透直连"
       },
       {
         "domain_suffix": [
@@ -5320,6 +5410,20 @@ exports[`compileSingbox — 4 starter tiers × (full/minimal) × (select/fallbac
         "type": "remote",
         "format": "binary",
         "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ads-all.srs",
+        "update_interval": "8h"
+      },
+      {
+        "tag": "geosite-steam-cn",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/steam%40cn.srs",
+        "update_interval": "8h"
+      },
+      {
+        "tag": "geosite-tailscale",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/tailscale.srs",
         "update_interval": "8h"
       },
       {

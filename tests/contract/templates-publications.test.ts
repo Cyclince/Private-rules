@@ -78,6 +78,38 @@ function templatesAndPublicationsContract(
 
       const resolvedRuleset = await getCatalogEntry(env, `ruleset:${ruleset.id}`);
       expect(resolvedRuleset.ruleCount).toBe(1);
+      expect(resolvedRuleset.upstreamStatus).toBeUndefined();
+
+      // User-created blackmatrix7 source is never rewritten in DB, only annotated in catalog output
+      const bm7Url =
+        'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/OpenAI/OpenAI.list';
+      const repos = createRepositories(env.DB);
+      const nowIso = new Date().toISOString();
+      await repos.sources.create({
+        id: `src-bm7-${name}`,
+        categoryId: ruleset.id,
+        name: 'Legacy BM7 OpenAI',
+        url: bm7Url,
+        enabled: 1,
+        lastStatus: 'pending',
+        syncIntervalMinutes: 60,
+        userAgent: 'clash-verge/v2.5.1',
+        sourceType: 'url',
+        geositeName: null,
+        geoipName: null,
+        ruleOptimization: 'none',
+        coverageDedup: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+
+      const catalogAfterBm7 = await listCatalog(env, { kind: 'ruleset', limit: 200 });
+      const archivedRuleset = catalogAfterBm7.items.find((entry) => entry.id === `ruleset:${ruleset.id}`);
+      expect(archivedRuleset?.upstreamStatus).toBe('archived');
+      expect((await getCatalogEntry(env, `ruleset:${ruleset.id}`)).upstreamStatus).toBe('archived');
+      // Underlying user source URL remains untouched
+      const storedSources = await repos.sources.listByCategory(ruleset.id);
+      expect(storedSources.find((src) => src.id === `src-bm7-${name}`)?.url).toBe(bm7Url);
     });
 
     it('enforces immutable builtin cards while supporting fork, create, edit, and delete', async () => {

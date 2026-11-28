@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BLACKMATRIX7_CATALOG_MIGRATIONS,
   BUILTIN_CARDS,
   BUILTIN_CATALOG,
   BUILTIN_TEMPLATES,
   CATALOG_PROVIDERS,
   LEGACY_STARTER_TIERS,
+  METACUBEX_GEO_BASE,
   STARTER_TEMPLATE_TIERS,
+  applyBlackmatrix7CatalogMigration,
   buildStarterTemplate,
+  getBlackmatrix7Migration,
+  isBlackmatrix7Url,
   normalizeStarterTier,
 } from '../../src/builtin';
 import { checkStageOrdering, resolveTemplateCards, validateTemplateGraph } from '../../src/domain/templates';
@@ -49,7 +54,111 @@ describe('built-in catalog, starter cards, and 3-tier starter templates', () => 
       if (entry.parentId) {
         expect(ids.has(entry.parentId)).toBe(true);
       }
+      // Every blackmatrix7 entry (if any remain unmapped) must carry upstreamStatus
+      if (entry.provider === 'blackmatrix7') {
+        expect(entry.upstreamStatus).toBe('archived');
+      }
     }
+  });
+
+  it('validates blackmatrix7 -> MetaCubeX catalog migration mapping and invariants', () => {
+    const catalogById = new Map(BUILTIN_CATALOG.map((entry) => [entry.id, entry]));
+    const migrationIds = new Set<string>();
+
+    expect(CATALOG_PROVIDERS.blackmatrix7.license).toBe('GPL-2.0');
+    expect(CATALOG_PROVIDERS.blackmatrix7.attributionNote.toLowerCase()).toContain('archived');
+
+    for (const mapping of BLACKMATRIX7_CATALOG_MIGRATIONS) {
+      expect(migrationIds.has(mapping.catalogId)).toBe(false);
+      migrationIds.add(mapping.catalogId);
+
+      const entry = catalogById.get(mapping.catalogId);
+      expect(entry, `missing catalogId ${mapping.catalogId}`).toBeDefined();
+
+      if (mapping.geosite) {
+        expect(entry!.provider).toBe('metacubex');
+        expect(entry!.sourceUrl).toBe(`${METACUBEX_GEO_BASE}/geosite/${mapping.geosite}.list`);
+        expect(entry!.behavior).toBe('domain');
+        expect(entry!.format).toBe('text');
+        expect(entry!.geosite).toBe(mapping.geosite);
+        expect(entry!.geoip).toBe(mapping.geoip);
+        expect(entry!.upstreamStatus).toBeUndefined();
+      } else {
+        expect(entry!.provider).toBe('blackmatrix7');
+        expect(entry!.upstreamStatus).toBe('archived');
+      }
+
+      if (mapping.geoip) {
+        expect(mapping.noResolve).toBe(true);
+      }
+    }
+
+    // All 5 pre-existing MetaCubeX entries also carry geosite / geoip metadata
+    expect(catalogById.get('ai-all')?.geosite).toBe('category-ai-!cn');
+    expect(catalogById.get('ads-all')?.geosite).toBe('category-ads-all');
+    expect(catalogById.get('domestic-china-domain')?.geosite).toBe('cn');
+    expect(catalogById.get('domestic-china-ip')?.geoip).toBe('cn');
+    expect(catalogById.get('infra-gfw')?.geosite).toBe('gfw');
+
+    // Preserved parentId hierarchy on migrated entries
+    expect(catalogById.get('ai-openai')?.parentId).toBe('ai-all');
+    expect(catalogById.get('ai-claude')?.parentId).toBe('ai-all');
+    expect(catalogById.get('ai-gemini')?.parentId).toBe('ai-all');
+    expect(catalogById.get('ai-copilot')?.parentId).toBe('ai-all');
+    expect(catalogById.get('streaming-youtube')?.parentId).toBe('infra-google');
+    expect(catalogById.get('streaming-netflix')?.parentId).toBe('streaming-global');
+    expect(catalogById.get('streaming-disney')?.parentId).toBe('streaming-global');
+    expect(catalogById.get('streaming-spotify')?.parentId).toBe('streaming-global');
+    expect(catalogById.get('streaming-tiktok')?.parentId).toBe('streaming-global');
+    expect(catalogById.get('streaming-apple-tv')?.parentId).toBe('infra-apple');
+    expect(catalogById.get('gaming-steam')?.parentId).toBe('gaming-all');
+    expect(catalogById.get('gaming-steam-cn')?.parentId).toBe('gaming-steam');
+    expect(catalogById.get('gaming-epic')?.parentId).toBe('gaming-all');
+    expect(catalogById.get('infra-google-fcm')?.parentId).toBe('infra-google');
+    expect(catalogById.get('infra-onedrive')?.parentId).toBe('infra-microsoft');
+
+    // Pure helper migrates mapped legacy entries and marks unmapped entries as archived
+    expect(getBlackmatrix7Migration('social-telegram')?.geoip).toBe('telegram');
+    expect(getBlackmatrix7Migration('social-telegram')?.noResolve).toBe(true);
+
+    const legacyOpenAi = catalogEntrySchema.parse({
+      id: 'ai-openai',
+      provider: 'blackmatrix7',
+      parentId: 'ai-all',
+      name: 'OpenAI / ChatGPT',
+      aliases: ['OpenAI'],
+      category: 'ai',
+      defaultRoute: 'proxy',
+      sourceUrl: 'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/OpenAI/OpenAI.list',
+      behavior: 'classical',
+      format: 'text',
+    });
+    expect(applyBlackmatrix7CatalogMigration(legacyOpenAi)).toEqual({
+      ...legacyOpenAi,
+      provider: 'metacubex',
+      sourceUrl: `${METACUBEX_GEO_BASE}/geosite/openai.list`,
+      behavior: 'domain',
+      format: 'text',
+      geosite: 'openai',
+    });
+
+    const unmappedLegacy = catalogEntrySchema.parse({
+      id: 'custom-bm7-unmapped',
+      provider: 'blackmatrix7',
+      name: 'Unmapped Legacy',
+      aliases: [],
+      category: 'other',
+      defaultRoute: 'proxy',
+      sourceUrl: 'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Custom/Custom.list',
+      behavior: 'classical',
+      format: 'text',
+    });
+    expect(applyBlackmatrix7CatalogMigration(unmappedLegacy)).toEqual({
+      ...unmappedLegacy,
+      upstreamStatus: 'archived',
+    });
+    expect(isBlackmatrix7Url(unmappedLegacy.sourceUrl)).toBe(true);
+    expect(isBlackmatrix7Url(`${METACUBEX_GEO_BASE}/geosite/openai.list`)).toBe(false);
   });
 
   it('validates ~25+ starter app cards against appCardSchema with unique IDs and slugs', () => {

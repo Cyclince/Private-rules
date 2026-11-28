@@ -769,6 +769,12 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
     }
   };
 
+  const emitGeoipRule = (rawName: string, appendNoResolve: boolean, policyName: string): void => {
+    const name = sanitizeShadowrocketRuleValue(rawName).toUpperCase();
+    if (!name) return;
+    rules.push(appendNoResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
+  };
+
   for (const card of enabledCards) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
@@ -777,10 +783,7 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
       const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
       if (matcher.kind === 'geoip') {
-        const name = sanitizeShadowrocketRuleValue(matcher.name).toUpperCase();
-        if (name) {
-          rules.push(matcher.noResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
-        }
+        emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
         return;
       }
 
@@ -796,7 +799,7 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
         return;
       }
 
-      if (!binding || binding.providerIds.length === 0) return;
+      if (!binding) return;
       for (const providerId of binding.providerIds) {
         const provider = providerById.get(providerId);
         if (!provider) continue;
@@ -816,6 +819,9 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
           activeRuleProviders += 1;
         }
         rules.push(`RULE-SET,${sanitizeShadowrocketUrl(remoteUrl)},${policyName}`);
+      }
+      if (binding.resolvedGeo?.geoip) {
+        emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
       }
     });
   }

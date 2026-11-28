@@ -397,6 +397,37 @@ describe('12 pure-function template linters (positive & negative cases)', () => 
     expect(positive.map((i) => i.location.cardId)).toEqual(['openai', 'google-fcm', 'cat-steam-cn']);
     expect(positive.every((i) => i.code === 'subset-after-superset' && i.severity === 'warning')).toBe(true);
 
+    // Catalog entries without parentId derive GeoSite name from `geosite` field & updated fallback map
+    const aiAll = makeCard({ id: 'cat-ai-all', name: 'AI All', matchers: [{ kind: 'catalog', entryId: 'ai-all' }] });
+    const claude = makeCard({
+      id: 'cat-claude',
+      name: 'Claude',
+      matchers: [{ kind: 'catalog', entryId: 'ai-claude' }],
+    });
+    const mediaAll = makeCard({
+      id: 'cat-media',
+      name: 'Media',
+      matchers: [{ kind: 'catalog', entryId: 'streaming-global' }],
+    });
+    const appleTv = makeCard({
+      id: 'cat-apple-tv',
+      name: 'Apple TV',
+      matchers: [{ kind: 'catalog', entryId: 'streaming-apple-tv' }],
+    });
+    const derivedShadowing = checkSubsetAfterSuperset({
+      body: makeBaseBody({
+        cards: [
+          { cardId: 'cat-ai-all', enabled: true },
+          { cardId: 'cat-claude', enabled: true },
+          { cardId: 'cat-media', enabled: true },
+          { cardId: 'cat-apple-tv', enabled: true },
+        ],
+      }),
+      cards: [aiAll, claude, mediaAll, appleTv],
+      catalogIndex: BUILTIN_CATALOG,
+    });
+    expect(derivedShadowing.map((i) => i.location.cardId)).toEqual(['cat-claude', 'cat-apple-tv']);
+
     // Negative: narrow before wide
     const negativeBody = makeBaseBody({
       cards: [
