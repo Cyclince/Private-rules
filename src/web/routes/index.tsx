@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, redirect } from '@tanstack/react-router';
 import { Sparkles } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import dashboardBannerUrl from '../assets/miku-dashboard-banner.webp';
 import { loadPageTranslations, useI18n } from '../i18n';
-import { requireAuthBeforeLoad } from '../lib/auth-guard';
+import { isTelegramSession, requireAuthBeforeLoad } from '../lib/auth-guard';
 import { healthQueryOptions } from '../lib/query-core';
 
 type DashboardRange = '24h' | '7d' | '30d';
@@ -41,11 +41,19 @@ export const Route = createFileRoute('/')({
     };
   },
   beforeLoad: async ({ context, location, search }) => {
-    await Promise.all([requireAuthBeforeLoad(context.queryClient, location.href), loadPageTranslations()]);
+    const [me] = await Promise.all([requireAuthBeforeLoad(context.queryClient, location.href), loadPageTranslations()]);
     if (search.view) {
       const { legacyDashboardRedirect } = await import('../lib/legacy-redirects');
       const target = legacyDashboardRedirect(search.view, search.category);
       if (target) throw target;
+    }
+    // B4-W8: a fresh install asks "beginner or expert?" once. Users with templates or an
+    // existing choice skip the page, so upgrades are never interrupted. Telegram sessions
+    // cannot save the preference, so they are treated as beginner and not asked.
+    if (!isTelegramSession(me)) {
+      const { loadFirstRunState } = await import('../lib/first-run');
+      const firstRun = await loadFirstRunState(context.queryClient);
+      if (firstRun.showChoice) throw redirect({ to: '/welcome' });
     }
   },
   component: DashboardPage,

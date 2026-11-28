@@ -1869,4 +1869,31 @@ export const zhCNPages = {
   'history.field.wizardMeta': '新建记录',
   'history.field.value': '内容',
   'history.field.other': '设置项',
+
+  // B4-W8 first-run choice
+  'welcome.brand': 'Private Rules',
+  'welcome.title': '你是新手，还是会写配置的老手？',
+  'welcome.subtitle': '选一次就好，之后随时能在设置里切换。两种方式的功能完全一样。',
+  'welcome.beginnerTitle': '我是新手',
+  'welcome.beginnerDesc': '跟着向导选几个常用软件，几分钟就能得到一份能用的配置。',
+  'welcome.beginnerCta': '开始向导',
+  'welcome.expertTitle': '我会写配置',
+  'welcome.expertDesc': '粘贴现有配置（mihomo），或从空白开始自己搭。',
+  'welcome.importCta': '导入现有配置',
+  'welcome.importDesc': '粘贴 mihomo 配置，或填写配置文件的网址。',
+  'welcome.blankCta': '从空白开始',
+  'welcome.blankDesc': '直接进入模板编辑，不经过向导。',
+  'welcome.blankTemplateName': '我的配置',
+  'welcome.skip': '以后再说',
+  'welcome.skipHint': '先按新手方式使用，随时可以在设置里切换。',
+
+  // B4-W8 display-density preference (settings)
+  'experience.cardTitle': '使用偏好',
+  'experience.cardDesc': '只影响默认显示多少高级内容，所有功能都能用。',
+  'experience.beginner': '新手',
+  'experience.expert': '老手',
+  'experience.beginnerDesc': '默认收起高级内容。',
+  'experience.expertDesc': '默认展开高级内容，并打开配置预览。',
+  'experience.telegramNote': 'Telegram 会话不能修改使用偏好。',
+  'experience.saved': '使用偏好已切换',
 } as const;

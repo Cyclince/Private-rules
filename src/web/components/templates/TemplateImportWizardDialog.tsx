@@ -26,6 +26,8 @@ type ImportSaveResponse = {
 type TemplateImportWizardDialogProps = {
   open: boolean;
   readOnly?: boolean;
+  /** First-run expert entry defaults to mihomo; the template list keeps the historical .ini default. */
+  defaultFormat?: ImportSourceFormat;
   onOpenChange: (open: boolean) => void;
   onImported: (template: TemplateRecord, report: ImportCompatibilityReport) => void;
 };
@@ -33,6 +35,7 @@ type TemplateImportWizardDialogProps = {
 export function TemplateImportWizardDialog({
   open,
   readOnly = false,
+  defaultFormat = 'acl4ssr-ini',
   onOpenChange,
   onImported,
 }: TemplateImportWizardDialogProps) {
@@ -54,7 +57,7 @@ export function TemplateImportWizardDialog({
   useEffect(() => {
     if (!open) return;
     setStep('input');
-    setFormat('acl4ssr-ini');
+    setFormat(defaultFormat);
     setSourceMode('content');
     setContent('');
     setSourceUrl('');
@@ -66,7 +69,7 @@ export function TemplateImportWizardDialog({
     setError('');
     setPreviewReport(null);
     setSuggestedName('');
-  }, [open]);
+  }, [open, defaultFormat]);
 
   const handleFileUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];

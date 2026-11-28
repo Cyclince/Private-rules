@@ -23,7 +23,7 @@ import { iconPackContentQuerySchema, settingsUpdateBodySchema } from './schemas'
  * Telegram Mini App session. High-risk settings (`baseUrl`, `githubMirrorUrl`,
  * `publicLinksEnabled`, `tokenLinksEnabled`, `customIconPackUrls`, `customIconPackNames`,
  * `iconPackPriority`, `iconPackDisabled`, `iconPackIndexMatching`, `iconPackLastUpdatedAt`,
- * the `geo*` data source keys, or unknown keys) require an admin session or API key.
+ * the `geo*` data source keys, `experienceMode`, or unknown keys) require an admin session or API key.
  */
 const TELEGRAM_ALLOWED_SETTINGS_KEYS = new Set(['policyName', 'iconPackAutoUpdate', 'iconPackUpdateIntervalHours']);
 

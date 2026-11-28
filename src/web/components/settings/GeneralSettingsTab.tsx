@@ -36,6 +36,7 @@ import {
 import { useToast } from '../../lib/toast';
 import { useTheme, type ThemePreference } from '../../theme/ThemeProvider';
 import { Badge } from '../ui/badge';
+import { ExperienceModeCard } from './ExperienceModeCard';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
@@ -421,6 +422,8 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
           </div>
         </CardContent>
       </Card>
+
+      <ExperienceModeCard inTelegram={inTelegram} />
 
       <Card>
         <CardHeader>

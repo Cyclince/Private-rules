@@ -16,6 +16,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as PublicationsRouteImport } from './routes/publications'
 import { Route as RulesetsRouteImport } from './routes/rulesets'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as RulesIndexRouteImport } from './routes/rules.index'
 import { Route as RulesIdRouteImport } from './routes/rules.$id'
 import { Route as SubscriptionsIndexRouteImport } from './routes/subscriptions.index'
@@ -61,6 +62,11 @@ const RulesetsRoute = RulesetsRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WelcomeRoute = WelcomeRouteImport.update({
+  id: '/welcome',
+  path: '/welcome',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RulesIndexRoute = RulesIndexRouteImport.update({
@@ -127,6 +133,7 @@ export interface FileRoutesByFullPath {
   '/publications': typeof PublicationsRoute
   '/rulesets': typeof RulesetsRoute
   '/settings': typeof SettingsRoute
+  '/welcome': typeof WelcomeRoute
   '/rules/$id': typeof RulesIdRoute
   '/subscriptions/$id': typeof SubscriptionsIdRoute
   '/templates/$id': typeof TemplatesIdRoute
@@ -147,6 +154,7 @@ export interface FileRoutesByTo {
   '/publications': typeof PublicationsRoute
   '/rulesets': typeof RulesetsRoute
   '/settings': typeof SettingsRoute
+  '/welcome': typeof WelcomeRoute
   '/rules/$id': typeof RulesIdRoute
   '/subscriptions/$id': typeof SubscriptionsIdRoute
   '/templates/$id': typeof TemplatesIdRoute
@@ -168,6 +176,7 @@ export interface FileRoutesById {
   '/publications': typeof PublicationsRoute
   '/rulesets': typeof RulesetsRoute
   '/settings': typeof SettingsRoute
+  '/welcome': typeof WelcomeRoute
   '/rules/$id': typeof RulesIdRoute
   '/subscriptions/$id': typeof SubscriptionsIdRoute
   '/templates/$id': typeof TemplatesIdRoute
@@ -190,6 +199,7 @@ export interface FileRouteTypes {
     | '/publications'
     | '/rulesets'
     | '/settings'
+    | '/welcome'
     | '/rules/$id'
     | '/subscriptions/$id'
     | '/templates/$id'
@@ -210,6 +220,7 @@ export interface FileRouteTypes {
     | '/publications'
     | '/rulesets'
     | '/settings'
+    | '/welcome'
     | '/rules/$id'
     | '/subscriptions/$id'
     | '/templates/$id'
@@ -230,6 +241,7 @@ export interface FileRouteTypes {
     | '/publications'
     | '/rulesets'
     | '/settings'
+    | '/welcome'
     | '/rules/$id'
     | '/subscriptions/$id'
     | '/templates/$id'
@@ -251,6 +263,7 @@ export interface RootRouteChildren {
   PublicationsRoute: typeof PublicationsRoute
   RulesetsRoute: typeof RulesetsRoute
   SettingsRoute: typeof SettingsRoute
+  WelcomeRoute: typeof WelcomeRoute
   RulesIdRoute: typeof RulesIdRoute
   SubscriptionsIdRoute: typeof SubscriptionsIdRoute
   TemplatesIdRoute: typeof TemplatesIdRoute
@@ -313,6 +326,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/welcome': {
+      id: '/welcome'
+      path: '/welcome'
+      fullPath: '/welcome'
+      preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/rules/': {
@@ -403,6 +423,7 @@ const rootRouteChildren: RootRouteChildren = {
   PublicationsRoute: PublicationsRoute,
   RulesetsRoute: RulesetsRoute,
   SettingsRoute: SettingsRoute,
+  WelcomeRoute: WelcomeRoute,
   RulesIdRoute: RulesIdRoute,
   SubscriptionsIdRoute: SubscriptionsIdRoute,
   TemplatesIdRoute: TemplatesIdRoute,

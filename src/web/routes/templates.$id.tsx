@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { TemplateRecord } from '../../shared/schemas/template';
 import type { EditorCenterTab } from '../components/templates/TemplateCanvas';
 import type { EditorMobileStep, EditorRightPanelTab } from '../components/templates/TemplateAdvancedEditor';
@@ -30,6 +30,7 @@ import {
   authMeQueryOptions,
   invalidatePublications,
   invalidateTemplates,
+  settingsDetailQueryOptions,
   templateSimpleQueryOptions,
 } from '../lib/query';
 import { sharedElementStyle, SHARED_ELEMENT_NAMES, templateGlyph } from '../lib/shared-element';
@@ -88,12 +89,15 @@ const VALID_STEPS = new Set<string>(['catalog', 'editor', 'inspect']);
 const VALID_EDITOR_TABS = new Set<string>(['rules', 'groups', 'modules', 'patches']);
 const VALID_PANELS = new Set<string>(['lint', 'probe', 'preview']);
 
-function readInitialAdvancedMode(): boolean {
-  if (typeof window === 'undefined') return false;
+function readStoredAdvancedMode(): boolean | undefined {
+  if (typeof window === 'undefined') return undefined;
   try {
-    return window.localStorage.getItem(ADVANCED_MODE_STORAGE_KEY) === '1';
+    const raw = window.localStorage.getItem(ADVANCED_MODE_STORAGE_KEY);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+    return undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -149,8 +153,12 @@ function TemplateDetailPage() {
   const authQuery = useQuery(authMeQueryOptions());
   const inTelegram = isTelegramSession(authQuery.data);
   const simpleQuery = useQuery(templateSimpleQueryOptions(id));
+  const settingsQuery = useQuery(settingsDetailQueryOptions());
+  const experienceMode = settingsQuery.data?.settings.experienceMode;
 
-  const [advancedMode, setAdvancedMode] = useState<boolean>(readInitialAdvancedMode);
+  const [advancedMode, setAdvancedMode] = useState<boolean>(() => readStoredAdvancedMode() ?? false);
+  // A stored toggle is an explicit user choice and outranks the beginner/expert default (B4-W8).
+  const advancedModeExplicit = useRef(readStoredAdvancedMode() !== undefined);
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -160,7 +168,14 @@ function TemplateDetailPage() {
   const activeTab: DetailTab = search.tab ?? 'routing';
   const activeStep: EditorMobileStep = search.step ?? 'editor';
   const activeEditorTab: EditorCenterTab = search.editorTab ?? 'rules';
-  const activePanel: EditorRightPanelTab = search.panel ?? 'lint';
+  // Expert mode opens the compiled-preview panel by default; beginner keeps the problem list.
+  const activePanel: EditorRightPanelTab = search.panel ?? (experienceMode === 'expert' ? 'preview' : 'lint');
+
+  useEffect(() => {
+    if (advancedModeExplicit.current) return;
+    if (experienceMode === 'expert') setAdvancedMode(true);
+    else if (experienceMode === 'beginner') setAdvancedMode(false);
+  }, [experienceMode]);
 
   useEffect(() => {
     if (view?.template.name && !editingName) {
@@ -169,6 +184,7 @@ function TemplateDetailPage() {
   }, [editingName, view?.template.name]);
 
   const handleToggleAdvanced = (checked: boolean) => {
+    advancedModeExplicit.current = true;
     setAdvancedMode(checked);
     try {
       window.localStorage.setItem(ADVANCED_MODE_STORAGE_KEY, checked ? '1' : '0');

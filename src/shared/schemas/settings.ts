@@ -23,6 +23,8 @@ export const settingsSchema = z.object({
   geoSingboxSrsBase: z.string().max(500),
   geoAutoUpdate: z.boolean(),
   geoUpdateIntervalHours: z.number().int().min(1).max(720),
+  /** Display-density preference (B4-W8); absent means the user never made the first-run choice. */
+  experienceMode: z.enum(['beginner', 'expert']).optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 

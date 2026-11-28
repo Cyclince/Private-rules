@@ -133,6 +133,12 @@ export type RuleSettings = {
   geoAutoUpdate: boolean;
   /** mihomo `geo-update-interval` in hours; only written together with `geoAutoUpdate` when non-default. */
   geoUpdateIntervalHours: number;
+  /**
+   * Display-density preference from the first-run choice (B4-W8). `beginner` keeps advanced
+   * fields collapsed, `expert` expands them. Absent means "never chosen"; existing users with
+   * templates are treated as `beginner` without being asked again.
+   */
+  experienceMode?: 'beginner' | 'expert';
 };
 
 export type RulesData = {

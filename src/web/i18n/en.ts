@@ -2121,4 +2121,31 @@ export const en: Messages = {
   'history.field.wizardMeta': 'Creation record',
   'history.field.value': 'Content',
   'history.field.other': 'Setting',
+
+  // B4-W8 first-run choice
+  'welcome.brand': 'Private Rules',
+  'welcome.title': 'Are you new to this, or comfortable writing configs?',
+  'welcome.subtitle': 'Pick once. You can switch any time in Settings; both options unlock the same features.',
+  'welcome.beginnerTitle': "I'm new to this",
+  'welcome.beginnerDesc': 'Answer a few questions about your apps and get a working config in minutes.',
+  'welcome.beginnerCta': 'Start the guide',
+  'welcome.expertTitle': 'I can write configs',
+  'welcome.expertDesc': 'Paste an existing config (mihomo) or start from a blank template.',
+  'welcome.importCta': 'Import an existing config',
+  'welcome.importDesc': 'Paste a mihomo config, or enter a config file address.',
+  'welcome.blankCta': 'Start from blank',
+  'welcome.blankDesc': 'Go straight to the template editor, skipping the guide.',
+  'welcome.blankTemplateName': 'My config',
+  'welcome.skip': 'Later',
+  'welcome.skipHint': 'Starts in beginner mode; switch any time in Settings.',
+
+  // B4-W8 display-density preference (settings)
+  'experience.cardTitle': 'Usage preference',
+  'experience.cardDesc': 'Only changes how much advanced content is shown by default. Every feature stays available.',
+  'experience.beginner': 'Beginner',
+  'experience.expert': 'Expert',
+  'experience.beginnerDesc': 'Advanced content starts collapsed.',
+  'experience.expertDesc': 'Advanced content starts expanded, with the config preview open.',
+  'experience.telegramNote': 'Usage preference cannot be changed in a Telegram session.',
+  'experience.saved': 'Usage preference switched',
 };

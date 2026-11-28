@@ -23,8 +23,10 @@ function RootLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const motion = useRouteMotion();
   const isLoginRoute = pathname === '/login' || pathname === '/admin/login';
+  // B4-W8: the first-run choice is a full-screen onboarding page, not a shell page.
+  const isWelcomeRoute = pathname === '/welcome' || pathname === '/admin/welcome';
 
-  if (isLoginRoute) {
+  if (isLoginRoute || isWelcomeRoute) {
     return <Outlet />;
   }
 

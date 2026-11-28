@@ -102,14 +102,18 @@ export function resolveSettingsPatch(current: RuleSettings, input: Partial<RuleS
       1,
       Math.min(720, Number(input.geoUpdateIntervalHours ?? current.geoUpdateIntervalHours) || 24),
     ),
+    // Absent stays absent so "never chosen" remains distinguishable from an explicit beginner choice.
+    experienceMode: input.experienceMode ?? current.experienceMode,
   };
 }
 
 export function serializeSettingsEntries(resolved: RuleSettings): Array<{ key: string; value: string }> {
-  return Object.entries(resolved).map(([key, value]) => ({
-    key,
-    value: typeof value === 'object' ? JSON.stringify(value) : String(value ?? ''),
-  }));
+  return Object.entries(resolved)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => ({
+      key,
+      value: typeof value === 'object' ? JSON.stringify(value) : String(value ?? ''),
+    }));
 }
 
 export class SettingsRepository {
@@ -160,6 +164,9 @@ export class SettingsRepository {
       if (row.key === 'geoAutoUpdate') result.geoAutoUpdate = row.value === 'true';
       if (row.key === 'geoUpdateIntervalHours') {
         result.geoUpdateIntervalHours = Math.max(1, Number(row.value) || 24);
+      }
+      if (row.key === 'experienceMode' && (row.value === 'beginner' || row.value === 'expert')) {
+        result.experienceMode = row.value;
       }
     }
     return result;

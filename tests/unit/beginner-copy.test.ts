@@ -53,6 +53,9 @@ const NORMAL_FILES = [
   'src/web/components/cards/CardFormDialog.tsx',
   'src/web/components/apps/AppPicker.tsx',
   'src/web/components/apps/AppIcon.tsx',
+  'src/web/routes/welcome.tsx',
+  'src/web/components/onboarding/FirstRunChoice.tsx',
+  'src/web/components/settings/ExperienceModeCard.tsx',
 ];
 const NORMAL_PREFIXES = [
   'dashboard.',
@@ -80,6 +83,8 @@ const NORMAL_PREFIXES = [
   'catalog.',
   'taxonomy.',
   'apps.',
+  'welcome.',
+  'experience.',
 ];
 
 // Explicit exceptions for advanced editing and original syntax / type-guide examples.

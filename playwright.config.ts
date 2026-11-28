@@ -4,6 +4,7 @@ import { E2E_ORIGIN, E2E_PORT } from './tests/helpers/e2e-env';
 export default defineConfig({
   testDir: './tests/e2e',
   workers: 1,
+  globalSetup: './tests/helpers/global-setup.ts',
   use: { baseURL: E2E_ORIGIN, locale: 'zh-CN', trace: 'retain-on-failure' },
   webServer: {
     command: 'pnpm build && pnpm start',
