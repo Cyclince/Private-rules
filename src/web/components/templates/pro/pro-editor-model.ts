@@ -129,6 +129,44 @@ export type ProStructureRuleProvider = {
   line: number;
   behavior?: string;
   format?: string;
+  /** Inline `payload:` entries — the only rule sets that can be checked offline (B4-W9c). */
+  payload?: string[];
+  /** `true` when the provider is downloaded from a URL (or mrs), so it needs data at runtime. */
+  remote?: boolean;
+};
+
+/** One `nameserver-policy` key, in file order (first matching key wins in mihomo). */
+export type ProDnsPolicyEntry = { key: string; servers: string[] };
+
+/**
+ * The DNS block as written in the raw YAML (B4-W9c).
+ *
+ * The template `DnsProfile` the importer produces drops `nameserver-policy` /
+ * `proxy-server-nameserver`, so the domain test reads them straight from the parsed document
+ * instead of asking the backend for anything.
+ */
+export type ProDnsConfig = {
+  /** `false` when the config has no `dns:` section at all. */
+  present: boolean;
+  enabled: boolean;
+  /** Raw `enhanced-mode` (`fake-ip`, `redir-host`, anything else). */
+  enhancedMode: string | null;
+  nameserver: string[];
+  nameserverPolicy: ProDnsPolicyEntry[];
+  fakeIpFilter: string[];
+  proxyServerNameserver: string[];
+  respectRules: boolean;
+};
+
+export const EMPTY_DNS_CONFIG: ProDnsConfig = {
+  present: false,
+  enabled: true,
+  enhancedMode: null,
+  nameserver: [],
+  nameserverPolicy: [],
+  fakeIpFilter: [],
+  proxyServerNameserver: [],
+  respectRules: false,
 };
 
 /**
@@ -144,6 +182,8 @@ export type ProStructure = {
   ruleProviders: ProStructureRuleProvider[];
   /** Number of static `proxies` entries (ignored by templates, shown as one node). */
   staticProxyCount: number;
+  /** DNS block for the domain test (design §5.2). */
+  dns: ProDnsConfig;
 };
 
 export const EMPTY_STRUCTURE: ProStructure = {
@@ -153,6 +193,7 @@ export const EMPTY_STRUCTURE: ProStructure = {
   slots: [],
   ruleProviders: [],
   staticProxyCount: 0,
+  dns: EMPTY_DNS_CONFIG,
 };
 
 export type ProAnalysis = {
@@ -324,12 +365,56 @@ type RawDocumentIndex = {
   groupHasMembers: Map<string, boolean>;
   providerLines: NameLine[];
   ruleProviderLines: NameLine[];
-  ruleProviderMeta: Map<string, { behavior?: string; format?: string }>;
+  ruleProviderMeta: Map<string, { behavior?: string; format?: string; payload?: string[]; remote?: boolean }>;
   ruleLines: number[];
   proxyNames: string[];
   hasSniffer: boolean;
   hasTun: boolean;
+  dns: ProDnsConfig;
 };
+
+/** Reads a scalar-or-sequence of scalars, the way mihomo writes DNS lists and payloads. */
+function scalarStringList(node: unknown): string[] {
+  if (isSeq(node)) {
+    return node.items.map((item) => scalarString(item)?.trim() ?? '').filter(Boolean);
+  }
+  const single = scalarString(node)?.trim();
+  return single ? [single] : [];
+}
+
+/**
+ * B4-W9c: reads the parts of `dns:` the domain test needs.
+ * Kept independent of the importer's `DnsProfile`, which does not carry `nameserver-policy`
+ * or `proxy-server-nameserver`.
+ */
+function readDnsConfig(root: unknown): ProDnsConfig {
+  if (!isMap(root)) return EMPTY_DNS_CONFIG;
+  const dnsNode = root.get('dns', true);
+  if (!isMap(dnsNode)) return EMPTY_DNS_CONFIG;
+  const nameserverPolicy: ProDnsPolicyEntry[] = [];
+  const policyNode = dnsNode.get('nameserver-policy', true);
+  if (isMap(policyNode)) {
+    for (const pair of policyNode.items) {
+      const key = scalarString(pair.key)?.trim();
+      if (!key) continue;
+      nameserverPolicy.push({ key, servers: scalarStringList(pair.value) });
+    }
+  }
+  const enableNode = dnsNode.get('enable', true);
+  return {
+    present: true,
+    enabled: !(isScalar(enableNode) && enableNode.value === false),
+    enhancedMode: scalarString(dnsNode.get('enhanced-mode', true))?.trim() ?? null,
+    nameserver: scalarStringList(dnsNode.get('nameserver', true)),
+    nameserverPolicy,
+    fakeIpFilter: scalarStringList(dnsNode.get('fake-ip-filter', true)),
+    proxyServerNameserver: scalarStringList(dnsNode.get('proxy-server-nameserver', true)),
+    respectRules: (() => {
+      const node = dnsNode.get('respect-rules', true);
+      return isScalar(node) && node.value === true;
+    })(),
+  };
+}
 
 function indexRawDocument(text: string): RawDocumentIndex {
   const lineCounter = new LineCounter();
@@ -378,7 +463,10 @@ function indexRawDocument(text: string): RawDocumentIndex {
     }
   }
 
-  const ruleProviderMeta = new Map<string, { behavior?: string; format?: string }>();
+  const ruleProviderMeta = new Map<
+    string,
+    { behavior?: string; format?: string; payload?: string[]; remote?: boolean }
+  >();
   const rawRuleProviders = root?.get('rule-providers');
   if (isMap(rawRuleProviders)) {
     for (const pair of rawRuleProviders.items) {
@@ -386,9 +474,14 @@ function indexRawDocument(text: string): RawDocumentIndex {
       if (!name || !isMap(pair.value)) continue;
       const behavior = scalarString(pair.value.get('behavior', true));
       const format = scalarString(pair.value.get('format', true));
+      // B4-W9c: inline payloads are the only rule sets the domain test can read offline.
+      const payload = scalarStringList(pair.value.get('payload', true));
+      const url = scalarString(pair.value.get('url', true))?.trim();
       ruleProviderMeta.set(name, {
         ...(behavior ? { behavior } : {}),
         ...(format ? { format } : {}),
+        ...(payload.length > 0 ? { payload } : {}),
+        ...(url ? { remote: true } : {}),
       });
     }
   }
@@ -405,6 +498,7 @@ function indexRawDocument(text: string): RawDocumentIndex {
     proxyNames,
     hasSniffer: Boolean(root?.get('sniffer')),
     hasTun: Boolean(root?.get('tun')),
+    dns: readDnsConfig(root),
   };
 }
 
@@ -662,6 +756,9 @@ function buildBlocks(
   return blocks;
 }
 
+/** Trailing rule options that must not be read as the policy target. */
+const RULE_OPTION_TOKENS = new Set(['no-resolve']);
+
 function buildStructure(
   body: TemplateBody,
   cards: readonly AppCard[],
@@ -675,7 +772,11 @@ function buildStructure(
   const rules: ProRuleEntry[] = ruleTexts.map((raw, idx) => {
     const parts = raw.split(',').map((part) => part.trim());
     const type = (parts[0] ?? '').toUpperCase();
-    const target = parts.length > 1 ? (parts[parts.length - 1] ?? '') : '';
+    // mihomo writes rule options (`no-resolve`) *after* the policy, so they must not be mistaken
+    // for the target (B4-W9c: the domain test follows the same rule).
+    let end = parts.length;
+    while (end > 2 && RULE_OPTION_TOKENS.has((parts[end - 1] ?? '').toLowerCase())) end -= 1;
+    const target = end > 1 ? (parts[end - 1] ?? '') : '';
     const value = parts.length > 1 ? (parts[1] ?? '') : '';
     const provider = type === 'RULE-SET' ? parts[1] : undefined;
     return {
@@ -729,10 +830,20 @@ function buildStructure(
       line: entry.line,
       ...(meta?.behavior ? { behavior: meta.behavior } : {}),
       ...(meta?.format ? { format: meta.format } : {}),
+      ...(meta?.payload ? { payload: meta.payload } : {}),
+      ...(meta?.remote ? { remote: true } : {}),
     };
   });
 
-  return { rules, groups, pools, slots, ruleProviders, staticProxyCount: index.proxyNames.length };
+  return {
+    rules,
+    groups,
+    pools,
+    slots,
+    ruleProviders,
+    staticProxyCount: index.proxyNames.length,
+    dns: index.dns,
+  };
 }
 
 function emptyAnalysis(syntaxErrors: ProSyntaxError[], sections: ProSection[]): ProAnalysis {

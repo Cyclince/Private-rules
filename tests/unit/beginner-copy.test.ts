@@ -61,6 +61,8 @@ const NORMAL_FILES = [
   'src/web/components/templates/pro/TemplateProEditor.tsx',
   'src/web/components/templates/pro/ProYamlEditor.tsx',
   'src/web/components/templates/pro/ProStructureDiagram.tsx',
+  // B4-W9c: the domain test tab, same advanced-only exemption (`templates.pro.` prefix).
+  'src/web/components/templates/pro/ProDomainTest.tsx',
 ];
 const NORMAL_PREFIXES = [
   'dashboard.',

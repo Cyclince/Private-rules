@@ -117,6 +117,8 @@ describe('B4-W9b structure graph: four layers', () => {
       line: 48,
       behavior: 'domain',
       format: 'mrs',
+      // B4-W9c: the domain test needs to know that this rule set is fetched remotely.
+      remote: true,
     });
     expect(analysis.structure.slots.map((slot) => slot.name)).toEqual(['main']);
     expect(analysis.structure.pools.map((pool) => pool.name)).toEqual(['香港']);

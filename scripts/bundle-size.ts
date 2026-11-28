@@ -32,20 +32,27 @@ const TEMPLATE_EDITOR_JS_BUDGET_KB = 150;
  * 优化记录：把 zod（27 kB）从前端图里去掉——`shared/schemas/rule-types.ts` 提供不依赖 zod
  * 的规则类型常量，`schemas/rule` 继续 re-export，导入路径与行为不变。
  * 路由级预算 `ROUTE_BUDGET_OVERRIDES_KB['templates.pro']` 仍是批准的那个 160 kB。
+ *
+ * W9b 也给同一张图加了约 1 kB（交给结构图的结构数据，不再二次解析 YAML），任务卡允许其余部分
+ * 最多长 5 kB，于是预算 211 → 212（实测 ≈211.5）。
+ *
+ * B4-W9c 又给同一张图加了 +0.6 kB gzip：`dns` 段与内联规则集 payload 随结构数据一起走，
+ * 外加「测试」标签的懒加载接线。实测 212.11 kB，预算 212 → 213，仍在任务卡允许的 +5 kB 内（→217）。
  */
-const TEMPLATE_PRO_EDITOR_JS_BUDGET_KB = 212;
+const TEMPLATE_PRO_EDITOR_JS_BUDGET_KB = 213;
 /**
  * B4-W9b: the structure diagram is a separate lazy chunk (design §5.1: “自绘 SVG 加简单的
  * 分层布局算法，懒加载，单独设体积预算，例如 40KB gzip 以内”).
  *
- * It is loaded only when the 「结构图」 tab is opened, and is measured as its own increment
- * (its chunk plus dependencies not already loaded by the shell or the pro editor). Budget 40 kB.
- *
- * W9b also adds ~1 kB gzip to the pro editor graph itself (the parsed structure payload handed
- * to the diagram, no second YAML parse); the task card allows the rest of the pro editor to
- * grow by at most 5 kB, so the pro editor budget moves 211 → 212 (measured ≈211.5).
+ * Loaded only when the 「结构图」 tab is opened and measured as its own increment (its chunk
+ * plus dependencies not already loaded by the shell or the pro editor). Budget 40 kB.
  */
 const STRUCTURE_DIAGRAM_JS_BUDGET_KB = 40;
+/**
+ * B4-W9c: the domain test (design §5.2) is its own lazy chunk, loaded only when the 「测试」
+ * tab is opened. Measured as its own increment, same rule as above. Task-card budget ≤ 30 kB.
+ */
+const DOMAIN_TEST_JS_BUDGET_KB = 30;
 const CSS_BUDGET_KB = 25;
 
 const ROUTE_BUDGET_OVERRIDES_KB: Readonly<Record<string, number>> = {
@@ -343,6 +350,31 @@ function main() {
     }
   } else {
     violations.push('Expected a lazy ProStructureDiagram-*.js chunk in dist/client/assets (design §5.1)');
+  }
+
+  // B4-W9c: the domain test tab (design §5.2), same measurement rule: shell + pro editor are
+  // already on screen when it loads, so only its own extra chunks count (budget ≤ 30 kB).
+  const domainTestChunk = readdirSync(ASSETS_DIR).find(
+    (name) => name.startsWith('ProDomainTest-') && name.endsWith('.js'),
+  );
+  if (domainTestChunk) {
+    const domainTestGraph = collectStaticGraph([domainTestChunk]);
+    const alreadyLoaded = new Set<string>(shellJs);
+    if (proEditorChunk) {
+      for (const dep of collectStaticGraph([proEditorChunk])) alreadyLoaded.add(dep);
+    }
+    const domainTestIncrement = [...domainTestGraph].filter((dep) => !alreadyLoaded.has(dep)).sort();
+    const domainTestKb = sumGzipKb(domainTestIncrement);
+    console.info(
+      `  ${'[lazy] DomainTest'.padEnd(24)} +${domainTestKb.toFixed(2).padStart(6)} kB gzip (budget <= ${DOMAIN_TEST_JS_BUDGET_KB} kB, ${domainTestIncrement.length} chunk${domainTestIncrement.length === 1 ? '' : 's'}: ${domainTestIncrement.join(', ')})`,
+    );
+    if (domainTestKb > DOMAIN_TEST_JS_BUDGET_KB) {
+      violations.push(
+        `Lazy ProDomainTest increment ${domainTestKb.toFixed(2)} kB exceeds ${DOMAIN_TEST_JS_BUDGET_KB} kB gzip budget`,
+      );
+    }
+  } else {
+    violations.push('Expected a lazy ProDomainTest-*.js chunk in dist/client/assets (design §5.2)');
   }
 
   console.info('\nFirst-Screen JS Totals:');

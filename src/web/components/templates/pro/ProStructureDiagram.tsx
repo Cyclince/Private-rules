@@ -139,9 +139,18 @@ type StructureDiagramProps = {
   structure: ProStructure;
   issues: readonly ProIssue[];
   onJumpToLine: (line: number | null, blockId?: string) => void;
+  /** B4-W9c: graph node ids of the domain test's resolved path (design §5.2). */
+  testPath?: readonly string[] | null;
+  onClearTestPath?: () => void;
 };
 
-export function ProStructureDiagram({ structure, issues, onJumpToLine }: StructureDiagramProps) {
+export function ProStructureDiagram({
+  structure,
+  issues,
+  onJumpToLine,
+  testPath,
+  onClearTestPath,
+}: StructureDiagramProps) {
   const { t } = useI18n();
   const [view, setView] = useState<StructureView>(() => (prefersList() ? 'list' : 'tree'));
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
@@ -150,6 +159,7 @@ export function ProStructureDiagram({ structure, issues, onJumpToLine }: Structu
   const graph = useMemo(() => buildStructureGraph(structure, issues), [structure, issues]);
   const layout = useMemo(() => layoutStructureGraph(graph, collapsed), [graph, collapsed]);
   const selected = selectedId ? graph.byId.get(selectedId) : undefined;
+  const testPathIds = useMemo(() => new Set(testPath ?? []), [testPath]);
 
   const collapsibleIds = useMemo(
     () =>
@@ -218,6 +228,7 @@ export function ProStructureDiagram({ structure, issues, onJumpToLine }: Structu
     const severity = nodeMarkerSeverity(node);
     const stroke = severity ? SEVERITY_COLOR[severity] : KIND_STROKE[node.kind];
     const selectedNode = selectedId === node.id;
+    const onTestPath = testPathIds.has(node.id);
     const markerKinds = [...new Set(node.markers.map((marker) => marker.kind))];
     const toggleLabel = t(
       item.collapsed ? 'templates.pro.structure.expand' : 'templates.pro.structure.collapse',
@@ -231,6 +242,7 @@ export function ProStructureDiagram({ structure, issues, onJumpToLine }: Structu
           data-node-kind={node.kind}
           data-node-layer={node.layer}
           data-node-issues={markerKinds.join(',')}
+          data-test-path={onTestPath ? 'true' : 'false'}
           role="button"
           tabIndex={0}
           aria-label={`${name} · ${nodeKindLabel(node)}`}
@@ -249,8 +261,8 @@ export function ProStructureDiagram({ structure, issues, onJumpToLine }: Structu
             height={item.height}
             rx={7}
             fill="var(--surface)"
-            stroke={selectedNode ? 'var(--primary)' : stroke}
-            strokeWidth={selectedNode ? 2.5 : 1.2}
+            stroke={selectedNode || onTestPath ? 'var(--primary)' : stroke}
+            strokeWidth={selectedNode ? 2.5 : onTestPath ? 2 : 1.2}
             strokeDasharray={node.kind === 'builtin' ? '4 3' : undefined}
           />
           <text x={8} y={tag ? 13 : 19} fontSize={11} fontWeight={600} fill="var(--text)">
@@ -350,10 +362,25 @@ export function ProStructureDiagram({ structure, issues, onJumpToLine }: Structu
               key={positioned.edge.id}
               data-testid="pro-structure-edge"
               data-edge-kind={positioned.edge.kind}
+              data-test-path={
+                testPathIds.has(positioned.edge.from) && testPathIds.has(positioned.edge.to) ? 'true' : undefined
+              }
               d={edgeCurve(positioned)}
               fill="none"
-              stroke={positioned.backwards ? 'var(--warning)' : 'var(--border)'}
-              strokeWidth={positioned.edge.kind === 'rule' ? 1.6 : 1.1}
+              stroke={
+                testPathIds.has(positioned.edge.from) && testPathIds.has(positioned.edge.to)
+                  ? 'var(--primary)'
+                  : positioned.backwards
+                    ? 'var(--warning)'
+                    : 'var(--border)'
+              }
+              strokeWidth={
+                testPathIds.has(positioned.edge.from) && testPathIds.has(positioned.edge.to)
+                  ? 2.2
+                  : positioned.edge.kind === 'rule'
+                    ? 1.6
+                    : 1.1
+              }
               strokeDasharray={positioned.backwards ? '4 3' : undefined}
             />
           ),
@@ -506,6 +533,7 @@ export function ProStructureDiagram({ structure, issues, onJumpToLine }: Structu
                   <button
                     type="button"
                     data-testid="pro-structure-list-node"
+                    data-test-path={testPathIds.has(node.id) ? 'true' : undefined}
                     data-node-id={node.id}
                     data-node-name={nodeDisplayName(node)}
                     data-node-kind={node.kind}
@@ -624,6 +652,28 @@ export function ProStructureDiagram({ structure, issues, onJumpToLine }: Structu
         <p data-testid="pro-structure-scroll-hint" className="text-[10px] leading-snug text-text-muted">
           {t('templates.pro.structure.scrollHint')}
         </p>
+      ) : null}
+
+      {testPathIds.size > 0 ? (
+        <div
+          data-testid="pro-structure-test-path"
+          className="flex flex-wrap items-center gap-1.5 rounded-[var(--radius-sm)] border border-primary/60 bg-primary/10 px-2 py-1 text-[11px] text-text"
+        >
+          <span>{t('templates.pro.structure.testPath')}</span>
+          <span className="text-text-muted">
+            {t('templates.pro.structure.testPathCount').replace('{count}', String(testPathIds.size))}
+          </span>
+          {onClearTestPath ? (
+            <button
+              type="button"
+              data-testid="pro-structure-clear-test-path"
+              onClick={onClearTestPath}
+              className="ml-auto cursor-pointer rounded-[var(--radius-sm)] border border-border bg-surface px-1.5 py-0.5 text-[10px] text-text-muted hover:text-text"
+            >
+              {t('templates.pro.structure.clearTestPath')}
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="flex flex-col gap-1">

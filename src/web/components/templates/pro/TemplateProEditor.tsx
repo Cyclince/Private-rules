@@ -21,6 +21,7 @@ import {
   type ProBlockKind,
   type ProIssue,
 } from './pro-editor-model';
+import type { ProTestHighlight } from './pro-test-model';
 
 /**
  * B4-W9a two-pane professional editor (design §5.0, first step).
@@ -39,6 +40,10 @@ const ANALYZE_DELAY_MS = 300;
 const ProStructureDiagram = lazy(() =>
   import('./ProStructureDiagram').then((m) => ({ default: m.ProStructureDiagram })),
 );
+
+// B4-W9c: the domain test is its own lazy chunk (design §5.2), loaded only when the 「测试」
+// tab is opened. It receives W9a's parsed structure and hands back the path to highlight.
+const ProDomainTest = lazy(() => import('./ProDomainTest').then((m) => ({ default: m.ProDomainTest })));
 
 const MOBILE_PANES = ['source', 'result'] as const;
 type MobilePane = (typeof MOBILE_PANES)[number];
@@ -79,7 +84,9 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
   const [analysis, setAnalysis] = useState<ProAnalysis>(() => analyzeProConfig(''));
   const [lastGood, setLastGood] = useState<ProAnalysis | null>(null);
   const [cursorLine, setCursorLine] = useState(1);
-  const [activeTab, setActiveTab] = useState<'blocks' | 'issues' | 'diagram'>('blocks');
+  const [activeTab, setActiveTab] = useState<'blocks' | 'issues' | 'diagram' | 'test'>('blocks');
+  // Last domain-test path, shared with the structure diagram (design §5.2 step 3).
+  const [testPath, setTestPath] = useState<ProTestHighlight | null>(null);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [jump, setJump] = useState<{ line: number; token: number } | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>('source');
@@ -169,6 +176,12 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
       notify({ title: formatApiError(error, locale), variant: 'danger' });
     },
   });
+
+  const handleTestHighlight = useCallback((highlight: ProTestHighlight | null) => {
+    setTestPath(highlight && highlight.nodeIds.length > 0 ? highlight : null);
+  }, []);
+
+  const clearTestHighlight = useCallback(() => setTestPath(null), []);
 
   const jumpToLine = useCallback(
     (line: number | null, blockId?: string) => {
@@ -452,6 +465,7 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
               { id: 'blocks' as const, label: t('templates.pro.tabBlocks'), count: shown.blocks.length },
               { id: 'issues' as const, label: t('templates.pro.tabIssues'), count: issueCount },
               { id: 'diagram' as const, label: t('templates.pro.tabDiagram'), count: 0 },
+              { id: 'test' as const, label: t('templates.pro.tabTest'), count: 0 },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -471,14 +485,6 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
                 ) : null}
               </button>
             ))}
-            <span
-              data-testid="pro-result-tab-test-coming-soon"
-              aria-disabled="true"
-              title={t('templates.pro.comingSoon')}
-              className="flex flex-1 items-center justify-center gap-1 rounded-[var(--radius-sm)] px-2 py-1.5 text-[11px] font-medium text-text-muted/60"
-            >
-              <span className="truncate">{t('templates.pro.tabTest')}</span>
-            </span>
           </div>
 
           {stale ? (
@@ -517,7 +523,29 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
                   />
                 }
               >
-                <ProStructureDiagram structure={shown.structure} issues={shown.issues} onJumpToLine={jumpToLine} />
+                <ProStructureDiagram
+                  structure={shown.structure}
+                  issues={shown.issues}
+                  onJumpToLine={jumpToLine}
+                  testPath={testPath?.nodeIds ?? null}
+                  onClearTestPath={clearTestHighlight}
+                />
+              </Suspense>
+            ) : activeTab === 'test' ? (
+              <Suspense
+                fallback={
+                  <div
+                    data-testid="pro-domain-test-loading"
+                    className="h-[180px] animate-pulse rounded-[var(--radius-md)] bg-surface-muted"
+                  />
+                }
+              >
+                <ProDomainTest
+                  structure={shown.structure}
+                  broken={hasSyntaxErrors}
+                  onJumpToLine={jumpToLine}
+                  onHighlightChange={handleTestHighlight}
+                />
               </Suspense>
             ) : panelIssues.length === 0 ? (
               <p data-testid="pro-issues-empty" className="py-8 text-center text-xs text-text-muted">
