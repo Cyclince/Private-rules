@@ -1,3 +1,5 @@
+import { DEFAULT_RESOLVED_GEO_SOURCES, buildSingboxSrsUrl } from '../../../builtin/geo-sources';
+import { rewriteGithubUrl } from '../../../lib/github-mirror';
 import type { OutputProfile } from '../../../shared/clients';
 import type { Condition, InlineRule, PolicyRef } from '../../../shared/schemas/card';
 import type { DnsProfile, NodePool, NodeSlot, TemplateBody } from '../../../shared/schemas/template';
@@ -62,6 +64,17 @@ const DEFAULT_FAKEIP_INET6_RANGE = 'fc00::/18';
 
 const METACUBEX_GEO_RE =
   /^https?:\/\/raw\.githubusercontent\.com\/MetaCubeX\/meta-rules-dat\/meta\/geo\/(geosite|geoip)\/([a-z0-9._!@+-]+)\.(?:list|ya?ml|mrs)$/i;
+
+/** Applies the settings GitHub mirror to a `.srs` rule-set URL; unparsable mirrors keep the original. */
+function applyGithubMirror(url: string, mirrorUrl?: string): string {
+  const mirror = mirrorUrl?.trim() ?? '';
+  if (!mirror) return url;
+  try {
+    return rewriteGithubUrl(url, mirror);
+  } catch {
+    return url;
+  }
+}
 
 // eslint-disable-next-line no-control-regex
 const CONTROL_AND_LINE_BREAK_RE = /[\r\n\u2028\u2029\x00-\x1f\x7f]+/g;
@@ -1315,6 +1328,7 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
   const items: CompatibilityItem[] = [];
   const slotBindings = toSlotBindingMap(input.slotBindings);
   const inlinePayloads = toInlinePayloadsMap(input.inlineRulePayloads);
+  const geoSources = input.geoSources ?? DEFAULT_RESOLVED_GEO_SOURCES;
 
   // 1. Resolve template cards and apply enabled enhancement modules
   const rawResolved = resolveTemplateCards(input.body, input.cards);
@@ -1974,7 +1988,7 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
         tag,
         type: 'remote',
         format: 'binary',
-        url: `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/${kind}/${encodeURIComponent(name)}.srs`,
+        url: applyGithubMirror(buildSingboxSrsUrl(geoSources, kind, name), input.githubMirrorUrl),
         update_interval: formatSingboxDuration(updateIntervalSec),
       });
     }
@@ -2088,7 +2102,10 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
         } else if (metaMatch) {
           const geoKind = metaMatch[1].toLowerCase();
           const geoName = metaMatch[2];
-          const rewrittenUrl = `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/${geoKind}/${geoName}.srs`;
+          const rewrittenUrl = applyGithubMirror(
+            buildSingboxSrsUrl(geoSources, geoKind, geoName, false),
+            input.githubMirrorUrl,
+          );
           if (!emittedRuleSetTags.has(tag)) {
             emittedRuleSetTags.add(tag);
             ruleSets.push({

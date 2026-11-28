@@ -1,6 +1,18 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Check, Globe, Monitor, Moon, RefreshCw, ShieldAlert, Sparkles, Sun } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Database,
+  Globe,
+  Monitor,
+  Moon,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
@@ -10,6 +22,7 @@ import {
   type TelegramNotificationFormValues,
 } from '../../../shared/schemas/settings';
 import type { ManualRuleOptimizationPreview } from '../../../types/domain-rules';
+import { resolveGeoSources } from '../../../builtin/geo-sources';
 import { BUILTIN_ICON_PACK_PRESETS } from '../../../domain/templates/icon-packs';
 import { SUPPORTED_LOCALES, useI18n } from '../../i18n';
 import { api, formatApiError, readApiJson } from '../../lib/api';
@@ -31,6 +44,33 @@ import { Switch } from '../ui/switch';
 type GeneralSettingsTabProps = {
   inTelegram: boolean;
 };
+
+/** Geo source override inputs; empty means "use the selected preset" (design r3 §5.5.2). */
+const GEO_URL_FIELDS = [
+  { key: 'geoGeositeUrl', labelKey: 'settings.geoGeosite', sourceKey: 'geosite', testId: 'settings-geo-geosite' },
+  { key: 'geoGeoipUrl', labelKey: 'settings.geoGeoip', sourceKey: 'geoip', testId: 'settings-geo-geoip' },
+  { key: 'geoMmdbUrl', labelKey: 'settings.geoMmdb', sourceKey: 'mmdb', testId: 'settings-geo-mmdb' },
+  { key: 'geoAsnUrl', labelKey: 'settings.geoAsn', sourceKey: 'asn', testId: 'settings-geo-asn' },
+  {
+    key: 'geoMihomoMrsBase',
+    labelKey: 'settings.geoMrsBase',
+    sourceKey: 'mihomoMrsBase',
+    testId: 'settings-geo-mrs-base',
+  },
+  {
+    key: 'geoSingboxSrsBase',
+    labelKey: 'settings.geoSrsBase',
+    sourceKey: 'singboxSrsBase',
+    testId: 'settings-geo-srs-base',
+  },
+] as const satisfies ReadonlyArray<{
+  key: keyof SettingsFormValues;
+  labelKey: string;
+  sourceKey: 'geosite' | 'geoip' | 'mmdb' | 'asn' | 'mihomoMrsBase' | 'singboxSrsBase';
+  testId: string;
+}>;
+
+type GeoCheck = { key: string; url: string; ok: boolean; status?: number; error?: string };
 
 function formatTime(iso?: string | null): string {
   if (!iso) return '-';
@@ -59,6 +99,7 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
   const [saveFeedback, setSaveFeedback] = useState(false);
   const [packPriority, setPackPriority] = useState<string[]>([]);
   const [disabledPacks, setDisabledPacks] = useState<string[]>([]);
+  const [geoChecks, setGeoChecks] = useState<GeoCheck[]>([]);
 
   const settingsForm = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsFormSchema),
@@ -72,6 +113,15 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
       iconPackIndexMatching: true,
       iconPackAutoUpdate: true,
       iconPackUpdateIntervalHours: 24,
+      geoDataSource: 'metacubex',
+      geoGeositeUrl: '',
+      geoGeoipUrl: '',
+      geoMmdbUrl: '',
+      geoAsnUrl: '',
+      geoMihomoMrsBase: '',
+      geoSingboxSrsBase: '',
+      geoAutoUpdate: false,
+      geoUpdateIntervalHours: 24,
     },
   });
 
@@ -100,6 +150,15 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
       iconPackIndexMatching: s.iconPackIndexMatching ?? true,
       iconPackAutoUpdate: s.iconPackAutoUpdate,
       iconPackUpdateIntervalHours: s.iconPackUpdateIntervalHours || 24,
+      geoDataSource: (s.geoDataSource ?? 'metacubex') as SettingsFormValues['geoDataSource'],
+      geoGeositeUrl: s.geoGeositeUrl ?? '',
+      geoGeoipUrl: s.geoGeoipUrl ?? '',
+      geoMmdbUrl: s.geoMmdbUrl ?? '',
+      geoAsnUrl: s.geoAsnUrl ?? '',
+      geoMihomoMrsBase: s.geoMihomoMrsBase ?? '',
+      geoSingboxSrsBase: s.geoSingboxSrsBase ?? '',
+      geoAutoUpdate: s.geoAutoUpdate ?? false,
+      geoUpdateIntervalHours: s.geoUpdateIntervalHours || 24,
     });
     const builtinKeys = BUILTIN_ICON_PACK_PRESETS.map((preset) => preset.key);
     setPackPriority(
@@ -144,12 +203,28 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
             iconPackIndexMatching: values.iconPackIndexMatching,
             iconPackAutoUpdate: values.iconPackAutoUpdate,
             iconPackUpdateIntervalHours: values.iconPackUpdateIntervalHours,
+            geoDataSource: values.geoDataSource,
+            geoGeositeUrl: values.geoGeositeUrl.trim(),
+            geoGeoipUrl: values.geoGeoipUrl.trim(),
+            geoMmdbUrl: values.geoMmdbUrl.trim(),
+            geoAsnUrl: values.geoAsnUrl.trim(),
+            geoMihomoMrsBase: values.geoMihomoMrsBase.trim(),
+            geoSingboxSrsBase: values.geoSingboxSrsBase.trim(),
+            geoAutoUpdate: values.geoAutoUpdate,
+            geoUpdateIntervalHours: values.geoUpdateIntervalHours,
           };
-      return readApiJson(await api.api.settings.$patch({ json: payload }));
+      return readApiJson<{ geoChecks?: GeoCheck[] }>(await api.api.settings.$patch({ json: payload }));
     },
-    onSuccess: async () => {
+    onSuccess: async (payload) => {
+      const checks = payload.geoChecks ?? [];
+      setGeoChecks(checks);
       await Promise.all([invalidateSettings(queryClient), invalidateRulesets(queryClient)]);
-      notify({ title: t('settings.saved'), variant: 'success' });
+      const failed = checks.filter((check) => !check.ok).length;
+      notify({
+        title: failed > 0 ? t('settings.geoSavedWithWarnings') : t('settings.saved'),
+        description: failed > 0 ? `${failed} / ${checks.length}` : undefined,
+        variant: failed > 0 ? 'default' : 'success',
+      });
       setSaveFeedback(true);
       window.setTimeout(() => setSaveFeedback(false), 1600);
     },
@@ -255,6 +330,9 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
     { id: 'light', label: t('theme.light'), Icon: Sun },
     { id: 'dark', label: t('theme.dark'), Icon: Moon },
   ];
+
+  const geoPresetPreview = resolveGeoSources({ geoDataSource: settingsForm.watch('geoDataSource') });
+  const geoAutoUpdateEnabled = settingsForm.watch('geoAutoUpdate');
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-general-tab">
@@ -590,6 +668,117 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
           </form>
         </CardContent>
       </Card>
+
+      {!inTelegram ? (
+        <Card data-testid="settings-geo-card">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Database className="h-4 w-4 text-primary" />
+              <span>{t('settings.geoCardTitle')}</span>
+            </CardTitle>
+            <CardDescription>{t('settings.geoCardDesc')}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="settings-geo-preset" className="text-xs font-medium">
+                  {t('settings.geoPreset')}
+                </label>
+                <select
+                  id="settings-geo-preset"
+                  data-testid="settings-geo-preset"
+                  {...settingsForm.register('geoDataSource')}
+                  className="flex h-10 w-full rounded-[var(--radius-sm)] border border-border bg-surface px-3 text-sm text-text focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  <option value="metacubex">{t('settings.geoPresetMetacubex')}</option>
+                  <option value="loyalsoldier">{t('settings.geoPresetLoyalsoldier')}</option>
+                  <option value="custom">{t('settings.geoPresetCustom')}</option>
+                </select>
+                <span className="text-[11px] text-text-muted">{t('settings.geoPresetHint')}</span>
+              </div>
+
+              <div className="flex flex-col gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface-muted/50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium">{t('settings.geoAutoUpdate')}</span>
+                  <Controller
+                    control={settingsForm.control}
+                    name="geoAutoUpdate"
+                    render={({ field }) => (
+                      <Switch
+                        data-testid="settings-geo-auto-update"
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    )}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="settings-geo-interval" className="text-xs font-medium">
+                    {t('settings.geoUpdateInterval')}
+                  </label>
+                  <Input
+                    id="settings-geo-interval"
+                    type="number"
+                    min={1}
+                    max={720}
+                    data-testid="settings-geo-interval"
+                    className="w-24"
+                    disabled={!geoAutoUpdateEnabled}
+                    {...settingsForm.register('geoUpdateIntervalHours', { valueAsNumber: true })}
+                  />
+                </div>
+                <span className="text-[11px] text-text-muted">{t('settings.geoAutoUpdateHint')}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-medium">{t('settings.geoOverrides')}</span>
+              <span className="text-[11px] text-text-muted">{t('settings.geoOverrideHint')}</span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {GEO_URL_FIELDS.map((field) => (
+                <div key={field.key} className="flex flex-col gap-1.5">
+                  <label htmlFor={field.testId} className="text-xs font-medium">
+                    {t(field.labelKey)}
+                  </label>
+                  <Input
+                    id={field.testId}
+                    data-testid={field.testId}
+                    className="font-mono text-xs"
+                    placeholder={geoPresetPreview[field.sourceKey]}
+                    {...settingsForm.register(field.key)}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <p
+              data-testid="settings-geo-unsupported"
+              className="rounded-[var(--radius-sm)] border border-warning/40 bg-surface-muted px-3 py-2 text-xs text-text-muted"
+            >
+              {t('settings.geoUnsupportedClients')}
+            </p>
+
+            {geoChecks.length > 0 ? (
+              <div className="flex flex-col gap-1.5" data-testid="settings-geo-checks">
+                <span className="text-xs font-medium">{t('settings.geoChecksTitle')}</span>
+                <ul className="divide-y divide-border rounded-[var(--radius-sm)] border border-border text-xs">
+                  {geoChecks.map((check) => (
+                    <li key={check.key} className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
+                      <span className="break-all font-mono text-[11px] text-text-muted">{check.url}</span>
+                      <span className={check.ok ? 'text-success' : 'text-warning'}>
+                        {check.ok ? t('settings.geoCheckOk') : t('settings.geoCheckFailed')}
+                        {check.ok ? '' : ` · ${check.error ?? ''}`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {!inTelegram ? (
         <>

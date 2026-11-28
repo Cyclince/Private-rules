@@ -1,4 +1,4 @@
-import type { StarterTemplateTier } from '../../builtin';
+import { resolveGeoSources, type StarterTemplateTier } from '../../builtin';
 import {
   loadEffectiveBuiltinModules,
   loadEffectiveBuiltinTemplates,
@@ -972,6 +972,7 @@ export async function previewTemplateById(
     baseUrl: options.baseUrl,
     iconPack,
     githubMirrorUrl: settings.githubMirrorUrl || undefined,
+    geoSources: resolveGeoSources(settings),
     experimentalFullConfig: options.experimentalFullConfig,
     moduleRegistry: effectiveModules,
   });

@@ -1,3 +1,4 @@
+import { GEO_SOURCE_OVERRIDE_KEYS, type GeoSourceOverrideKey } from '../../builtin/geo-sources';
 import { createRepositories } from '../../data/repositories';
 import {
   BUILTIN_ICON_PACK_PRESETS,
@@ -7,8 +8,9 @@ import {
   parseIconPackPayload,
   resolveIconPackOrder,
 } from '../../domain/templates';
-import { safeFetchText } from '../../infrastructure/http/fetch';
+import { safeFetch, safeFetchText } from '../../infrastructure/http/fetch';
 import { redactString } from '../../infrastructure/logging/logger';
+import { rewriteGithubUrl } from '../../lib/github-mirror';
 import { AppError } from '../../shared/errors';
 import type { Env } from '../../types';
 import type { RuleSettings } from '../../types/domain-rules';
@@ -28,6 +30,82 @@ export async function getSettings(env: Env): Promise<RuleSettings> {
 
 export async function saveSettings(env: Env, input: Partial<RuleSettings>): Promise<RuleSettings> {
   return createRepositories(env.DB).settings.save(input);
+}
+
+/** Result of the on-save HEAD reachability probe for one configured geo source address. */
+export type GeoSourceCheck = {
+  key: GeoSourceOverrideKey;
+  url: string;
+  ok: boolean;
+  status?: number;
+  error?: string;
+};
+
+const GEO_SOURCE_CHECK_TIMEOUT_MS = 8_000;
+
+/**
+ * `.mrs` / `.srs` bases point at a folder, so a HEAD would 404; probe one known-good file in it
+ * (`cn` exists in both MetaCubeX branches) to answer the real question: can this base be fetched?
+ */
+function geoProbeUrl(key: GeoSourceOverrideKey, url: string): string {
+  if (key === 'geoMihomoMrsBase') return `${url.replace(/\/+$/, '')}/geosite/cn.mrs`;
+  if (key === 'geoSingboxSrsBase') return `${url.replace(/\/+$/, '')}/geosite/cn.srs`;
+  return url;
+}
+
+type GeoCheckOptions = {
+  githubMirrorUrl?: string;
+  timeoutMs?: number;
+  /** Test seam; production always uses the SSRF-safe `safeFetch`. */
+  fetchImpl?: typeof fetch;
+};
+
+/**
+ * One HEAD request per configured geo source address (design r3 §5.5.2), always through the
+ * SSRF-safe client so private/internal targets are rejected before any socket is opened.
+ * Unreachable addresses only produce warnings; saving is never blocked.
+ */
+export async function checkGeoSources(
+  input: Partial<RuleSettings>,
+  options: GeoCheckOptions = {},
+): Promise<GeoSourceCheck[]> {
+  const targets = GEO_SOURCE_OVERRIDE_KEYS.flatMap((key) => {
+    const raw = typeof input[key] === 'string' ? input[key]!.trim() : '';
+    if (!raw) return [];
+    let url = geoProbeUrl(key, raw);
+    const mirror = options.githubMirrorUrl?.trim() ?? '';
+    if (mirror) {
+      try {
+        url = rewriteGithubUrl(raw, mirror);
+      } catch {
+        url = raw;
+      }
+    }
+    return [{ key, url }];
+  });
+
+  return Promise.all(
+    targets.map(async ({ key, url }): Promise<GeoSourceCheck> => {
+      try {
+        const response = await safeFetch(url, {
+          method: 'HEAD',
+          maxBytes: 1024,
+          timeoutMs: options.timeoutMs ?? GEO_SOURCE_CHECK_TIMEOUT_MS,
+          fetchImpl: options.fetchImpl,
+        });
+        return response.ok
+          ? { key, url, ok: true, status: response.status }
+          : { key, url, ok: false, status: response.status, error: `HTTP ${response.status}` };
+      } catch (cause) {
+        return {
+          key,
+          url,
+          ok: false,
+          error: redactString(cause instanceof Error ? cause.message : '网址检查失败').slice(0, 300),
+        };
+      }
+    }),
+  );
 }
 
 function readPackIcons(payload: unknown): CachedPackIcon[] {

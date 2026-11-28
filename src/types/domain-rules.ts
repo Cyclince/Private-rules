@@ -116,6 +116,19 @@ export type RuleSettings = {
   iconPackAutoUpdate: boolean;
   iconPackUpdateIntervalHours: number;
   iconPackLastUpdatedAt?: string;
+  /** Geo data source preset (`metacubex` default, `loyalsoldier`, `custom`), design r3 §5.5.2. */
+  geoDataSource: string;
+  /** Per-item URL overrides; empty means "use the preset". */
+  geoGeositeUrl: string;
+  geoGeoipUrl: string;
+  geoMmdbUrl: string;
+  geoAsnUrl: string;
+  geoMihomoMrsBase: string;
+  geoSingboxSrsBase: string;
+  /** mihomo `geo-auto-update`; `false` keeps the client default (nothing is written). */
+  geoAutoUpdate: boolean;
+  /** mihomo `geo-update-interval` in hours; only written together with `geoAutoUpdate` when non-default. */
+  geoUpdateIntervalHours: number;
 };
 
 export type RulesData = {

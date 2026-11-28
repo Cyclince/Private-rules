@@ -1,3 +1,4 @@
+import { resolveGeoSources } from '../../builtin/geo-sources';
 import { createRepositories, type NodeBindingRow } from '../../data/repositories';
 import { id, slugify } from '../../domain/rules/slug';
 import {
@@ -912,6 +913,7 @@ export async function compilePublicationDelivery(
     slotBindings,
     iconPack,
     githubMirrorUrl: settings.githubMirrorUrl || undefined,
+    geoSources: resolveGeoSources(settings),
     experimentalFullConfig: delivery.publication.experimentalFullConfig,
     moduleRegistry: effectiveModules,
   });

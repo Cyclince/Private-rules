@@ -1,4 +1,11 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import {
+  DEFAULT_GEO_UPDATE_INTERVAL_HOURS,
+  DEFAULT_RESOLVED_GEO_SOURCES,
+  buildGeoXUrls,
+  type ResolvedGeoSources,
+} from '../../../builtin/geo-sources';
+import { rewriteGithubUrl } from '../../../lib/github-mirror';
 import type { OutputProfile } from '../../../shared/clients';
 import type {
   Condition,
@@ -592,6 +599,37 @@ function compileStashTopLevelCondition(
   };
 }
 
+/**
+ * `geox-url` / `geo-auto-update` / `geo-update-interval` (design r3 §5.5.2).
+ * Only addresses that differ from Stash's built-in MetaCubeX defaults are written, so a
+ * default setup keeps its previous output byte for byte.
+ */
+function compileStashGeodataSection(sources: ResolvedGeoSources, githubMirrorUrl?: string): Record<string, unknown> {
+  const section: Record<string, unknown> = {};
+  const urls = buildGeoXUrls(sources);
+  if (Object.keys(urls).length > 0) {
+    const mirror = githubMirrorUrl?.trim() ?? '';
+    section['geox-url'] = Object.fromEntries(
+      Object.entries(urls).map(([key, url]) => {
+        const clean = sanitizeStashScalar(url);
+        if (!mirror) return [key, clean];
+        try {
+          return [key, rewriteGithubUrl(clean, mirror)];
+        } catch {
+          return [key, clean];
+        }
+      }),
+    );
+  }
+  if (sources.autoUpdate) {
+    section['geo-auto-update'] = true;
+    if (sources.updateIntervalHours !== DEFAULT_GEO_UPDATE_INTERVAL_HOURS) {
+      section['geo-update-interval'] = sources.updateIntervalHours;
+    }
+  }
+  return section;
+}
+
 function compileStashDnsSection(
   dns: DnsProfile,
   general: TemplateBody['general'],
@@ -736,6 +774,7 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
   const body = resolved.body;
   const enabledCards = resolved.cards.filter((card) => card.enabled);
   const ipNoResolveEnabled = appliedModules.includes('ip-no-resolve');
+  const geoSources = input.geoSources ?? DEFAULT_RESOLVED_GEO_SOURCES;
 
   if (output === 'minimal') {
     items.push({
@@ -1388,6 +1427,9 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
     document.ipv6 = body.general?.ipv6 ?? false;
     document.dns = compileStashDnsSection(body.dns, body.general, items);
   }
+
+  // Geo data sources stay silent unless configured (default output is unchanged).
+  Object.assign(document, compileStashGeodataSection(geoSources, input.githubMirrorUrl));
 
   if (topLevelProxies.length > 0) {
     document.proxies = topLevelProxies;

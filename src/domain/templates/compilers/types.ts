@@ -1,3 +1,4 @@
+import type { ResolvedGeoSources } from '../../../builtin/geo-sources';
 import type { OutputProfile, TemplateClientId } from '../../../shared/clients';
 import type { CatalogEntry, RemoteRuleBehavior } from '../../../shared/schemas/card';
 import type { TemplateBody } from '../../../shared/schemas/template';
@@ -133,6 +134,8 @@ export type CompileTemplateInput = {
   iconPack?: readonly IconPackEntry[];
   /** Optional GitHub mirror base URL from settings for rewriting upstream `.mrs` & icon URLs. */
   githubMirrorUrl?: string;
+  /** Optional resolved geo data sources (settings r3 §5.5.2); defaults to the built-in MetaCubeX preset. */
+  geoSources?: ResolvedGeoSources;
   /** Whether to apply enabled enhancement modules during compilation (defaults to `true`). */
   applyModules?: boolean;
   /** Optional custom enhancement module registry. */

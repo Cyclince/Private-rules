@@ -1,9 +1,17 @@
 import { Hono } from 'hono';
+import { GEO_SOURCE_OVERRIDE_KEYS } from '../../builtin/geo-sources';
 import { getRulesOverview, optimizeManualRules, previewManualRuleOptimization } from '../../application/rulesets';
-import { getCachedIconPack, refreshIconPacks, saveSettings } from '../../application/settings';
+import {
+  checkGeoSources,
+  getCachedIconPack,
+  getSettings,
+  refreshIconPacks,
+  saveSettings,
+} from '../../application/settings';
 import { requireAuth, requireSessionAuth } from '../../lib/auth';
 import { json } from '../../lib/response';
 import { AppError } from '../../shared/errors';
+import type { RuleSettings } from '../../types/domain-rules';
 import { purgeAllSubscriptionCaches } from '../cache/subscription-cache';
 import { withLinks, type AppBindings } from '../helpers';
 import { persistentRateLimit } from '../middleware/rate-limit';
@@ -15,7 +23,7 @@ import { iconPackContentQuerySchema, settingsUpdateBodySchema } from './schemas'
  * Telegram Mini App session. High-risk settings (`baseUrl`, `githubMirrorUrl`,
  * `publicLinksEnabled`, `tokenLinksEnabled`, `customIconPackUrls`, `customIconPackNames`,
  * `iconPackPriority`, `iconPackDisabled`, `iconPackIndexMatching`, `iconPackLastUpdatedAt`,
- * or unknown keys) require an admin session or API key.
+ * the `geo*` data source keys, or unknown keys) require an admin session or API key.
  */
 const TELEGRAM_ALLOWED_SETTINGS_KEYS = new Set(['policyName', 'iconPackAutoUpdate', 'iconPackUpdateIntervalHours']);
 
@@ -32,12 +40,19 @@ export const settingsRoutes = new Hono<AppBindings>()
     ) {
       throw new AppError(
         'FORBIDDEN',
-        'Telegram 会话不允许修改站点地址、GitHub 镜像、全局访问策略或自定义图标包来源等高风险设置。',
+        'Telegram 会话不允许修改站点地址、GitHub 镜像、地理数据来源、全局访问策略或自定义图标包来源等高风险设置。',
       );
     }
-    await saveSettings(c.env, input);
+    const previous = await getSettings(c.env);
+    const saved = await saveSettings(c.env, input);
     await purgeAllSubscriptionCaches(c.env);
-    return json(withLinks(c, await getRulesOverview(c.env)));
+    // Reachability probe for newly entered geo source addresses (warnings only, never blocks saving).
+    const changedGeoInput: Partial<RuleSettings> = {};
+    for (const key of GEO_SOURCE_OVERRIDE_KEYS) {
+      if (saved[key] && saved[key] !== previous[key]) changedGeoInput[key] = saved[key];
+    }
+    const geoChecks = await checkGeoSources(changedGeoInput, { githubMirrorUrl: saved.githubMirrorUrl });
+    return json({ ...withLinks(c, await getRulesOverview(c.env)), geoChecks });
   })
   .get('/api/icon-packs/content', requireAuth, validate('query', iconPackContentQuerySchema), async (c) => {
     const { url } = c.req.valid('query');

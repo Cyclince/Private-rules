@@ -1,4 +1,11 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import {
+  DEFAULT_GEO_UPDATE_INTERVAL_HOURS,
+  DEFAULT_RESOLVED_GEO_SOURCES,
+  buildGeoXUrls,
+  buildMihomoMrsUrl,
+  type ResolvedGeoSources,
+} from '../../../builtin/geo-sources';
 import { rewriteGithubUrl } from '../../../lib/github-mirror';
 import type { OutputProfile } from '../../../shared/clients';
 import type {
@@ -40,13 +47,11 @@ const DEFAULT_EXPECTED_STATUS = 204;
 /**
  * Verified MetaCubeX meta-rules-dat `.mrs` binary rule-set URL templates
  * (HTTP HEAD verified against `MetaCubeX/meta-rules-dat` branch `meta`):
- * - GeoSite (`behavior: domain`, `format: mrs`):
- *   `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/<name>.mrs`
- * - GeoIP (`behavior: ipcidr`, `format: mrs`):
- *   `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/<name>.mrs`
+ * - GeoSite (`behavior: domain`, `format: mrs`): `<geo-base>/geosite/<name>.mrs`
+ * - GeoIP (`behavior: ipcidr`, `format: mrs`): `<geo-base>/geoip/<name>.mrs`
+ * The base comes from the geo data source settings ({@link buildMihomoMrsUrl}) and keeps the
+ * historical MetaCubeX default when nothing was configured.
  */
-const METACUBEX_MRS_GEOSITE_BASE = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite';
-const METACUBEX_MRS_GEOIP_BASE = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip';
 
 /** Verified MetaCubeX `.mrs` geosite entries; unknown entries fall back to `GEOSITE`. */
 const KNOWN_METACUBEX_GEOSITE_MRS = new Set([
@@ -639,6 +644,28 @@ function compileProfileSection(): Record<string, unknown> {
   };
 }
 
+/**
+ * `geox-url` / `geo-auto-update` / `geo-update-interval` (design r3 §5.5.2).
+ * Only addresses that differ from the client's built-in MetaCubeX defaults are written, so an
+ * untouched setup keeps its previous output byte for byte.
+ */
+function compileGeodataSection(sources: ResolvedGeoSources, githubMirrorUrl?: string): Record<string, unknown> {
+  const section: Record<string, unknown> = {};
+  const urls = buildGeoXUrls(sources);
+  if (Object.keys(urls).length > 0) {
+    section['geox-url'] = Object.fromEntries(
+      Object.entries(urls).map(([key, url]) => [key, applyGithubMirror(sanitizeMihomoScalar(url), githubMirrorUrl)]),
+    );
+  }
+  if (sources.autoUpdate) {
+    section['geo-auto-update'] = true;
+    if (sources.updateIntervalHours !== DEFAULT_GEO_UPDATE_INTERVAL_HOURS) {
+      section['geo-update-interval'] = sources.updateIntervalHours;
+    }
+  }
+  return section;
+}
+
 function compileSnifferSection(): Record<string, unknown> {
   return {
     enable: true,
@@ -856,6 +883,7 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
   const enabledCards = resolved.cards.filter((card) => card.enabled);
   const ipNoResolveEnabled = appliedModules.includes('ip-no-resolve');
   const githubMirrorUrl = input.githubMirrorUrl?.trim() || undefined;
+  const geoSources = input.geoSources ?? DEFAULT_RESOLVED_GEO_SOURCES;
   const effectiveIconPack = input.iconPack !== undefined ? input.iconPack : buildDefaultIconPack(githubMirrorUrl);
   const multiSlot = body.slots.length > 1;
   const isSimpleThreeGroupBody =
@@ -1503,8 +1531,8 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
     const behavior: RemoteRuleBehavior = kind === 'geosite' ? 'domain' : 'ipcidr';
     const rawUrl =
       kind === 'geosite'
-        ? `${METACUBEX_MRS_GEOSITE_BASE}/${encodeURIComponent(name)}.mrs`
-        : `${METACUBEX_MRS_GEOIP_BASE}/${encodeURIComponent(name)}.mrs`;
+        ? buildMihomoMrsUrl(geoSources, 'geosite', name)
+        : buildMihomoMrsUrl(geoSources, 'geoip', name);
     ruleProviders[key] = {
       type: 'http',
       behavior,
@@ -1661,6 +1689,9 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
       document.sniffer = compileSnifferSection();
     }
   }
+
+  // Geo data sources stay silent unless configured (default output is unchanged).
+  Object.assign(document, compileGeodataSection(geoSources, githubMirrorUrl));
 
   if (Object.keys(proxyProviders).length > 0) {
     document['proxy-providers'] = proxyProviders;

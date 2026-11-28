@@ -19,6 +19,29 @@ export {
 } from './catalog-migration';
 export { BUILTIN_CARDS, getBuiltinCard, getBuiltinCardMap } from './cards';
 export {
+  DEFAULT_GEO_AUTO_UPDATE,
+  DEFAULT_GEO_SOURCES_PRESET,
+  DEFAULT_GEO_UPDATE_INTERVAL_HOURS,
+  DEFAULT_RESOLVED_GEO_SOURCES,
+  GEO_SOURCE_OVERRIDE_KEYS,
+  GEO_SOURCE_PRESET_IDS,
+  GEO_SOURCE_UNSUPPORTED_CLIENTS,
+  LOYALSDOLDIER_GEO_SOURCES,
+  METACUBEX_GEO_SOURCES,
+  buildGeoXUrls,
+  buildMihomoMrsUrl,
+  buildSingboxSrsUrl,
+  getGeoSourcesPreset,
+  isGeoSourceConfigurableClient,
+  normalizeGeoSourcesPreset,
+  resolveGeoSources,
+  type GeoSettingsInput,
+  type GeoSourceOverrideKey,
+  type GeoSourceUrls,
+  type GeoSourcesPresetId,
+  type ResolvedGeoSources,
+} from './geo-sources';
+export {
   ALL_BUILTIN_POOLS,
   ALL_AUTO_POOL,
   ALL_MANUAL_POOL,

@@ -14,6 +14,15 @@ export const settingsSchema = z.object({
   iconPackAutoUpdate: z.boolean(),
   iconPackUpdateIntervalHours: z.number().int().min(1).max(720),
   iconPackLastUpdatedAt: z.string().optional(),
+  geoDataSource: z.enum(['metacubex', 'loyalsoldier', 'custom']),
+  geoGeositeUrl: z.string().max(500),
+  geoGeoipUrl: z.string().max(500),
+  geoMmdbUrl: z.string().max(500),
+  geoAsnUrl: z.string().max(500),
+  geoMihomoMrsBase: z.string().max(500),
+  geoSingboxSrsBase: z.string().max(500),
+  geoAutoUpdate: z.boolean(),
+  geoUpdateIntervalHours: z.number().int().min(1).max(720),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -32,6 +41,15 @@ export const settingsFormSchema = z.object({
   iconPackIndexMatching: z.boolean(),
   iconPackAutoUpdate: z.boolean(),
   iconPackUpdateIntervalHours: z.number().int().min(1).max(720),
+  geoDataSource: z.enum(['metacubex', 'loyalsoldier', 'custom']),
+  geoGeositeUrl: z.string().max(500),
+  geoGeoipUrl: z.string().max(500),
+  geoMmdbUrl: z.string().max(500),
+  geoAsnUrl: z.string().max(500),
+  geoMihomoMrsBase: z.string().max(500),
+  geoSingboxSrsBase: z.string().max(500),
+  geoAutoUpdate: z.boolean(),
+  geoUpdateIntervalHours: z.number().int().min(1).max(720),
 });
 export type SettingsFormValues = z.infer<typeof settingsFormSchema>;
 
