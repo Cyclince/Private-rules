@@ -109,8 +109,9 @@ describe('R1 software catalog (src/shared/apps.ts)', () => {
       expect(app.officialUrl === '' || /^https:\/\//.test(app.officialUrl)).toBe(true);
       expect(app.ruleClientId.length).toBeGreaterThan(0);
       expect(app.howToKey).toBe(`apps.howTo.${app.id}`);
-      // Artwork is deferred until licences are confirmed (D3); every row falls back to the badge.
-      expect(app.icon).toBe('');
+      // Artwork is optional per row (B4-W1b): registered as a committed static PNG, or empty so the
+      // card falls back to the letter badge. Nothing may be an inline data URI or a remote URL.
+      expect(app.icon === '' || /^\/app-icons\/[a-z0-9-]+-128\.png$/.test(app.icon)).toBe(true);
     }
   });
 

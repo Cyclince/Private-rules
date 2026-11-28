@@ -927,6 +927,8 @@ export const zhCNPages = {
   'about.pclTitle': 'Piapro Character License (PCL)',
   'about.pclDesc': '初音未来（Hatsune Miku）角色版权归属 Crypton Future Media, Inc.，视觉素材仅限非商业用途。',
   'about.ossTitle': '主要开源依赖许可',
+  'about.appIconsNotice':
+    '应用图标仅用于标明本项目兼容哪些软件，版权归各应用及其开发者所有；本项目不改动图标，也不把任何应用图标用作本项目的标识。',
 
   // Rule Library (/rules & /rules/$id, 1.0.7 experience)
   'ruleLibrary.eyebrow': 'RULE LIBRARY',

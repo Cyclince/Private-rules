@@ -62,7 +62,11 @@ export type AppDefinitionInput = {
   officialUrl: string;
   /** i18n key prefix; the resolved key is `apps.howTo.<id>`. */
   howToKey: string;
-  /** Optional icon asset path; empty until licensed artwork is added (design §2.1 方案 A, fallback badge). */
+  /**
+   * Optional icon asset path, registered as `/app-icons/<id>-128.png` (design r3 §1.2). The 64px
+   * sibling is derived for `srcset`; the AppIcon component falls back to the letter badge when this
+   * is empty or the file fails to load. Files are static assets, never bundled as data URIs.
+   */
   icon?: string;
 };
 
@@ -72,7 +76,7 @@ export type AppDefinition = Omit<AppDefinitionInput, 'templateClientId' | 'icon'
   nodeAccess: NodeAccessClass | null;
   /** Derived from ruleClientId + templateClientId, so "what do we emit" cannot drift either. */
   output: AppOutput;
-  /** Empty until licensed artwork lands; AppIcon then falls back to the letter badge (design §2.1 D3). */
+  /** Empty when no official artwork exists (or it failed to load); AppIcon then shows the badge. */
   icon: string;
 };
 
@@ -108,6 +112,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: '',
     howToKey: 'apps.howTo.shadowrocket',
+    icon: '/app-icons/shadowrocket-128.png',
   },
   {
     id: 'quantumult-x',
@@ -123,6 +128,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: '',
     howToKey: 'apps.howTo.quantumult-x',
+    icon: '/app-icons/quantumult-x-128.png',
   },
   {
     id: 'loon',
@@ -138,6 +144,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: '',
     howToKey: 'apps.howTo.loon',
+    icon: '/app-icons/loon-128.png',
   },
   {
     id: 'surge',
@@ -156,6 +163,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://nssurge.com',
     howToKey: 'apps.howTo.surge',
+    icon: '/app-icons/surge-128.png',
   },
   {
     id: 'stash',
@@ -173,6 +181,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://stash.wiki',
     howToKey: 'apps.howTo.stash',
+    icon: '/app-icons/stash-128.png',
   },
   {
     id: 'egern',
@@ -188,6 +197,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://egernapp.com',
     howToKey: 'apps.howTo.egern',
+    icon: '/app-icons/egern-128.png',
   },
   {
     id: 'sing-box',
@@ -203,6 +213,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://sing-box.sagernet.org',
     howToKey: 'apps.howTo.sing-box',
+    icon: '/app-icons/sing-box-128.png',
   },
   {
     id: 'clash-verge-rev',
@@ -219,6 +230,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/clash-verge-rev/clash-verge-rev',
     howToKey: 'apps.howTo.clash-verge-rev',
+    icon: '/app-icons/clash-verge-rev-128.png',
   },
   {
     id: 'clash-party',
@@ -234,6 +246,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/mihomo-party-org/clash-party',
     howToKey: 'apps.howTo.clash-party',
+    icon: '/app-icons/clash-party-128.png',
   },
   {
     id: 'flclash',
@@ -249,6 +262,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/Vialibrex/FlClash',
     howToKey: 'apps.howTo.flclash',
+    icon: '/app-icons/flclash-128.png',
   },
   {
     id: 'clash-meta-android',
@@ -265,6 +279,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/MetaCubeX/ClashMetaForAndroid',
     howToKey: 'apps.howTo.clash-meta-android',
+    icon: '/app-icons/clash-meta-android-128.png',
   },
   {
     id: 'karing',
@@ -281,6 +296,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/KaringX/karing',
     howToKey: 'apps.howTo.karing',
+    icon: '/app-icons/karing-128.png',
   },
   {
     id: 'surfboard',
@@ -297,6 +313,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: '',
     howToKey: 'apps.howTo.surfboard',
+    icon: '/app-icons/surfboard-128.png',
   },
   {
     id: 'openclash',
@@ -313,6 +330,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/vernesong/OpenClash',
     howToKey: 'apps.howTo.openclash',
+    icon: '/app-icons/openclash-128.png',
   },
   {
     id: 'clashmi',
@@ -329,6 +347,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: '',
     howToKey: 'apps.howTo.clashmi',
+    icon: '/app-icons/clashmi-128.png',
   },
   {
     id: 'hiddify',
@@ -345,6 +364,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/hiddify/hiddify-app',
     howToKey: 'apps.howTo.hiddify',
+    icon: '/app-icons/hiddify-128.png',
   },
   {
     id: 'sparkle',
@@ -376,6 +396,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/MetaCubeX/ClashX.Meta',
     howToKey: 'apps.howTo.clashx-meta',
+    icon: '/app-icons/clashx-meta-128.png',
   },
   {
     id: 'nikki',
@@ -421,6 +442,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/GUI-for-Cores/GUI.for.Clash',
     howToKey: 'apps.howTo.gui-for-clash',
+    icon: '/app-icons/gui-for-clash-128.png',
   },
   {
     id: 'gui-for-singbox',
@@ -436,6 +458,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/GUI-for-Cores/GUI.for.SingBox',
     howToKey: 'apps.howTo.gui-for-singbox',
+    icon: '/app-icons/gui-for-singbox-128.png',
   },
   {
     id: 'homeproxy',
@@ -468,6 +491,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: '',
     howToKey: 'apps.howTo.clash-by-hako',
+    icon: '/app-icons/clash-by-hako-128.png',
   },
   {
     id: 'loon-lite',
@@ -484,6 +508,7 @@ const APP_SOURCES = [
     pricing: 'paid',
     officialUrl: '',
     howToKey: 'apps.howTo.loon-lite',
+    icon: '/app-icons/loon-lite-128.png',
   },
 ] as const satisfies readonly AppDefinitionInput[];
 

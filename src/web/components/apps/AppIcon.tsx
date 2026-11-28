@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { AppDefinition } from '../../../shared/apps';
 
 export type AppIconSize = 'sm' | 'md' | 'lg';
@@ -7,6 +8,9 @@ const SIZE_CLASS: Record<AppIconSize, string> = {
   md: 'h-11 w-11 text-sm',
   lg: 'h-14 w-14 text-lg',
 };
+
+/** Rendered edge per size, used for the `sizes` hint so the browser picks 64 or 128 on its own. */
+const SIZE_PX: Record<AppIconSize, number> = { sm: 32, md: 44, lg: 56 };
 
 /**
  * Existing design-token accent pairs. Each background has a matching foreground token,
@@ -34,6 +38,17 @@ export function appInitial(name: string): string {
   return first ? first.toLocaleUpperCase() : '?';
 }
 
+/**
+ * Catalog paths are registered at the 128px variant; the 64px sibling lives next to it.
+ * Returns the plain `src` when that sibling is unknown (e.g. an externally pasted URL), so an app
+ * that only has one raster still renders.
+ */
+export function appIconSources(icon: string): { src: string; srcSet?: string } {
+  const match = /^(.*)-128\.png$/.exec(icon);
+  if (!match) return { src: icon };
+  return { src: icon, srcSet: `${match[1]}-64.png 64w, ${icon} 128w` };
+}
+
 type AppIconProps = {
   app: Pick<AppDefinition, 'id' | 'name'> & { icon?: string };
   size?: AppIconSize;
@@ -41,22 +56,42 @@ type AppIconProps = {
 };
 
 /**
- * Shows licensed artwork when present, otherwise a letter/Han badge (design §2.1 fallback).
- * The badge is decorative; callers always render the software name next to it.
+ * Shows the software's own artwork when we have it, otherwise the letter/Han badge (r3 §1.2).
+ * The bitmap is a static file from `public/`, so it never enters the first-screen JS bundle.
+ * `alt=""` is deliberate: the badge is decorative because callers always print the name next to it.
+ * The tile keeps a neutral plate so artwork with a transparent (often white) background stays
+ * legible on a light card; opaque app icons simply cover it.
  */
 export function AppIcon({ app, size = 'md', className = '' }: AppIconProps) {
   const tone = APP_ICON_TONES[appToneIndex(app.id)];
+  // A broken file (missing, offline host) falls back to the badge instead of a broken-image glyph.
+  const [brokenIcon, setBrokenIcon] = useState<string | null>(null);
+  const icon = app.icon && app.icon !== brokenIcon ? app.icon : '';
+  const edge = SIZE_PX[size];
+  const sources = icon ? appIconSources(icon) : null;
   return (
     <span
       data-testid={`app-icon-${app.id}`}
       data-tone={appToneIndex(app.id)}
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-md)] border border-border ${SIZE_CLASS[size]} ${className}`}
-      style={app.icon ? undefined : { backgroundColor: tone.background, color: tone.foreground }}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-md)] border border-border bg-surface-muted/60 ${SIZE_CLASS[size]} ${className}`}
+      style={sources ? undefined : { backgroundColor: tone.background, color: tone.foreground }}
     >
-      {app.icon ? (
-        <img src={app.icon} alt={app.name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+      {sources ? (
+        <img
+          src={sources.src}
+          srcSet={sources.srcSet}
+          sizes={`${edge}px`}
+          width={edge}
+          height={edge}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          data-testid={`app-icon-img-${app.id}`}
+          onError={() => setBrokenIcon(icon)}
+          className="h-full w-full object-cover"
+        />
       ) : (
-        <span aria-hidden="true" className="font-semibold leading-none">
+        <span aria-hidden="true" data-testid={`app-icon-fallback-${app.id}`} className="font-semibold leading-none">
           {appInitial(app.name)}
         </span>
       )}

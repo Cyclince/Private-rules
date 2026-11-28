@@ -94,6 +94,13 @@ export function AboutTab() {
               ))}
             </div>
           </div>
+
+          <p
+            data-testid="about-app-icons-notice"
+            className="rounded-[var(--radius-md)] border border-border bg-surface-muted/40 p-3.5 leading-relaxed text-text-muted"
+          >
+            {t('about.appIconsNotice')}
+          </p>
         </CardContent>
       </Card>
     </div>

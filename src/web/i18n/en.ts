@@ -1129,6 +1129,8 @@ export const en: Messages = {
   'about.pclDesc':
     'Hatsune Miku is owned by Crypton Future Media, Inc. Visual artwork is strictly for non-commercial use.',
   'about.ossTitle': 'Core Open-Source Licenses',
+  'about.appIconsNotice':
+    'App icons are used only to indicate which software this project is compatible with; all rights belong to each app and its developer. Icons are never altered and never used as this project’s identity.',
 
   // Rule Library (/rules & /rules/$id, 1.0.7 experience)
   'ruleLibrary.eyebrow': 'RULE LIBRARY',

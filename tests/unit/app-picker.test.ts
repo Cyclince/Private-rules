@@ -228,8 +228,9 @@ describe('R1 AppPicker rendering', () => {
     expect(html).toContain('data-testid="app-option-shadowrocket"');
     expect(html).not.toContain('data-testid="app-option-clash-verge-rev"');
     expect(html).not.toContain('data-testid="app-option-hiddify"');
-    // Icon fallback badge: Shadowrocket starts with S.
-    expect(html).toContain('>S</span>');
+    // Catalog artwork is a lazy static file (B4-W1b), not an inline data URI.
+    expect(html).toContain('src="/app-icons/shadowrocket-128.png"');
+    expect(html).not.toContain('src="data:image');
   });
 
   it('marks the current single selection and keeps every option selectable', async () => {
@@ -332,17 +333,27 @@ describe('R1 AppIcon', () => {
     expect(new Set(APPS.map((item) => appToneIndex(item.id))).size).toBeGreaterThan(1);
   });
 
-  it('shows the licensed image when present and the badge otherwise', async () => {
+  it('shows the registered artwork with a 64/128 srcset and the badge otherwise', async () => {
     const withImage = renderToStaticMarkup(
-      createElement(AppIcon, { app: { id: 'loon', name: 'Loon', icon: '/apps/loon.webp' }, size: 'lg' }),
+      createElement(AppIcon, { app: { id: 'loon', name: 'Loon', icon: '/app-icons/loon-128.png' }, size: 'lg' }),
     );
-    expect(withImage).toContain('src="/apps/loon.webp"');
-    expect(withImage).toContain('alt="Loon"');
+    expect(withImage).toContain('src="/app-icons/loon-128.png"');
+    // react-dom serialises the attribute as `srcSet`; HTML parsing lowercases it in the browser.
+    expect(withImage).toMatch(/srcSet="\/app-icons\/loon-64\.png 64w, \/app-icons\/loon-128\.png 128w"/i);
+    expect(withImage).toContain('sizes="56px"');
+    expect(withImage).toContain('width="56"');
+    // Decorative: every caller prints the software name next to the icon.
+    expect(withImage).toContain('alt=""');
     expect(withImage).toContain('loading="lazy"');
+    expect(withImage).toContain('decoding="async"');
+    expect(withImage).toContain('data-testid="app-icon-img-loon"');
 
-    const badge = renderToStaticMarkup(createElement(AppIcon, { app: app('stash'), size: 'sm' }));
-    expect(badge).toContain('data-testid="app-icon-stash"');
+    // Rows without official artwork (Sparkle has no verifiable repository) keep the badge.
+    const badge = renderToStaticMarkup(createElement(AppIcon, { app: app('sparkle'), size: 'sm' }));
+    expect(badge).toContain('data-testid="app-icon-sparkle"');
+    expect(badge).toContain('data-testid="app-icon-fallback-sparkle"');
     expect(badge).not.toContain('<img');
     expect(badge).toContain('>S</span>');
+    expect(badge).toContain('background-color');
   });
 });
