@@ -1,4 +1,4 @@
-import { isBuiltinPoolRef } from '../builtin/pools';
+import { BUILTIN_POOL_ENTRIES, getBuiltinPoolByKey, isBuiltinPoolRef } from '../builtin/pools';
 import type { DatabasePort, DatabaseStatement } from '../application/ports/database';
 import { id, slugify } from '../domain/rules/slug';
 import {
@@ -169,7 +169,7 @@ export async function migrateTemplateInlinePools(database: DatabasePort): Promis
     const poolLocalIds: Record<string, string> = {};
 
     for (const pool of inlinePools) {
-      const builtinKey = matchBuiltinPoolKey(pool);
+      const builtinKey = matchBuiltinPoolKey(pool, BUILTIN_POOL_ENTRIES);
       if (builtinKey) {
         const ref = `builtin:${builtinKey}`;
         poolRefs.push(ref);
@@ -239,6 +239,7 @@ export async function migrateTemplateInlinePools(database: DatabasePort): Promis
       poolLocalIds: Object.keys(poolLocalIds).length > 0 ? poolLocalIds : undefined,
       customPoolsById,
       fallbackInlinePools: inlinePools,
+      lookupBuiltinPool: getBuiltinPoolByKey,
     });
 
     const nextBaseBody: TemplateBody = {

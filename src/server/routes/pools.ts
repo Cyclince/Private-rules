@@ -28,5 +28,10 @@ export const poolRoutes = new Hono<AppBindings>()
   })
   .delete('/api/pools/:id', requireAuth, rejectTelegramWrite, async (c) => {
     const result = await deletePool(c.env, c.req.param('id'));
+    if (result.updatedTemplateIds) {
+      for (const templateId of result.updatedTemplateIds) {
+        await purgePublicationCacheForTemplate(c.env, templateId);
+      }
+    }
     return json(result);
   });

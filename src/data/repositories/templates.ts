@@ -1,6 +1,8 @@
 import { and, desc, eq } from 'drizzle-orm';
 import type { DatabasePort } from '../../application/ports/database';
 import { isBuiltinPoolRef } from '../../builtin/pools';
+import { getRegisteredBuiltinPoolByKey } from '../../builtin/registry';
+import { applyBuiltinEditOps, canonicalBuiltinJson } from '../../domain/builtin-edits';
 import {
   migrateTemplateBody,
   resolvePoolsFromRefs,
@@ -9,8 +11,10 @@ import {
 } from '../../domain/templates/pools';
 import type { NodePoolRecord } from '../../shared/schemas/pool';
 import {
+  nodePoolSchema,
   templateBodySchema,
   templateOverlaySchema,
+  type NodePool,
   type TemplateBaseKind,
   type TemplateBody,
   type TemplateOverlay,
@@ -18,6 +22,7 @@ import {
 } from '../../shared/schemas/template';
 import type { AppDatabase } from '../db';
 import { templates, templateVersions } from '../schema';
+import { BuiltinEditsRepository } from './builtin-edits';
 import { NodePoolsRepository } from './node-pools';
 
 export const TEMPLATE_VERSION_RETENTION = 50;
@@ -107,30 +112,68 @@ export function mapTemplateVersionRow(row: TemplateVersionRow): TemplateVersionR
 
 export class TemplatesRepository {
   private readonly nodePoolsRepo: NodePoolsRepository;
+  private readonly builtinEditsRepo: BuiltinEditsRepository;
 
   constructor(
     private readonly db: AppDatabase,
     private readonly rawDb: DatabasePort,
   ) {
     this.nodePoolsRepo = new NodePoolsRepository(db, rawDb);
+    this.builtinEditsRepo = new BuiltinEditsRepository(db, rawDb);
   }
 
   private async resolvePoolRefsOnRecords(records: TemplateRecord[]): Promise<TemplateRecord[]> {
     const customPoolIds: string[] = [];
     let hasAnyPoolRefs = false;
+    let hasAnyBuiltinPoolRefs = false;
     for (const record of records) {
       if (!record.baseBody.poolRefs) continue;
       hasAnyPoolRefs = true;
       for (const ref of record.baseBody.poolRefs) {
-        if (!isBuiltinPoolRef(ref)) {
+        if (isBuiltinPoolRef(ref)) {
+          hasAnyBuiltinPoolRefs = true;
+        } else {
           customPoolIds.push(ref);
         }
       }
     }
     if (!hasAnyPoolRefs) return records;
 
-    const customPools = customPoolIds.length > 0 ? await this.nodePoolsRepo.findByIds(customPoolIds) : [];
+    const [customPools, poolEdits] = await Promise.all([
+      customPoolIds.length > 0 ? this.nodePoolsRepo.findByIds(customPoolIds) : Promise.resolve([]),
+      hasAnyBuiltinPoolRefs ? this.builtinEditsRepo.listByKind('pool') : Promise.resolve([]),
+    ]);
     const customPoolsById = new Map<string, NodePoolRecord>(customPools.map((pool) => [pool.id, pool]));
+
+    let lookupBuiltinPool: (key: string) => NodePool | undefined = getRegisteredBuiltinPoolByKey;
+    if (poolEdits.length > 0) {
+      const effectiveByKey = new Map<string, NodePool>();
+      for (const edit of poolEdits) {
+        const currentBase = getRegisteredBuiltinPoolByKey(edit.key);
+        if (!currentBase) continue;
+        if (edit.ops.length === 0) {
+          effectiveByKey.set(edit.key, currentBase);
+          continue;
+        }
+        let activeBase = currentBase;
+        const digest = await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(canonicalBuiltinJson(currentBase)),
+        );
+        const currentFingerprint = Array.from(new Uint8Array(digest), (byte) =>
+          byte.toString(16).padStart(2, '0'),
+        ).join('');
+        if (edit.baseFingerprint !== currentFingerprint) {
+          const parsedBase = nodePoolSchema.safeParse(edit.baseBody);
+          if (parsedBase.success) {
+            activeBase = parsedBase.data;
+          }
+        }
+        const applied = applyBuiltinEditOps('pool', activeBase, edit.ops);
+        effectiveByKey.set(edit.key, applied.ok ? applied.resolved : activeBase);
+      }
+      lookupBuiltinPool = (key: string) => effectiveByKey.get(key) ?? getRegisteredBuiltinPoolByKey(key);
+    }
 
     for (const record of records) {
       if (!record.baseBody.poolRefs) continue;
@@ -141,6 +184,7 @@ export class TemplatesRepository {
           poolLocalIds: record.baseBody.poolLocalIds,
           customPoolsById,
           fallbackInlinePools: record.baseBody.pools,
+          lookupBuiltinPool,
         }),
       };
     }

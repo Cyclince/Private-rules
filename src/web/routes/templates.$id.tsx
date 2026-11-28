@@ -214,7 +214,7 @@ function TemplateDetailPage() {
       return readApiJson<{ template: TemplateRecord }>(
         await api.api.templates.$post({
           json: {
-            name: `${tpl.name} (${t('templates.copySuffix')})`,
+            name: tpl.name,
             description: tpl.description,
             baseKind: tpl.baseKind,
             ...(tpl.baseSourceUrl ? { baseSourceUrl: tpl.baseSourceUrl } : {}),

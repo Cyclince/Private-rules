@@ -324,14 +324,21 @@ function runNodePoolsSuite(
         // Unauthenticated request -> 401
         expect((await app.request(`${ORIGIN}/api/pools`, {}, env)).status).toBe(401);
 
-        // Builtin PUT/DELETE -> 400
+        // Builtin PUT/DELETE -> writes builtin_edits(kind='pool') and resets cleanly
         const putBuiltinRes = await adminFetch('/api/pools/builtin:hk', {
           method: 'PUT',
           body: JSON.stringify({ name: '修改香港' }),
         });
-        expect(putBuiltinRes.status).toBe(400);
+        expect(putBuiltinRes.status).toBe(200);
+        const putBuiltinPayload = (await putBuiltinRes.json()) as {
+          pool: { id: string; name: string; edited: boolean };
+        };
+        expect(putBuiltinPayload.pool.id).toBe('builtin:hk');
+        expect(putBuiltinPayload.pool.name).toBe('修改香港');
+        expect(putBuiltinPayload.pool.edited).toBe(true);
+
         const delBuiltinRes = await adminFetch('/api/pools/builtin:hk', { method: 'DELETE' });
-        expect(delBuiltinRes.status).toBe(400);
+        expect(delBuiltinRes.status).toBe(200);
 
         // GET builtin pool
         const getBuiltinRes = await adminFetch('/api/pools/builtin:hk');

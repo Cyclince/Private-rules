@@ -1,8 +1,13 @@
-import type { GroupHealthCheck, GroupType } from '../shared/schemas/card';
 import type { NodePool, NodeSlot } from '../shared/schemas/template';
 import { getRegionDefinition } from '../domain/nodes/regions';
-import { extractEmojiFromName } from '../domain/templates/icons';
 import { DEFAULT_HEALTH_CHECK } from '../domain/templates/model';
+import {
+  BUILTIN_POOL_PREFIX,
+  isBuiltinPoolRef,
+  parseBuiltinPoolRef,
+  toBuiltinPoolRef,
+} from '../domain/templates/pools';
+import { buildProviderPools, type BuildProviderPoolsOptions } from '../domain/templates/provider-pools';
 
 /** Supported built-in region pool codes matching T1's 12 regions (design §3.2). */
 export const BUILTIN_REGION_POOL_CODES = [
@@ -62,33 +67,7 @@ export const REGION_POOLS: readonly NodePool[] = BUILTIN_REGION_POOL_CODES.map((
   };
 });
 
-export type BuildProviderPoolsOptions = {
-  type?: GroupType;
-  test?: GroupHealthCheck;
-  hidden?: boolean;
-};
-
-/**
- * Dynamically generates per-airport (`kind: 'provider'`) pools from template slots
- * at runtime instead of keeping static airport entries (design §3.2).
- */
-export function buildProviderPools(slots: readonly NodeSlot[], options?: BuildProviderPoolsOptions): NodePool[] {
-  return slots.map((slot): NodePool => {
-    const emoji = extractEmojiFromName(slot.name);
-    const name = emoji ? slot.name : `🛫 ${slot.name}`;
-    const test = options?.test ?? slot.healthCheck ?? DEFAULT_HEALTH_CHECK;
-    return {
-      id: `pool-provider-${slot.id}`,
-      name,
-      icon: emoji ?? '🛫',
-      sources: [slot.id],
-      kind: 'provider',
-      type: options?.type ?? 'url-test',
-      test: { ...test },
-      hidden: options?.hidden ?? true,
-    };
-  });
-}
+export { buildProviderPools, type BuildProviderPoolsOptions };
 
 /**
  * Built-in trait pools (design §3.2).
@@ -184,7 +163,7 @@ export const BUILTIN_STATIC_POOLS: readonly NodePool[] = [
   ...STABILITY_POOLS,
 ];
 
-export const BUILTIN_POOL_PREFIX = 'builtin:' as const;
+export { BUILTIN_POOL_PREFIX, isBuiltinPoolRef, parseBuiltinPoolRef, toBuiltinPoolRef };
 
 export type BuiltinPoolEntry = {
   key: string;
@@ -220,20 +199,6 @@ export const BUILTIN_POOL_BY_KEY: ReadonlyMap<string, NodePool> = new Map(
 export const BUILTIN_POOL_KEY_BY_ID: ReadonlyMap<string, string> = new Map(
   BUILTIN_POOL_ENTRIES.map((entry) => [entry.pool.id, entry.key]),
 );
-
-export function toBuiltinPoolRef(key: string): string {
-  return `${BUILTIN_POOL_PREFIX}${key}`;
-}
-
-export function isBuiltinPoolRef(ref: string): boolean {
-  return ref.startsWith(BUILTIN_POOL_PREFIX);
-}
-
-export function parseBuiltinPoolRef(ref: string): string | null {
-  if (!ref.startsWith(BUILTIN_POOL_PREFIX)) return null;
-  const key = ref.slice(BUILTIN_POOL_PREFIX.length);
-  return key.length > 0 ? key : null;
-}
 
 /** Returns a cloned static built-in pool by its stable key (`hk`, `all-auto`, etc.). */
 export function getBuiltinPoolByKey(key: string): NodePool | undefined {

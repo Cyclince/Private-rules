@@ -22,6 +22,7 @@ import { AppError } from '../../shared/errors';
 import type { Publication, PublicationAccess } from '../../shared/schemas/publication';
 import type { TemplateBody, TemplateRecord } from '../../shared/schemas/template';
 import type { Env } from '../../types';
+import { loadEffectiveBuiltinModules } from '../builtin-edits';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
 import { now } from '../rulesets';
@@ -776,7 +777,8 @@ export async function resolvePublicationDelivery(
     .filter((ref) => ref.enabled && cardStampMap.has(ref.cardId))
     .map((ref) => `${ref.cardId}:${cardStampMap.get(ref.cardId)}`);
 
-  const settings = await repos.settings.getAll();
+  const [settings, allBuiltinEdits] = await Promise.all([repos.settings.getAll(), repos.builtinEdits.listAll()]);
+  const builtinEditStamps = allBuiltinEdits.map((e) => `${e.kind}:${e.key}:${e.updatedAt}`);
   const depsMaterial = [
     params.baseUrl,
     publication.updatedAt ?? '',
@@ -784,6 +786,7 @@ export async function resolvePublicationDelivery(
     settings.githubMirrorUrl ?? '',
     settings.customIconPackUrls.join(','),
     settings.iconPackLastUpdatedAt ?? '',
+    ...builtinEditStamps,
     ...usedCardStamps,
     ...rulesetStampParts,
   ].join('|');
@@ -888,11 +891,12 @@ export async function compilePublicationDelivery(
     }
   }
 
-  const [cards, catalogIndex, iconPack, settings] = await Promise.all([
+  const [cards, catalogIndex, iconPack, settings, { modules: effectiveModules }] = await Promise.all([
     loadCardLookup(env),
     loadCatalogIndexMap(env),
     loadCachedIconPackEntries(env),
     createRepositories(env.DB).settings.getAll(),
+    loadEffectiveBuiltinModules(env),
   ]);
   const rulesetCtx = await loadTemplateRulesetContext(env, delivery.resolvedBody, cards);
 
@@ -909,5 +913,6 @@ export async function compilePublicationDelivery(
     iconPack,
     githubMirrorUrl: settings.githubMirrorUrl || undefined,
     experimentalFullConfig: delivery.publication.experimentalFullConfig,
+    moduleRegistry: effectiveModules,
   });
 }

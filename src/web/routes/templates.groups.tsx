@@ -22,6 +22,7 @@ import { Input } from '../components/ui/input';
 import { loadPageTranslations, useI18n, type MessageKey } from '../i18n';
 import { api, formatApiError, readApiJson } from '../lib/api';
 import { isTelegramSession, requireAuthBeforeLoad } from '../lib/auth-guard';
+import { formatMonthDayTime } from '../lib/date';
 import { authMeQueryOptions, cardsListQueryOptions, invalidateCards } from '../lib/query';
 import { useToast } from '../lib/toast';
 
@@ -124,6 +125,14 @@ function PolicyGroupsPage() {
 
   const allCards = useMemo(() => cardsQuery.data?.cards ?? [], [cardsQuery.data]);
   const cardNames = useMemo(() => new Map(allCards.map((card) => [card.id, card.name])), [allCards]);
+  const cardNameCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of allCards) {
+      const key = item.name.trim();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [allCards]);
 
   const originCounts = useMemo(() => {
     const counts: Record<CardOrigin, number> = { builtin: 0, user: 0, fork: 0 };
@@ -394,6 +403,8 @@ function PolicyGroupsPage() {
                   const defaultRouteLabel = defaultCandidate
                     ? formatPolicyRefLabel(defaultCandidate, t, cardNames)
                     : 'DIRECT';
+                  const isDuplicateName = (cardNameCounts.get(card.name.trim()) ?? 0) > 1;
+                  const copiedTimeLabel = isDuplicateName ? formatMonthDayTime(card.createdAt) : null;
 
                   return (
                     <Card
@@ -409,6 +420,14 @@ function PolicyGroupsPage() {
                             </span>
                             <div className="min-w-0">
                               <div className="truncate text-sm font-semibold text-text">{card.name}</div>
+                              {copiedTimeLabel ? (
+                                <div
+                                  data-testid={`card-copied-at-${card.id}`}
+                                  className="truncate text-[11px] text-text-muted"
+                                >
+                                  {t('templates.copiedAtHint').replace('{time}', copiedTimeLabel)}
+                                </div>
+                              ) : null}
                               <div className="truncate font-mono text-[11px] text-text-muted">{card.slug}</div>
                             </div>
                           </div>

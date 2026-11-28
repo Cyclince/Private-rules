@@ -9,3 +9,4 @@ export * from './pool';
 export * from './quick-create';
 export * from './snapshot';
 export * from './backup';
+export * from './builtin-edit';

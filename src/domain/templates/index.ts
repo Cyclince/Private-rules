@@ -262,14 +262,18 @@ export {
   type ModuleValidationResult,
 } from './modules';
 export {
+  BUILTIN_POOL_PREFIX,
   canonicalPoolFingerprint,
+  extractBuiltinPoolPresets,
   getNormalizedBodyPools,
   inferTemplateComplexity,
+  isBuiltinPoolRef,
   matchBuiltinPoolKey,
   migrateTemplateBody,
   nodePoolRecordToNodePool,
   nodePoolToRegionGroup,
   normalizeNodePool,
+  parseBuiltinPoolRef,
   prepareTemplateBodyForStorage,
   regionGroupToNodePool,
   resolveComplexityBySlug,
@@ -277,8 +281,13 @@ export {
   resolvePoolsFromRefs,
   serializeTemplateBodyForStorage,
   starterTierToComplexity,
+  toBuiltinPoolRef,
+  type BuiltinPoolEntryLike,
+  type BuiltinPoolLookup,
+  type BuiltinPoolPresets,
   type InferComplexityHints,
 } from './pools';
+export { buildProviderPools, type BuildProviderPoolsOptions } from './provider-pools';
 export {
   importMihomoYaml,
   importSubconverterIni,

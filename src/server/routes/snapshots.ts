@@ -49,6 +49,14 @@ export const snapshotRoutes = new Hono<AppBindings>()
       }
     } else if (result.kind === 'card') {
       await purgeAllPublicationCaches(c.env);
+    } else if (result.kind === 'builtin-edit') {
+      if (result.builtinEditKind === 'card') {
+        await purgeAllPublicationCaches(c.env);
+      } else if (result.updatedTemplateIds && result.updatedTemplateIds.length > 0) {
+        for (const templateId of result.updatedTemplateIds) {
+          await purgePublicationCacheForTemplate(c.env, templateId);
+        }
+      }
     } else {
       await purgeAllSubscriptionCaches(c.env);
     }

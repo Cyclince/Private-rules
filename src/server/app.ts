@@ -8,6 +8,7 @@ import { handleError } from './middleware/errors';
 import { apiKeyRoutes } from './routes/api-keys';
 import { authRoutes } from './routes/auth';
 import { backupRoutes } from './routes/backup';
+import { builtinEditRoutes } from './routes/builtin-edits';
 import { cardRoutes } from './routes/cards';
 import { catalogRoutes } from './routes/catalog';
 import { healthRoutes } from './routes/health';
@@ -47,6 +48,7 @@ export function createApp() {
     .route('/', sourceRoutes)
     .route('/', syncRoutes)
     .route('/', catalogRoutes)
+    .route('/', builtinEditRoutes)
     .route('/', cardRoutes)
     .route('/', poolRoutes)
     .route('/', templateRoutes)

@@ -1,6 +1,7 @@
 import type { DatabasePort } from '../../application/ports/database';
 import { createDrizzle, type AppDatabase } from '../db';
 import { ApiKeysRepository } from './api-keys';
+import { BuiltinEditsRepository } from './builtin-edits';
 import { CardsRepository } from './cards';
 import { CatalogRepository } from './catalog';
 import { IconPacksRepository } from './icon-packs';
@@ -33,6 +34,7 @@ export type Repositories = {
   snapshots: SnapshotsRepository;
   publications: PublicationsRepository;
   nodePools: NodePoolsRepository;
+  builtinEdits: BuiltinEditsRepository;
   nodeBindings: NodeBindingsRepository;
   nodeSnapshots: NodeSnapshotsRepository;
 };
@@ -55,12 +57,14 @@ export function createRepositories(database: DatabasePort): Repositories {
     snapshots: new SnapshotsRepository(db, database),
     publications: new PublicationsRepository(db, database),
     nodePools: new NodePoolsRepository(db, database),
+    builtinEdits: new BuiltinEditsRepository(db, database),
     nodeBindings: new NodeBindingsRepository(db, database),
     nodeSnapshots: new NodeSnapshotsRepository(db, database),
   };
 }
 
 export * from './api-keys';
+export * from './builtin-edits';
 export * from './cards';
 export * from './catalog';
 export * from './icon-packs';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_CARDS, buildStarterTemplate } from '../../src/builtin';
+import { BUILTIN_CARDS, BUILTIN_STATIC_POOLS, buildStarterTemplate } from '../../src/builtin';
 import {
   applySimpleTemplatePatch,
   buildQuickCreateTemplateBody,
@@ -30,6 +30,7 @@ describe('B3 domain simple-view mapping and patching', () => {
     const built = buildQuickCreateTemplateBody({
       standardBaseBody: standardStarter.baseBody,
       builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
       complexity: 'advanced',
       scenarios: getDefaultWizardScenarios(),
       rulesets: [
@@ -56,7 +57,7 @@ describe('B3 domain simple-view mapping and patching', () => {
     });
 
     const cardMap = buildCardMap(built.generatedCards);
-    const simple = mapTemplateToSimpleRouting(built.body, cardMap, rulesetMap);
+    const simple = mapTemplateToSimpleRouting(built.body, cardMap, rulesetMap, BUILTIN_STATIC_POOLS);
 
     expect(simple.hasCustomizations).toBe(false);
     expect(simple.customItems).toEqual([]);
@@ -78,7 +79,7 @@ describe('B3 domain simple-view mapping and patching', () => {
   it('maps beta.1 starter templates (standard and minimal) and patches scenarios cleanly', () => {
     const standard = buildStarterTemplate('standard');
     const cardMap = buildCardMap();
-    const mappedStd = mapTemplateToSimpleRouting(standard.baseBody, cardMap, new Map());
+    const mappedStd = mapTemplateToSimpleRouting(standard.baseBody, cardMap, new Map(), BUILTIN_STATIC_POOLS);
 
     expect(mappedStd.scenarios.find((s) => s.id === 'domestic-direct')?.enabled).toBe(true);
     expect(mappedStd.scenarios.find((s) => s.id === 'ai')?.enabled).toBe(true);
@@ -87,6 +88,7 @@ describe('B3 domain simple-view mapping and patching', () => {
       currentBody: standard.baseBody,
       cardMap,
       builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
       rulesetMap,
       patch: {
         scenarios: mappedStd.scenarios.map((s) =>
@@ -113,7 +115,7 @@ describe('B3 domain simple-view mapping and patching', () => {
     });
 
     const nextCardMap = buildCardMap(patched.generatedCards);
-    const remapped = mapTemplateToSimpleRouting(patched.body, nextCardMap, rulesetMap);
+    const remapped = mapTemplateToSimpleRouting(patched.body, nextCardMap, rulesetMap, BUILTIN_STATIC_POOLS);
 
     expect(remapped.scenarios.find((s) => s.id === 'ai')?.route).toBe('region:US');
     expect(remapped.scenarios.find((s) => s.id === 'github')).toMatchObject({ enabled: true, route: 'proxy' });
@@ -128,7 +130,7 @@ describe('B3 domain simple-view mapping and patching', () => {
 
     // Minimal starter also maps without throwing
     const minimal = buildStarterTemplate('minimal');
-    const mappedMin = mapTemplateToSimpleRouting(minimal.baseBody, cardMap, new Map());
+    const mappedMin = mapTemplateToSimpleRouting(minimal.baseBody, cardMap, new Map(), BUILTIN_STATIC_POOLS);
     expect(mappedMin.scenarios.find((s) => s.id === 'domestic-direct')?.enabled).toBe(true);
     expect(mappedMin.scenarios.find((s) => s.id === 'streaming')?.enabled).toBe(false);
   });
@@ -180,7 +182,7 @@ describe('B3 domain simple-view mapping and patching', () => {
     body.slots = [...body.slots, { id: 'slot-backup', name: '备用机场', required: false }];
 
     const cardMap = buildCardMap([customCard]);
-    const simple = mapTemplateToSimpleRouting(body, cardMap, rulesetMap);
+    const simple = mapTemplateToSimpleRouting(body, cardMap, rulesetMap, BUILTIN_STATIC_POOLS);
 
     expect(simple.hasCustomizations).toBe(true);
     expect(simple.scenarios.find((s) => s.id === 'ai')?.custom).toBe(true);
@@ -193,6 +195,7 @@ describe('B3 domain simple-view mapping and patching', () => {
       currentBody: body,
       cardMap,
       builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
       rulesetMap,
       patch: {
         scenarios: [
@@ -247,7 +250,7 @@ describe('B3 domain simple-view mapping and patching', () => {
 
     // Verify normal scenario (telegram) and reordered My Rules were applied
     const nextCardMap = buildCardMap([customCard, ...patched.generatedCards]);
-    const remapped = mapTemplateToSimpleRouting(patched.body, nextCardMap, rulesetMap);
+    const remapped = mapTemplateToSimpleRouting(patched.body, nextCardMap, rulesetMap, BUILTIN_STATIC_POOLS);
     expect(remapped.scenarios.find((s) => s.id === 'telegram')?.route).toBe('direct');
     expect(remapped.rulesets.map((r) => r.rulesetId)).toEqual(['rs-ads', 'rs-emby']);
   });
@@ -263,7 +266,7 @@ describe('B3 domain simple-view mapping and patching', () => {
 
     const cardMap = buildCardMap();
     // Multi-airport slots alone should NOT trigger hasCustomizations
-    expect(mapTemplateToSimpleRouting(body, cardMap, rulesetMap).hasCustomizations).toBe(false);
+    expect(mapTemplateToSimpleRouting(body, cardMap, rulesetMap, BUILTIN_STATIC_POOLS).hasCustomizations).toBe(false);
 
     // Add custom DNS + clientPatches and verify they are preserved across slot & combineMode mutations
     body.dns = { ...body.dns, respectRules: true };
@@ -274,6 +277,7 @@ describe('B3 domain simple-view mapping and patching', () => {
       currentBody: body,
       cardMap,
       builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
       rulesetMap,
       patch: {
         combineMode: 'perProvider',
@@ -307,6 +311,7 @@ describe('B3 domain simple-view mapping and patching', () => {
     const built = buildQuickCreateTemplateBody({
       standardBaseBody: standardStarter.baseBody,
       builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
       complexity: 'simple',
       scenarios: getDefaultWizardScenarios(),
       rulesets: [
@@ -324,7 +329,7 @@ describe('B3 domain simple-view mapping and patching', () => {
     });
 
     const cardMap = buildCardMap([customCard, ...built.generatedCards]);
-    const simpleView = mapTemplateToSimpleRouting(built.body, cardMap, rulesetMap);
+    const simpleView = mapTemplateToSimpleRouting(built.body, cardMap, rulesetMap, BUILTIN_STATIC_POOLS);
     expect(simpleView.complexity).toBe('simple');
     expect(simpleView.hasCustomizations).toBe(false);
 
@@ -333,6 +338,7 @@ describe('B3 domain simple-view mapping and patching', () => {
       currentBody: built.body,
       cardMap,
       builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
       rulesetMap,
       patch: { complexity: 'advanced' },
       hasSubscription: true,
@@ -347,6 +353,7 @@ describe('B3 domain simple-view mapping and patching', () => {
       currentBody: toAdv.body,
       cardMap,
       builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
       rulesetMap,
       patch: { complexity: 'pro' },
       hasSubscription: true,
@@ -369,6 +376,7 @@ describe('B3 domain simple-view mapping and patching', () => {
       currentBody: proWithCustoms,
       cardMap,
       builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
       rulesetMap,
       patch: { complexity: 'simple' },
       hasSubscription: true,
@@ -386,7 +394,7 @@ describe('B3 domain simple-view mapping and patching', () => {
     expect(backToSimple.body.dns.respectRules).toBe(true);
     expect(backToSimple.body.clientPatches).toEqual({ mihomo: 'allow-lan: true\n' });
 
-    const remappedSimple = mapTemplateToSimpleRouting(backToSimple.body, cardMap, rulesetMap);
+    const remappedSimple = mapTemplateToSimpleRouting(backToSimple.body, cardMap, rulesetMap, BUILTIN_STATIC_POOLS);
     expect(remappedSimple.complexity).toBe('simple');
     expect(remappedSimple.rulesets.map((r) => r.rulesetId)).toEqual(['rs-emby']);
 
@@ -395,6 +403,7 @@ describe('B3 domain simple-view mapping and patching', () => {
       currentBody: backToSimple.body,
       cardMap,
       builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
       rulesetMap,
       patch: { complexity: 'pro' },
       hasSubscription: true,

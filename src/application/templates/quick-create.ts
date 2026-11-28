@@ -1,5 +1,10 @@
-import { BUILTIN_CARDS, buildComplexityStarterTemplate } from '../../builtin';
 import { createRepositories, serializeCardBody } from '../../data/repositories';
+import {
+  loadEffectiveBuiltinCards,
+  loadEffectiveBuiltinModules,
+  loadEffectiveBuiltinPools,
+  resolveEffectiveComplexityStarterTemplate,
+} from '../builtin-edits';
 import {
   getRegionDefinition,
   groupPreviewNodesByRegion,
@@ -310,7 +315,18 @@ export async function quickCreateTemplate(
       : [];
 
   // Load existing slugs & verify all referenced rulesets exist
-  const [existingCards, existingTemplates, existingPublications, resolvedCategories] = await Promise.all([
+  const [
+    { cards: effectiveBuiltinCards },
+    { pools: effectiveBuiltinPools },
+    { modules: effectiveBuiltinModules },
+    existingCards,
+    existingTemplates,
+    existingPublications,
+    resolvedCategories,
+  ] = await Promise.all([
+    loadEffectiveBuiltinCards(env),
+    loadEffectiveBuiltinPools(env),
+    loadEffectiveBuiltinModules(env),
     repos.cards.listAll(),
     repos.templates.listAll(),
     repos.publications.listAll(),
@@ -318,7 +334,7 @@ export async function quickCreateTemplate(
   ]);
 
   const takenCardSlugs = new Set<string>([
-    ...BUILTIN_CARDS.map((card) => card.slug.toLowerCase()),
+    ...effectiveBuiltinCards.map((card) => card.slug.toLowerCase()),
     ...existingCards.map((card) => card.slug.toLowerCase()),
   ]);
   const takenTemplateSlugs = new Set<string>(existingTemplates.map((tpl) => tpl.slug.toLowerCase()));
@@ -398,10 +414,14 @@ export async function quickCreateTemplate(
   const detectedRegions = detectedRegionSet.size > 0 ? Array.from(detectedRegionSet) : undefined;
 
   const complexity = input.complexity ?? 'simple';
-  const starterBase = buildComplexityStarterTemplate(complexity === 'simple' ? 'advanced' : complexity);
+  const starterBase = await resolveEffectiveComplexityStarterTemplate(
+    env,
+    complexity === 'simple' ? 'advanced' : complexity,
+  );
   const { body, generatedCards } = buildQuickCreateTemplateBody({
     standardBaseBody: starterBase.baseBody,
-    builtinCards: BUILTIN_CARDS,
+    builtinCards: effectiveBuiltinCards,
+    builtinPools: effectiveBuiltinPools,
     complexity,
     scenarios: input.scenarios,
     rulesets: resolvedRulesets,
@@ -416,10 +436,11 @@ export async function quickCreateTemplate(
     subscriptionPreviews: Object.keys(subscriptionPreviews).length > 0 ? subscriptionPreviews : undefined,
     nodePoolOptions: input.nodePoolOptions,
     modules: input.modules,
+    moduleRegistry: effectiveBuiltinModules,
   });
 
   if (complexity === 'pro' && body.modules && body.modules.length > 0) {
-    const moduleCheck = validateModuleCombination(body.modules);
+    const moduleCheck = validateModuleCombination(body.modules, effectiveBuiltinModules);
     if (!moduleCheck.ok) {
       throw new AppError('VALIDATION_FAILED', moduleCheck.errors[0]?.message ?? '增强模块配置存在冲突。', {
         errors: moduleCheck.errors,

@@ -16,14 +16,6 @@ import type {
   TemplateCardRef,
   TemplateModuleBinding,
 } from '../../shared/schemas/template';
-import {
-  ALL_AUTO_POOL,
-  BUILTIN_REGION_POOL_CODES,
-  BUILTIN_STATIC_POOLS,
-  STABILITY_FALLBACK_POOL,
-  TRAIT_POOLS,
-  buildProviderPools,
-} from '../../builtin/pools';
 import { getRegionDefinition } from '../nodes/regions';
 import {
   ALWAYS_ENABLED_CARD_IDS,
@@ -37,8 +29,14 @@ import {
   WIZARD_SCENARIO_MAP,
   type QuickCreateResolvedRuleset,
 } from './quick-create';
-import { buildDefaultModulesForComplexity } from './modules';
-import { inferTemplateComplexity, nodePoolToRegionGroup, regionGroupToNodePool } from './pools';
+import { buildDefaultModulesForComplexity, type EnhancementModule } from './modules';
+import {
+  extractBuiltinPoolPresets,
+  inferTemplateComplexity,
+  nodePoolToRegionGroup,
+  regionGroupToNodePool,
+} from './pools';
+import { buildProviderPools } from './provider-pools';
 
 export type SimpleRulesetRef = {
   id: string;
@@ -85,7 +83,6 @@ export type SimpleRoutingView = {
 const ALWAYS_ENABLED_SET = new Set<string>(ALWAYS_ENABLED_CARD_IDS);
 const INFRA_HANDLED_CARD_ID_SET = new Set<string>([...ALWAYS_ENABLED_CARD_IDS, 'direct-select']);
 const SCENARIO_CARD_ID_SET = new Set<string>(WIZARD_SCENARIO_DEFINITIONS.flatMap((def) => def.cardIds));
-const BUILTIN_STATIC_POOL_MAP = new Map<string, NodePool>(BUILTIN_STATIC_POOLS.map((pool) => [pool.id, pool]));
 
 function dedupePolicyRefs(refs: readonly PolicyRef[]): PolicyRef[] {
   const result: PolicyRef[] = [];
@@ -126,6 +123,7 @@ export function mapPolicyRefToWizardRoute(
   ref: PolicyRef | undefined,
   regionGroupById: ReadonlyMap<string, RegionGroup>,
   poolById?: ReadonlyMap<string, NodePool>,
+  allAutoPoolId = 'pool-all-auto',
 ): WizardRouteTarget | null {
   if (!ref) return null;
   if (ref.kind === 'builtin') {
@@ -143,7 +141,7 @@ export function mapPolicyRefToWizardRoute(
     const id = ref.kind === 'pool' ? ref.poolId : ref.regionGroupId;
     if (ref.kind === 'pool') {
       const pool = poolById?.get(id);
-      if (pool?.kind === 'all' || id === ALL_AUTO_POOL.id) return 'auto';
+      if (pool?.kind === 'all' || id === allAutoPoolId) return 'auto';
     }
     const group = regionGroupById.get(id);
     if (group?.region) {
@@ -252,23 +250,27 @@ function getEnabledModuleIdsSignature(modules: readonly TemplateModuleBinding[])
     .join(',');
 }
 
-function isDefaultModulesForBody(modules: readonly TemplateModuleBinding[], complexity: ComplexityTier): boolean {
+function isDefaultModulesForBody(
+  modules: readonly TemplateModuleBinding[],
+  complexity: ComplexityTier,
+  moduleRegistry?: readonly EnhancementModule[],
+): boolean {
   const sig = getEnabledModuleIdsSignature(modules);
-  const tierSig = getEnabledModuleIdsSignature(buildDefaultModulesForComplexity(complexity));
+  const tierSig = getEnabledModuleIdsSignature(buildDefaultModulesForComplexity(complexity, moduleRegistry));
   if (sig === tierSig) return true;
   if (sig === 'ip-no-resolve') return true;
   if (complexity === 'pro' && sig === 'game-download-direct,ip-no-resolve,tunnel-direct') return true;
   return false;
 }
 
-function isCustomizedBuiltinPool(pool: NodePool): boolean {
+function isCustomizedBuiltinPool(pool: NodePool, builtinPoolMap: ReadonlyMap<string, NodePool>): boolean {
   if (pool.kind === 'region') {
     return Boolean(pool.include || pool.exclude);
   }
   if (pool.kind === 'provider') {
     return Boolean(pool.include || pool.exclude || pool.type !== 'url-test');
   }
-  const preset = BUILTIN_STATIC_POOL_MAP.get(pool.id);
+  const preset = builtinPoolMap.get(pool.id);
   if (!preset) return true;
   if (pool.type !== preset.type) return true;
   if ((pool.include ?? '') !== (preset.include ?? '')) return true;
@@ -282,7 +284,12 @@ function isCustomizedBuiltinPool(pool: NodePool): boolean {
   return false;
 }
 
-function hasTemplateLevelAdvancedCustomizations(body: TemplateBody, complexity: ComplexityTier): boolean {
+function hasTemplateLevelAdvancedCustomizations(
+  body: TemplateBody,
+  complexity: ComplexityTier,
+  builtinPoolMap: ReadonlyMap<string, NodePool>,
+  moduleRegistry?: readonly EnhancementModule[],
+): boolean {
   if (
     body.clientPatches &&
     Object.values(body.clientPatches).some((v) => typeof v === 'string' && v.trim().length > 0)
@@ -295,13 +302,13 @@ function hasTemplateLevelAdvancedCustomizations(body: TemplateBody, complexity: 
   if (body.groupMode === 'fallback') {
     return true;
   }
-  if (!isDefaultModulesForBody(body.modules, complexity)) {
+  if (!isDefaultModulesForBody(body.modules, complexity, moduleRegistry)) {
     return true;
   }
   if (getSimpleRegionGroups(body).some((rg) => Boolean(rg.extraInclude || rg.extraExclude))) {
     return true;
   }
-  if ((body.pools ?? []).some((pool) => isCustomizedBuiltinPool(pool))) {
+  if ((body.pools ?? []).some((pool) => isCustomizedBuiltinPool(pool, builtinPoolMap))) {
     return true;
   }
   return false;
@@ -315,7 +322,10 @@ export function mapTemplateToSimpleRouting(
   body: TemplateBody,
   cardMap: ReadonlyMap<string, AppCard>,
   rulesetMap: ReadonlyMap<string, SimpleRulesetRef>,
+  builtinPools: readonly NodePool[],
+  moduleRegistry?: readonly EnhancementModule[],
 ): SimpleRoutingView {
+  const poolPresets = extractBuiltinPoolPresets(builtinPools);
   const complexity = inferTemplateComplexity(body);
   const simpleRegionGroups = getSimpleRegionGroups(body);
   const regionGroupById = new Map<string, RegionGroup>(simpleRegionGroups.map((rg) => [rg.id, rg]));
@@ -361,7 +371,7 @@ export function mapTemplateToSimpleRouting(
         advancedOverrideFound = true;
       }
       const primary = ref.overrides?.group?.candidates?.[0] ?? card?.group.candidates[0];
-      mappedRoutes.push(mapPolicyRefToWizardRoute(primary, regionGroupById, poolById));
+      mappedRoutes.push(mapPolicyRefToWizardRoute(primary, regionGroupById, poolById, poolPresets.allAutoPool.id));
     }
 
     const firstValidRoute = mappedRoutes.find((r): r is WizardRouteTarget => r !== null) ?? def.defaultRoute;
@@ -413,7 +423,7 @@ export function mapTemplateToSimpleRouting(
     const rulesetId = isSimpleSingleRulesetCard(card);
     if (rulesetId && !hasAdvancedCardOverrides(ref, card, complexity) && !seenRulesetIds.has(rulesetId)) {
       const primary = ref.overrides?.group?.candidates?.[0] ?? card?.group.candidates[0];
-      const mappedRoute = mapPolicyRefToWizardRoute(primary, regionGroupById, poolById);
+      const mappedRoute = mapPolicyRefToWizardRoute(primary, regionGroupById, poolById, poolPresets.allAutoPool.id);
       if (mappedRoute) {
         seenRulesetIds.add(rulesetId);
         const rs = rulesetMap.get(rulesetId);
@@ -455,7 +465,7 @@ export function mapTemplateToSimpleRouting(
   const hasCustomizations =
     customItems.length > 0 ||
     scenarios.some((sc) => sc.custom) ||
-    hasTemplateLevelAdvancedCustomizations(body, complexity);
+    hasTemplateLevelAdvancedCustomizations(body, complexity, poolPresets.byId, moduleRegistry);
 
   return {
     complexity,
@@ -472,6 +482,7 @@ export type ApplySimpleTemplatePatchInput = {
   currentBody: TemplateBody;
   cardMap: ReadonlyMap<string, AppCard>;
   builtinCards: readonly AppCard[];
+  builtinPools: readonly NodePool[];
   rulesetMap: ReadonlyMap<string, SimpleRulesetRef>;
   patch: {
     complexity?: ComplexityTier;
@@ -484,6 +495,7 @@ export type ApplySimpleTemplatePatchInput = {
   };
   hasSubscription: boolean;
   detectedRegions?: readonly string[];
+  moduleRegistry?: readonly EnhancementModule[];
 };
 
 export type ApplySimpleTemplatePatchResult = {
@@ -501,7 +513,7 @@ function collectRegionGroupIdsReferencedByCard(ref: TemplateCardRef, card?: AppC
   return ids;
 }
 
-function buildSimpleRulesetPatchCandidates(route: WizardRouteTarget): PolicyRef[] {
+function buildSimpleRulesetPatchCandidates(route: WizardRouteTarget, allAutoPoolId: string): PolicyRef[] {
   if (route === 'direct') {
     return dedupePolicyRefs([
       { kind: 'builtin', id: 'DIRECT' },
@@ -517,14 +529,14 @@ function buildSimpleRulesetPatchCandidates(route: WizardRouteTarget): PolicyRef[
   }
   if (route === 'auto') {
     return dedupePolicyRefs([
-      { kind: 'pool', poolId: ALL_AUTO_POOL.id },
+      { kind: 'pool', poolId: allAutoPoolId },
       { kind: 'card', cardId: 'proxy-select' },
       { kind: 'builtin', id: 'DIRECT' },
     ]);
   }
   return dedupePolicyRefs([
     { kind: 'card', cardId: 'proxy-select' },
-    { kind: 'pool', poolId: ALL_AUTO_POOL.id },
+    { kind: 'pool', poolId: allAutoPoolId },
     { kind: 'builtin', id: 'DIRECT' },
   ]);
 }
@@ -562,7 +574,9 @@ function isSimpleHubCardUncustomized(
 export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): ApplySimpleTemplatePatchResult {
   const currentBody = structuredClone(input.currentBody);
   const builtinCardMap = new Map<string, AppCard>(input.builtinCards.map((c) => [c.id, c]));
-  const currentSimple = mapTemplateToSimpleRouting(currentBody, input.cardMap, input.rulesetMap);
+  const poolPresets = extractBuiltinPoolPresets(input.builtinPools);
+  const { allAutoPool, regionCodes, traitPools: builtinTraitPools, stabilityFallbackPool } = poolPresets;
+  const currentSimple = mapTemplateToSimpleRouting(currentBody, input.cardMap, input.rulesetMap, input.builtinPools);
 
   const currentComplexity: ComplexityTier = currentSimple.complexity;
   const nextComplexity: ComplexityTier = input.patch.complexity ?? currentComplexity;
@@ -698,7 +712,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
   }
   const currentPoolById = new Map<string, NodePool>((currentBody.pools ?? []).map((p) => [p.id, p]));
   for (const pool of currentBody.pools ?? []) {
-    if (isCustomizedBuiltinPool(pool)) {
+    if (isCustomizedBuiltinPool(pool, poolPresets.byId)) {
       preservedPoolIds.add(pool.id);
     }
   }
@@ -723,9 +737,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
       .map((rg) => ({ ...rg, hidden: true }));
   } else if (nextComplexity === 'pro') {
     const proSeedRegions =
-      input.hasSubscription && (input.detectedRegions?.length ?? 0) > 0
-        ? input.detectedRegions
-        : BUILTIN_REGION_POOL_CODES;
+      input.hasSubscription && (input.detectedRegions?.length ?? 0) > 0 ? input.detectedRegions : regionCodes;
     const baseGroups = resolveWizardRegionGroups({
       groupMode: 'region',
       hasSubscription: input.hasSubscription,
@@ -806,7 +818,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
   const defaultRegionHidden = nextGroupMode !== 'region' || downgradingToSimple;
   const mergePreservedCustomPool = (pool: NodePool): NodePool => {
     const existing = currentPoolById.get(pool.id);
-    if (!existing || !isCustomizedBuiltinPool(existing)) return pool;
+    if (!existing || !isCustomizedBuiltinPool(existing, poolPresets.byId)) return pool;
     return {
       ...pool,
       ...(existing.include ? { include: existing.include } : {}),
@@ -819,7 +831,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
 
   let nextPools: NodePool[] | undefined;
   if (downgradingToSimple) {
-    const allAuto = mergePreservedCustomPool(structuredClone(ALL_AUTO_POOL));
+    const allAuto = mergePreservedCustomPool(structuredClone(allAutoPool));
     const extras: NodePool[] = [allAuto];
     const seenIds = new Set<string>([allAuto.id]);
     for (const rg of nextRegionGroups) {
@@ -837,25 +849,25 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
     }
     nextPools = extras;
   } else if (nextComplexity === 'pro') {
-    const allAuto = mergePreservedCustomPool(structuredClone(ALL_AUTO_POOL));
+    const allAuto = mergePreservedCustomPool(structuredClone(allAutoPool));
     const regionPools = nextRegionGroups.map((rg) =>
       mergePreservedCustomPool(regionGroupToNodePool(rg, { defaultHidden: nextGroupMode !== 'region' })),
     );
     const providerPools = buildProviderPools(nextSlots, {
       hidden: (nextCombineMode ?? 'merge') !== 'perProvider',
     }).map(mergePreservedCustomPool);
-    const traitPools = TRAIT_POOLS.map((p) => mergePreservedCustomPool(structuredClone(p)));
+    const traitPools = builtinTraitPools.map((p) => mergePreservedCustomPool(structuredClone(p)));
     const presentIds = new Set<string>([
       allAuto.id,
       ...regionPools.map((p) => p.id),
       ...providerPools.map((p) => p.id),
       ...traitPools.map((p) => p.id),
     ]);
-    const rawStability = mergePreservedCustomPool(structuredClone(STABILITY_FALLBACK_POOL));
+    const rawStability = mergePreservedCustomPool(structuredClone(stabilityFallbackPool));
     const filteredMembers = (rawStability.members ?? []).filter((id) => presentIds.has(id));
     const stabilityPool: NodePool = {
       ...rawStability,
-      members: filteredMembers.length > 0 ? filteredMembers : [ALL_AUTO_POOL.id],
+      members: filteredMembers.length > 0 ? filteredMembers : [allAutoPool.id],
     };
     const corePools: NodePool[] = [allAuto, ...regionPools, ...providerPools, ...traitPools, stabilityPool];
     const coreIds = new Set(corePools.map((p) => p.id));
@@ -900,7 +912,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
   for (const rs of nextRulesetInputs) {
     const candidates =
       nextComplexity === 'simple'
-        ? buildSimpleRulesetPatchCandidates(rs.route)
+        ? buildSimpleRulesetPatchCandidates(rs.route, allAutoPool.id)
         : buildRouteCandidates(rs.route, {
             availableRegionGroupIds,
             groupMode: nextGroupMode,
@@ -938,7 +950,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
   }
 
   const traitPoolRefs: PolicyRef[] =
-    nextComplexity === 'pro' ? TRAIT_POOLS.map((pool) => ({ kind: 'pool', poolId: pool.id })) : [];
+    nextComplexity === 'pro' ? builtinTraitPools.map((pool) => ({ kind: 'pool', poolId: pool.id })) : [];
 
   let finalCards: TemplateCardRef[];
   let nextFinal: PolicyRef = currentBody.final;
@@ -948,7 +960,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
     const existingProxyRef = existingById.get('proxy-select');
     const proxyCard = builtinCardMap.get('proxy-select') ?? input.cardMap.get('proxy-select');
     const simpleProxyCandidates = dedupePolicyRefs([
-      { kind: 'pool', poolId: ALL_AUTO_POOL.id },
+      { kind: 'pool', poolId: allAutoPool.id },
       ...slotRefs,
       { kind: 'builtin', id: 'DIRECT' },
     ]);
@@ -1110,7 +1122,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
       }
       const extraProRefs: PolicyRef[] =
         nextComplexity === 'pro'
-          ? [{ kind: 'pool', poolId: STABILITY_FALLBACK_POOL.id }, ...regionRefs, ...traitPoolRefs]
+          ? [{ kind: 'pool', poolId: stabilityFallbackPool.id }, ...regionRefs, ...traitPoolRefs]
           : [...regionRefs];
       const candidates: PolicyRef[] =
         nextGroupMode === 'select'
@@ -1209,7 +1221,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
           const baseFiltered = filterExistingRegions(baseCard.group.candidates);
           const withStability =
             nextComplexity === 'pro'
-              ? [{ kind: 'pool' as const, poolId: STABILITY_FALLBACK_POOL.id }, ...baseFiltered]
+              ? [{ kind: 'pool' as const, poolId: stabilityFallbackPool.id }, ...baseFiltered]
               : baseFiltered;
           const adjusted =
             nextGroupMode === 'auto'
@@ -1275,8 +1287,8 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
   }
 
   let nextModules = currentBody.modules;
-  if (complexityChanged && isDefaultModulesForBody(currentBody.modules, currentComplexity)) {
-    nextModules = buildDefaultModulesForComplexity(nextComplexity);
+  if (complexityChanged && isDefaultModulesForBody(currentBody.modules, currentComplexity, input.moduleRegistry)) {
+    nextModules = buildDefaultModulesForComplexity(nextComplexity, input.moduleRegistry);
   }
 
   let nextWizardMeta = currentBody.wizardMeta;

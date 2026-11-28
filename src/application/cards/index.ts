@@ -1,9 +1,10 @@
-import { BUILTIN_CARDS, getBuiltinCard } from '../../builtin';
+import { getRegisteredBuiltinCard } from '../../builtin';
 import { createRepositories, serializeCardBody } from '../../data/repositories';
 import { id, slugify } from '../../domain/rules/slug';
 import { AppError } from '../../shared/errors';
 import type { AppCard, AppCardGroup, CardOrigin, CatalogCategory, Matcher, Stage } from '../../shared/schemas/card';
 import type { Env } from '../../types';
+import { loadEffectiveBuiltinCards } from '../builtin-edits';
 import { now } from '../rulesets';
 
 export type ListCardsOptions = {
@@ -69,9 +70,12 @@ function decodeOffsetCursor(raw?: string): number {
  * used by template linting, probing, and compilation.
  */
 export async function loadCardLookup(env: Env): Promise<Map<string, AppCard>> {
-  const customCards = await createRepositories(env.DB).cards.listAll();
+  const [{ cards: builtinCards }, customCards] = await Promise.all([
+    loadEffectiveBuiltinCards(env),
+    createRepositories(env.DB).cards.listAll(),
+  ]);
   const map = new Map<string, AppCard>();
-  for (const card of BUILTIN_CARDS) {
+  for (const card of builtinCards) {
     map.set(card.id, structuredClone(card));
   }
   for (const card of customCards) {
@@ -146,7 +150,8 @@ export async function listCards(env: Env, options: ListCardsOptions = {}): Promi
 export async function getCardById(env: Env, cardId: string): Promise<AppCard> {
   const dbCard = await createRepositories(env.DB).cards.findById(cardId);
   if (dbCard) return dbCard;
-  const builtin = getBuiltinCard(cardId);
+  const { byId } = await loadEffectiveBuiltinCards(env);
+  const builtin = byId.get(cardId);
   if (builtin) return structuredClone(builtin);
   throw new AppError('CARD_NOT_FOUND', '应用组件不存在。');
 }
@@ -183,7 +188,7 @@ export async function updateCard(env: Env, cardId: string, patch: UpdateCardInpu
   const repos = createRepositories(env.DB);
   const existing = await repos.cards.findById(cardId);
   if (!existing) {
-    if (getBuiltinCard(cardId)) {
+    if (getRegisteredBuiltinCard(cardId)) {
       throw new AppError('FORBIDDEN', '内置组件不可直接修改，请先复制（fork）后再编辑。');
     }
     throw new AppError('CARD_NOT_FOUND', '应用组件不存在。');
@@ -227,7 +232,7 @@ export async function forkCard(env: Env, sourceCardId: string, input: ForkCardIn
   await createRepositories(env.DB).cards.create({
     id: cardId,
     slug,
-    name: input.name?.trim() || `${source.name} (副本)`,
+    name: input.name?.trim() || source.name,
     icon: (input.icon !== undefined ? input.icon : source.icon)?.trim() || null,
     category: input.category ?? source.category,
     body: serializeCardBody({
@@ -251,7 +256,7 @@ export async function deleteCard(env: Env, cardId: string): Promise<{ deletedId:
   const repos = createRepositories(env.DB);
   const existing = await repos.cards.findById(cardId);
   if (!existing) {
-    if (getBuiltinCard(cardId)) {
+    if (getRegisteredBuiltinCard(cardId)) {
       throw new AppError('FORBIDDEN', '内置组件不可删除。');
     }
     throw new AppError('CARD_NOT_FOUND', '应用组件不存在。');

@@ -1,6 +1,7 @@
+import { buildBuiltinPoolRefFromKey } from '../../builtin';
 import { createRepositories, serializeCardBody, serializeNodePoolBody } from '../../data/repositories';
-import { id } from '../../domain/rules/slug';
-import { diffSnapshotObjects, planSnapshotPrune, type SnapshotObjectDiff } from '../../domain/snapshots';
+import { applyBuiltinEditOps } from '../../domain/builtin-edits';
+import { diffSnapshotObjects, type SnapshotObjectDiff } from '../../domain/snapshots';
 import { applyOverlay, computeRebaseDiff, type RebaseDiff } from '../../domain/templates';
 import {
   migrateTemplateBody,
@@ -8,26 +9,27 @@ import {
   serializeTemplateBodyForStorage,
 } from '../../domain/templates/pools';
 import { AppError } from '../../shared/errors';
+import { builtinEditOpSchema, type BuiltinEditOp, type EditableBuiltinKind } from '../../shared/schemas/builtin-edit';
 import { appCardBodySchema, catalogCategorySchema, type AppCard } from '../../shared/schemas/card';
 import { nodePoolBodySchema } from '../../shared/schemas/pool';
 import { settingsPatchSchema } from '../../shared/schemas/settings';
-import type { SnapshotKind, SnapshotReason, SnapshotRecord, SnapshotSummary } from '../../shared/schemas/snapshot';
-import { templateBodySchema, type TemplateBody } from '../../shared/schemas/template';
+import type { SnapshotKind, SnapshotRecord, SnapshotSummary } from '../../shared/schemas/snapshot';
+import { templateBodySchema, type NodePool, type TemplateBody } from '../../shared/schemas/template';
 import type { Env } from '../../types';
 import { getBackupData, importBackupWithMetadata, validateBackupPayload } from '../backup';
-import { poolSnapshotBody, prepareTemplatePoolsForSave, syncTemplatesReferencingPool } from '../pools';
+import {
+  assertEditableBuiltinKind,
+  buildBuiltinEditSnapshotBody,
+  computeBuiltinFingerprint,
+  getRawBuiltinObject,
+  tryGetRawBuiltinObject,
+} from '../builtin-edits';
+import { poolSnapshotBody, prepareTemplatePoolsForSave } from '../pools';
+import { syncTemplatesReferencingPool } from '../pools/sync';
 import { now } from '../rulesets';
+import { pruneSnapshotsForObject, recordSnapshot, type RecordSnapshotInput } from './record';
 
-export type RecordSnapshotInput = {
-  kind: SnapshotKind;
-  objectId: string;
-  reason: SnapshotReason;
-  body: unknown;
-  summary?: string;
-  createdAt?: string;
-  pinned?: boolean;
-  pruneNow?: Date | string | number;
-};
+export { pruneSnapshotsForObject, recordSnapshot, type RecordSnapshotInput };
 
 export type RestoreSnapshotResult = {
   restored: true;
@@ -37,6 +39,7 @@ export type RestoreSnapshotResult = {
   preRestoreSnapshot: SnapshotRecord;
   resolvedBody?: TemplateBody;
   updatedTemplateIds?: string[];
+  builtinEditKind?: EditableBuiltinKind;
 };
 
 export type SnapshotDiffResult = SnapshotObjectDiff & {
@@ -46,10 +49,6 @@ export type SnapshotDiffResult = SnapshotObjectDiff & {
   objectId: string;
   templateDiff?: RebaseDiff;
 };
-
-function serializeSnapshotBody(body: unknown): string {
-  return typeof body === 'string' ? body : JSON.stringify(body ?? {});
-}
 
 const FALLBACK_TEMPLATE_BODY: TemplateBody = {
   slots: [],
@@ -86,58 +85,14 @@ function cardSnapshotBody(card: AppCard) {
   };
 }
 
-/**
- * Runs `planSnapshotPrune` for `(kind, objectId)` and deletes pruned rows.
- * Invoked after every snapshot write so per-object retention limits stay enforced.
- */
-export async function pruneSnapshotsForObject(
-  env: Env,
-  kind: SnapshotKind,
-  objectId: string,
-  referenceNow: Date | string | number = now(),
-): Promise<string[]> {
-  const repos = createRepositories(env.DB);
-  const [list, protectedIds] = await Promise.all([
-    repos.snapshots.listForPrune(kind, objectId),
-    kind === 'template' ? repos.publications.listPinnedSnapshotIds(objectId) : Promise.resolve([]),
-  ]);
-  const { deleteIds } = planSnapshotPrune(list, referenceNow, protectedIds);
-  if (deleteIds.length > 0) {
-    await repos.snapshots.deleteByIds(deleteIds);
+function parseBuiltinEditObjectId(objectId: string): { kind: EditableBuiltinKind; key: string } {
+  const sep = objectId.indexOf(':');
+  if (sep <= 0 || sep === objectId.length - 1) {
+    throw new AppError('VALIDATION_FAILED', `内置改动快照对象 ID 无效：${objectId}`);
   }
-  return deleteIds;
-}
-
-export async function recordSnapshot(env: Env, input: RecordSnapshotInput): Promise<SnapshotRecord> {
-  const repos = createRepositories(env.DB);
-  const snapshotId = id('snap');
-  const createdAt = input.createdAt ?? now();
-  const bodyJson = serializeSnapshotBody(input.body);
-  const summary = input.summary ?? '';
-  const pinned = input.pinned ? 1 : 0;
-
-  await repos.snapshots.insert({
-    id: snapshotId,
-    kind: input.kind,
-    objectId: input.objectId,
-    createdAt,
-    reason: input.reason,
-    summary,
-    body: bodyJson,
-    pinned,
-  });
-
-  await pruneSnapshotsForObject(env, input.kind, input.objectId, input.pruneNow ?? createdAt);
-
-  const created = await repos.snapshots.findById(snapshotId);
-  if (!created) {
-    throw new AppError('INTERNAL', '写入快照后未能从数据库读取该快照记录。', {
-      snapshotId,
-      kind: input.kind,
-      objectId: input.objectId,
-    });
-  }
-  return created;
+  const rawKind = objectId.slice(0, sep);
+  const key = objectId.slice(sep + 1);
+  return { kind: assertEditableBuiltinKind(rawKind), key };
 }
 
 export async function listSnapshots(env: Env, kind: SnapshotKind, objectId: string): Promise<SnapshotSummary[]> {
@@ -180,6 +135,24 @@ async function loadCurrentObjectBody(
     const pool = await repos.nodePools.findById(objectId);
     if (!pool) throw new AppError('NOT_FOUND', '节点池不存在。');
     return { body: poolSnapshotBody(pool) };
+  }
+  if (kind === 'builtin-edit') {
+    const parsed = parseBuiltinEditObjectId(objectId);
+    const base = getRawBuiltinObject(parsed.kind, parsed.key);
+    const existing = await repos.builtinEdits.find(parsed.kind, parsed.key);
+    const ops = existing?.ops ?? [];
+    const effective = ops.length > 0 ? applyBuiltinEditOps(parsed.kind, base, ops).resolved : structuredClone(base);
+    const baseFingerprint = existing?.baseFingerprint ?? (await computeBuiltinFingerprint(base));
+    return {
+      body: buildBuiltinEditSnapshotBody({
+        kind: parsed.kind,
+        key: parsed.key,
+        ops,
+        baseFingerprint,
+        baseBody: existing?.baseBody ?? base,
+        effective,
+      }),
+    };
   }
   if (kind === 'settings') {
     if (objectId === 'backup') {
@@ -377,6 +350,103 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       snapshot: restoredSnapshot,
       preRestoreSnapshot,
       updatedTemplateIds,
+    };
+  }
+
+  if (target.kind === 'builtin-edit') {
+    const parsed = parseBuiltinEditObjectId(target.objectId);
+    const base = tryGetRawBuiltinObject(parsed.kind, parsed.key);
+    if (!base) {
+      throw new AppError('NOT_FOUND', `内置对象 ${target.objectId} 不存在。`);
+    }
+
+    const existing = await repos.builtinEdits.find(parsed.kind, parsed.key);
+    const currentOps = existing?.ops ?? [];
+    const currentEffective =
+      currentOps.length > 0 ? applyBuiltinEditOps(parsed.kind, base, currentOps).resolved : structuredClone(base);
+    const baseFingerprint = await computeBuiltinFingerprint(base);
+
+    const preRestoreSnapshot = await recordSnapshot(env, {
+      kind: 'builtin-edit',
+      objectId: target.objectId,
+      reason: 'save',
+      body: buildBuiltinEditSnapshotBody({
+        kind: parsed.kind,
+        key: parsed.key,
+        ops: currentOps,
+        baseFingerprint: existing?.baseFingerprint ?? baseFingerprint,
+        baseBody: existing?.baseBody ?? base,
+        effective: currentEffective,
+      }),
+      summary: '还原前自动保存',
+      createdAt: timestamp,
+    });
+
+    const raw = (target.body && typeof target.body === 'object' ? target.body : {}) as Record<string, unknown>;
+    const rawOps = Array.isArray(raw.ops) ? raw.ops : [];
+    const nextOps: BuiltinEditOp[] = [];
+    for (const item of rawOps) {
+      const checked = builtinEditOpSchema.safeParse(item);
+      if (!checked.success) {
+        throw new AppError('VALIDATION_FAILED', '快照中的内置改动操作无效。');
+      }
+      nextOps.push(checked.data);
+    }
+
+    const applied = applyBuiltinEditOps(parsed.kind, base, nextOps);
+    if (!applied.ok) {
+      throw new AppError('VALIDATION_FAILED', applied.errors[0]?.message ?? '快照中的内置改动无法应用。');
+    }
+
+    const restoreTimestamp = now();
+    if (nextOps.length === 0) {
+      await repos.builtinEdits.delete(parsed.kind, parsed.key);
+    } else {
+      await repos.builtinEdits.upsert({
+        kind: parsed.kind,
+        key: parsed.key,
+        ops: JSON.stringify(nextOps),
+        baseFingerprint,
+        baseBody: JSON.stringify(base),
+        updatedAt: restoreTimestamp,
+      });
+    }
+
+    const restoredSnapshot = await recordSnapshot(env, {
+      kind: 'builtin-edit',
+      objectId: target.objectId,
+      reason: 'restore',
+      body: buildBuiltinEditSnapshotBody({
+        kind: parsed.kind,
+        key: parsed.key,
+        ops: nextOps,
+        baseFingerprint,
+        baseBody: base,
+        effective: applied.resolved,
+      }),
+      summary: `还原自 ${target.createdAt}`,
+      createdAt: restoreTimestamp,
+    });
+
+    let updatedTemplateIds: string[] = [];
+    if (parsed.kind === 'pool') {
+      const resolvedPool = applied.resolved as NodePool;
+      const syncRes = await syncTemplatesReferencingPool(env, buildBuiltinPoolRefFromKey(parsed.key), {
+        snapshotSummary: `内置节点池「${resolvedPool.name}」已还原`,
+        snapshotReason: 'restore',
+        timestamp: restoreTimestamp,
+      });
+      updatedTemplateIds = syncRes.updatedTemplateIds;
+    }
+
+    return {
+      restored: true,
+      kind: 'builtin-edit',
+      objectId: target.objectId,
+      snapshot: restoredSnapshot,
+      preRestoreSnapshot,
+      updatedTemplateIds,
+      builtinEditKind: parsed.kind,
     };
   }
 

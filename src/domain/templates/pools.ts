@@ -1,7 +1,76 @@
-import { getBuiltinPoolByKey, getBuiltinPoolKeyById, parseBuiltinPoolRef } from '../../builtin/pools';
 import type { NodePoolRecord } from '../../shared/schemas/pool';
 import type { ComplexityTier, NodePool, NodePoolKind, RegionGroup, TemplateBody } from '../../shared/schemas/template';
 import { recognizeGroupEmoji } from './icons-emoji';
+
+export const BUILTIN_POOL_PREFIX = 'builtin:' as const;
+
+export function toBuiltinPoolRef(key: string): string {
+  return `${BUILTIN_POOL_PREFIX}${key}`;
+}
+
+export function isBuiltinPoolRef(ref: string): boolean {
+  return ref.startsWith(BUILTIN_POOL_PREFIX);
+}
+
+export function parseBuiltinPoolRef(ref: string): string | null {
+  if (!ref.startsWith(BUILTIN_POOL_PREFIX)) return null;
+  const key = ref.slice(BUILTIN_POOL_PREFIX.length);
+  return key.length > 0 ? key : null;
+}
+
+export type BuiltinPoolEntryLike = {
+  key: string;
+  pool: NodePool;
+};
+
+export type BuiltinPoolLookup =
+  ((key: string) => NodePool | undefined) | ReadonlyMap<string, NodePool> | readonly BuiltinPoolEntryLike[];
+
+export type BuiltinPoolPresets = {
+  allAutoPool: NodePool;
+  regionCodes: string[];
+  traitPools: NodePool[];
+  stabilityFallbackPool: NodePool;
+  byId: Map<string, NodePool>;
+};
+
+/**
+ * Extracts structured built-in pool presets from an injected pool list so domain
+ * builders remain pure without importing `src/builtin`.
+ */
+export function extractBuiltinPoolPresets(builtinPools: readonly NodePool[]): BuiltinPoolPresets {
+  const byId = new Map<string, NodePool>(builtinPools.map((pool) => [pool.id, pool]));
+  const allAutoPool = byId.get('pool-all-auto') ?? builtinPools.find((p) => p.kind === 'all' && p.type === 'url-test');
+  if (!allAutoPool) {
+    throw new Error('builtinPools must include an all-auto pool');
+  }
+  const stabilityFallbackPool =
+    byId.get('pool-stability-fallback') ?? builtinPools.find((p) => p.kind === 'stability' && p.type === 'fallback');
+  if (!stabilityFallbackPool) {
+    throw new Error('builtinPools must include a stability-fallback pool');
+  }
+  const regionCodes = builtinPools
+    .filter((p) => p.kind === 'region' && Boolean(p.region))
+    .map((p) => p.region!.trim().toUpperCase());
+  const traitPools = builtinPools.filter((p) => p.kind === 'trait');
+  return {
+    allAutoPool,
+    regionCodes,
+    traitPools,
+    stabilityFallbackPool,
+    byId,
+  };
+}
+
+function resolveBuiltinPoolFromLookup(lookup: BuiltinPoolLookup, key: string): NodePool | undefined {
+  if (typeof lookup === 'function') {
+    return lookup(key);
+  }
+  if (Array.isArray(lookup)) {
+    return lookup.find((entry) => entry.key === key)?.pool;
+  }
+  return (lookup as ReadonlyMap<string, NodePool>).get(key);
+}
 
 const DEFAULT_POOL_ICON_BY_KIND: Readonly<Record<NodePoolKind, string>> = {
   region: '🌐',
@@ -293,12 +362,25 @@ export function nodePoolRecordToNodePool(record: NodePoolRecord, localId?: strin
  * Returns the built-in pool key (`hk`, `all-auto`, ...) when `pool` has the same ID
  * and completely identical normalized content as that built-in pool.
  */
-export function matchBuiltinPoolKey(pool: NodePool): string | undefined {
-  const key = getBuiltinPoolKeyById(pool.id);
-  if (!key) return undefined;
-  const builtin = getBuiltinPoolByKey(key);
-  if (!builtin) return undefined;
-  return canonicalPoolFingerprint(pool) === canonicalPoolFingerprint(builtin) ? key : undefined;
+export function matchBuiltinPoolKey(
+  pool: NodePool,
+  builtinPools: readonly BuiltinPoolEntryLike[] | ReadonlyMap<string, NodePool>,
+): string | undefined {
+  const poolFp = canonicalPoolFingerprint(pool);
+  if (Array.isArray(builtinPools)) {
+    for (const entry of builtinPools) {
+      if (entry.pool.id === pool.id && poolFp === canonicalPoolFingerprint(entry.pool)) {
+        return entry.key;
+      }
+    }
+    return undefined;
+  }
+  for (const [key, builtin] of builtinPools as ReadonlyMap<string, NodePool>) {
+    if (builtin.id === pool.id && poolFp === canonicalPoolFingerprint(builtin)) {
+      return key;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -311,6 +393,7 @@ export function resolvePoolsFromRefs(options: {
   poolLocalIds?: Readonly<Record<string, string>>;
   customPoolsById: ReadonlyMap<string, NodePoolRecord>;
   fallbackInlinePools?: readonly NodePool[];
+  lookupBuiltinPool: BuiltinPoolLookup;
 }): NodePool[] {
   const fallbackById = new Map<string, NodePool>(
     (options.fallbackInlinePools ?? []).map((pool) => [pool.id, normalizeNodePool(pool)]),
@@ -320,7 +403,7 @@ export function resolvePoolsFromRefs(options: {
   for (const ref of options.poolRefs) {
     const builtinKey = parseBuiltinPoolRef(ref);
     if (builtinKey) {
-      const builtin = getBuiltinPoolByKey(builtinKey);
+      const builtin = resolveBuiltinPoolFromLookup(options.lookupBuiltinPool, builtinKey);
       if (builtin) {
         const localId = options.poolLocalIds?.[ref] ?? builtin.id;
         resolved.push(normalizeNodePool({ ...builtin, id: localId }));

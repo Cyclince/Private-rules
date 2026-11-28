@@ -1,5 +1,6 @@
 import { asc } from 'drizzle-orm';
-import { getBuiltinPoolByKey, isBuiltinPoolRef, parseBuiltinPoolRef } from '../../builtin/pools';
+import { getRegisteredBuiltinPoolByKey, isBuiltinPoolRef, parseBuiltinPoolRef } from '../../builtin';
+import { computeBuiltinFingerprint, parseSavedBuiltinBaseBody, tryGetRawBuiltinObject } from '../builtin-edits';
 import {
   createRepositories,
   resolveSettingsPatch,
@@ -7,6 +8,7 @@ import {
   serializeSettingsEntries,
 } from '../../data/repositories';
 import { appCards, builtinEdits, nodePools, publications, templates } from '../../data/schema';
+import { applyBuiltinEditOps } from '../../domain/builtin-edits';
 import { id, slugify } from '../../domain/rules/slug';
 import { diffSnapshotObjects } from '../../domain/snapshots';
 import { applyOverlay } from '../../domain/templates/overlay';
@@ -24,8 +26,19 @@ import {
   type BackupSnapshot,
   type BackupTemplate,
 } from '../../shared/schemas/backup';
+import {
+  BUILTIN_EDIT_KINDS,
+  builtinEditOpSchema,
+  type BuiltinEditKind,
+  type BuiltinEditOp,
+} from '../../shared/schemas/builtin-edit';
 import { nodePoolBodySchema, type NodePoolRecord } from '../../shared/schemas/pool';
-import { templateBodySchema, templateOverlaySchema, type TemplateOverlayOp } from '../../shared/schemas/template';
+import {
+  templateBodySchema,
+  templateOverlaySchema,
+  type NodePool,
+  type TemplateOverlayOp,
+} from '../../shared/schemas/template';
 import type { TemplateClientId } from '../../shared/clients';
 import type { Env } from '../../types';
 import type { BackupRuleCategory, BackupRuleSource, RulesData } from '../../types/domain-rules';
@@ -411,6 +424,68 @@ export async function importBackupWithMetadata(
     }
   }
 
+  const builtinEditProblems: string[] = [];
+  const effectiveImportedBuiltinPools = new Map<string, NodePool>();
+  const supportedBuiltinKinds = new Set<string>(BUILTIN_EDIT_KINDS);
+  if (data.builtinEdits !== undefined) {
+    for (const edit of data.builtinEdits) {
+      if (!supportedBuiltinKinds.has(edit.kind)) {
+        builtinEditProblems.push(`内置改动 ${edit.kind}:${edit.key} 暂不支持导入`);
+        continue;
+      }
+      const kind = edit.kind as BuiltinEditKind;
+      const currentBase = tryGetRawBuiltinObject(kind, edit.key);
+      if (!currentBase) {
+        builtinEditProblems.push(`内置改动引用了不存在的内置对象 ${edit.kind}:${edit.key}`);
+        continue;
+      }
+      const parsedOps: BuiltinEditOp[] = [];
+      let opsSchemaOk = true;
+      for (let i = 0; i < edit.ops.length; i += 1) {
+        const opCheck = builtinEditOpSchema.safeParse(edit.ops[i]);
+        if (!opCheck.success) {
+          builtinEditProblems.push(`内置改动 ${edit.kind}:${edit.key} 的第 ${i + 1} 条操作格式无效`);
+          opsSchemaOk = false;
+          break;
+        }
+        parsedOps.push(opCheck.data);
+      }
+      if (!opsSchemaOk) continue;
+
+      const currentFingerprint = await computeBuiltinFingerprint(currentBase);
+      const savedBase =
+        edit.baseFingerprint !== currentFingerprint ? parseSavedBuiltinBaseBody(kind, edit.baseBody) : undefined;
+      const baseForValidation = savedBase ?? currentBase;
+      const applied = applyBuiltinEditOps(kind, baseForValidation, parsedOps);
+      if (!applied.ok) {
+        builtinEditProblems.push(
+          `内置改动 ${edit.kind}:${edit.key} 无法应用：${applied.errors[0]?.message ?? '操作无效'}`,
+        );
+        continue;
+      }
+      if (kind === 'pool') {
+        effectiveImportedBuiltinPools.set(edit.key, applied.resolved as NodePool);
+      }
+    }
+  } else if (summary.preservesExistingTemplatesAndCards) {
+    const existingEdits = await repos.builtinEdits.listByKind('pool');
+    for (const edit of existingEdits) {
+      const currentBase = getRegisteredBuiltinPoolByKey(edit.key);
+      if (!currentBase) continue;
+      const currentFingerprint = await computeBuiltinFingerprint(currentBase);
+      const savedBase =
+        edit.ops.length > 0 && edit.baseFingerprint !== currentFingerprint
+          ? parseSavedBuiltinBaseBody<NodePool>('pool', edit.baseBody)
+          : undefined;
+      const activeBase = savedBase ?? currentBase;
+      const applied = applyBuiltinEditOps('pool', activeBase, edit.ops);
+      effectiveImportedBuiltinPools.set(edit.key, applied.ok ? applied.resolved : activeBase);
+    }
+  }
+
+  const lookupEffectiveBuiltinPool = (key: string): NodePool | undefined =>
+    effectiveImportedBuiltinPools.get(key) ?? getRegisteredBuiltinPoolByKey(key);
+
   const poolRefProblems: string[] = [];
   const preparedTemplates: PreparedTemplateForImport[] = [];
   const preparedTemplateById = new Map<string, PreparedTemplateForImport>();
@@ -432,7 +507,7 @@ export async function importBackupWithMetadata(
         for (const ref of parsedBody.data.poolRefs) {
           if (isBuiltinPoolRef(ref)) {
             const key = parseBuiltinPoolRef(ref);
-            if (!key || !getBuiltinPoolByKey(key)) {
+            if (!key || !getRegisteredBuiltinPoolByKey(key)) {
               poolRefProblems.push(`模板 ${template.slug} 引用了不存在的内置节点池 ${ref}`);
               refsValid = false;
             }
@@ -449,6 +524,7 @@ export async function importBackupWithMetadata(
               poolLocalIds: parsedBody.data.poolLocalIds,
               customPoolsById: postImportNodePoolById,
               fallbackInlinePools: parsedBody.data.pools,
+              lookupBuiltinPool: lookupEffectiveBuiltinPool,
             }),
           };
         }
@@ -672,7 +748,7 @@ export async function importBackupWithMetadata(
     }
   }
 
-  const allValidationProblems = [...poolRefProblems, ...pinProblems];
+  const allValidationProblems = [...builtinEditProblems, ...poolRefProblems, ...pinProblems];
   if (allValidationProblems.length > 0) {
     throw new BackupValidationError(allValidationProblems);
   }

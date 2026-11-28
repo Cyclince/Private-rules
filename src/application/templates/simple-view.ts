@@ -1,5 +1,5 @@
-import { BUILTIN_CARDS } from '../../builtin';
 import { createRepositories, serializeCardBody } from '../../data/repositories';
+import { loadEffectiveBuiltinCards, loadEffectiveBuiltinModules, loadEffectiveBuiltinPools } from '../builtin-edits';
 import {
   getRegionDefinition,
   groupPreviewNodesByRegion,
@@ -239,11 +239,14 @@ async function assembleSimpleTemplateView(
   options: SimpleTemplateViewOptions = {},
 ): Promise<SimpleTemplateView> {
   const repos = createRepositories(env.DB);
-  const [cards, allRulesets, allPublications] = await Promise.all([
-    loadCardLookup(env),
-    repos.rulesets.listAll(),
-    repos.publications.listAll(),
-  ]);
+  const [cards, { pools: effectiveBuiltinPools }, { modules: effectiveBuiltinModules }, allRulesets, allPublications] =
+    await Promise.all([
+      loadCardLookup(env),
+      loadEffectiveBuiltinPools(env),
+      loadEffectiveBuiltinModules(env),
+      repos.rulesets.listAll(),
+      repos.publications.listAll(),
+    ]);
 
   const rulesetMap = new Map<string, SimpleRulesetRef>(
     allRulesets.map((rs) => [
@@ -256,7 +259,13 @@ async function assembleSimpleTemplateView(
     ]),
   );
 
-  const routing = mapTemplateToSimpleRouting(resolvedBody, cards, rulesetMap);
+  const routing = mapTemplateToSimpleRouting(
+    resolvedBody,
+    cards,
+    rulesetMap,
+    effectiveBuiltinPools,
+    effectiveBuiltinModules,
+  );
   const templatePubs = allPublications.filter((pub) => pub.templateId === template.id);
   const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '');
   const clientLabels = resolvedBody.wizardMeta?.clientLabels;
@@ -532,8 +541,18 @@ export async function patchSimpleTemplateView(
   if (!existing) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
 
   const currentResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
-  const [cards, allRulesets, allPublications] = await Promise.all([
+  const [
+    cards,
+    { cards: effectiveBuiltinCards },
+    { pools: effectiveBuiltinPools },
+    { modules: effectiveBuiltinModules },
+    allRulesets,
+    allPublications,
+  ] = await Promise.all([
     loadCardLookup(env),
+    loadEffectiveBuiltinCards(env),
+    loadEffectiveBuiltinPools(env),
+    loadEffectiveBuiltinModules(env),
     repos.rulesets.listAll(),
     repos.publications.listAll(),
   ]);
@@ -740,7 +759,7 @@ export async function patchSimpleTemplateView(
   if (input.rulesets !== undefined) {
     resolvedRulesets = [];
     const seen = new Set<string>();
-    const existingSimple = mapTemplateToSimpleRouting(currentResolved, cards, rulesetMap);
+    const existingSimple = mapTemplateToSimpleRouting(currentResolved, cards, rulesetMap, effectiveBuiltinPools);
     const existingCardByRulesetId = new Map(existingSimple.rulesets.map((item) => [item.rulesetId, item.cardId]));
     for (const item of input.rulesets) {
       if (seen.has(item.rulesetId)) continue;
@@ -769,7 +788,8 @@ export async function patchSimpleTemplateView(
   const patched = applySimpleTemplatePatch({
     currentBody: currentResolved,
     cardMap: cards,
-    builtinCards: BUILTIN_CARDS,
+    builtinCards: effectiveBuiltinCards,
+    builtinPools: effectiveBuiltinPools,
     rulesetMap,
     patch: {
       complexity: input.complexity,
@@ -782,6 +802,7 @@ export async function patchSimpleTemplateView(
     },
     hasSubscription,
     detectedRegions,
+    moduleRegistry: effectiveBuiltinModules,
   });
 
   const timestamp = now();

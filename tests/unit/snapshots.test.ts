@@ -179,7 +179,7 @@ describe('snapshot diff & backup UI copy', () => {
     expect(formatBackupFilename(sample)).toBe('private-rules-backup-2026-11-28-1432.json');
   });
 
-  it('contains zero occurrences of (v2) in user-visible zh-CN, zh-TW, and en dictionaries', () => {
+  it('contains zero occurrences of forbidden jargon (v2/V1/V2/副本/Overlay/Rebase) in user-visible zh-CN, zh-TW, and en dictionaries', () => {
     const catalogs = [
       { name: 'zh-CN', entries: { ...zhCN, ...zhCNApps } },
       { name: 'zh-TW', entries: zhTW },
@@ -188,6 +188,14 @@ describe('snapshot diff & backup UI copy', () => {
     for (const catalog of catalogs) {
       for (const [key, value] of Object.entries(catalog.entries)) {
         expect(value, `${catalog.name}[${key}] should not contain (v2)`).not.toMatch(/\(v2\)/i);
+        expect(value, `${catalog.name}[${key}] should not contain 副本`).not.toContain('副本');
+        expect(value, `${catalog.name}[${key}] should not contain V2`).not.toMatch(/\bV2\b/i);
+        expect(value, `${catalog.name}[${key}] should not contain Overlay`).not.toMatch(/\bOverlay\b/i);
+        expect(value, `${catalog.name}[${key}] should not contain Rebase`).not.toMatch(/\bRebase\b/i);
+        // `backup.*` is maintained in a parallel worktree (B4-W10a); scan all other keys for V1.
+        if (!key.startsWith('backup.')) {
+          expect(value, `${catalog.name}[${key}] should not contain V1`).not.toMatch(/\bV1\b/i);
+        }
       }
     }
   });

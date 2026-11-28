@@ -18,17 +18,11 @@ import type {
   TemplateCardRef,
   TemplateModuleBinding,
 } from '../../shared/schemas/template';
-import {
-  ALL_AUTO_POOL,
-  BUILTIN_REGION_POOL_CODES,
-  STABILITY_FALLBACK_POOL,
-  TRAIT_POOLS,
-  buildProviderPools,
-} from '../../builtin/pools';
 import { getRegionDefinition } from '../nodes/regions';
 import { DEFAULT_HEALTH_CHECK } from './model';
-import { buildDefaultModulesForComplexity } from './modules';
-import { regionGroupToNodePool } from './pools';
+import { buildDefaultModulesForComplexity, type EnhancementModule } from './modules';
+import { extractBuiltinPoolPresets, regionGroupToNodePool } from './pools';
+import { buildProviderPools } from './provider-pools';
 
 export type WizardPresetTier = 'less' | 'recommended' | 'all';
 export type LegacyWizardPresetTier = 'minimal' | 'light' | 'standard' | 'heavy';
@@ -631,6 +625,7 @@ export type QuickCreateResolvedRuleset = {
 export type BuildQuickCreateTemplateBodyInput = {
   standardBaseBody: TemplateBody;
   builtinCards: readonly AppCard[];
+  builtinPools: readonly NodePool[];
   complexity?: ComplexityTier;
   scenarios: readonly QuickCreateScenarioInput[];
   rulesets: readonly QuickCreateResolvedRuleset[];
@@ -645,6 +640,7 @@ export type BuildQuickCreateTemplateBodyInput = {
   subscriptionPreviews?: Record<string, QuickCreatePreviewSummary>;
   nodePoolOptions?: QuickCreateNodePoolOptions;
   modules?: readonly TemplateModuleBinding[];
+  moduleRegistry?: readonly EnhancementModule[];
 };
 
 export type BuildQuickCreateTemplateBodyResult = {
@@ -653,7 +649,7 @@ export type BuildQuickCreateTemplateBodyResult = {
   normalizedScenarios: QuickCreateScenarioInput[];
 };
 
-function buildSimpleRulesetCandidates(route: WizardRouteTarget): PolicyRef[] {
+function buildSimpleRulesetCandidates(route: WizardRouteTarget, allAutoPoolId: string): PolicyRef[] {
   if (route === 'direct') {
     return dedupePolicyRefs([
       { kind: 'builtin', id: 'DIRECT' },
@@ -669,14 +665,14 @@ function buildSimpleRulesetCandidates(route: WizardRouteTarget): PolicyRef[] {
   }
   if (route === 'auto') {
     return dedupePolicyRefs([
-      { kind: 'pool', poolId: ALL_AUTO_POOL.id },
+      { kind: 'pool', poolId: allAutoPoolId },
       { kind: 'card', cardId: 'proxy-select' },
       { kind: 'builtin', id: 'DIRECT' },
     ]);
   }
   return dedupePolicyRefs([
     { kind: 'card', cardId: 'proxy-select' },
-    { kind: 'pool', poolId: ALL_AUTO_POOL.id },
+    { kind: 'pool', poolId: allAutoPoolId },
     { kind: 'builtin', id: 'DIRECT' },
   ]);
 }
@@ -688,6 +684,9 @@ function buildProPools(options: {
   combineMode: NodeCombineMode;
   includeProviderPools?: boolean;
   traitPoolIds?: readonly string[];
+  allAutoPool: NodePool;
+  traitPools: readonly NodePool[];
+  stabilityFallbackPool: NodePool;
 }): {
   pools: NodePool[];
   traitRefs: PolicyRef[];
@@ -702,10 +701,10 @@ function buildProPools(options: {
       ? []
       : buildProviderPools(options.slots, { hidden: options.combineMode !== 'perProvider' });
   const allowedTraits = options.traitPoolIds ? new Set(options.traitPoolIds) : null;
-  const traitPools = (allowedTraits ? TRAIT_POOLS.filter((pool) => allowedTraits.has(pool.id)) : TRAIT_POOLS).map(
-    (pool) => structuredClone(pool),
-  );
-  const allPool = structuredClone(ALL_AUTO_POOL);
+  const traitPools = (
+    allowedTraits ? options.traitPools.filter((pool) => allowedTraits.has(pool.id)) : options.traitPools
+  ).map((pool) => structuredClone(pool));
+  const allPool = structuredClone(options.allAutoPool);
 
   const presentIds = new Set<string>([
     allPool.id,
@@ -713,10 +712,10 @@ function buildProPools(options: {
     ...providerPools.map((p) => p.id),
     ...traitPools.map((p) => p.id),
   ]);
-  const filteredMembers = (STABILITY_FALLBACK_POOL.members ?? []).filter((id) => presentIds.has(id));
+  const filteredMembers = (options.stabilityFallbackPool.members ?? []).filter((id) => presentIds.has(id));
   const stabilityPool: NodePool = {
-    ...structuredClone(STABILITY_FALLBACK_POOL),
-    members: filteredMembers.length > 0 ? filteredMembers : [ALL_AUTO_POOL.id],
+    ...structuredClone(options.stabilityFallbackPool),
+    members: filteredMembers.length > 0 ? filteredMembers : [options.allAutoPool.id],
   };
 
   return {
@@ -736,6 +735,8 @@ export function buildQuickCreateTemplateBody(
   input: BuildQuickCreateTemplateBodyInput,
 ): BuildQuickCreateTemplateBodyResult {
   const builtinCardMap = new Map<string, AppCard>(input.builtinCards.map((card) => [card.id, card]));
+  const poolPresets = extractBuiltinPoolPresets(input.builtinPools);
+  const { allAutoPool, regionCodes, traitPools: builtinTraitPools, stabilityFallbackPool } = poolPresets;
   const complexity: ComplexityTier = input.complexity ?? 'simple';
 
   const effectiveSlots: NodeSlot[] = input.slots
@@ -775,7 +776,7 @@ export function buildQuickCreateTemplateBody(
       origin: 'user',
       group: {
         type: 'select',
-        candidates: buildSimpleRulesetCandidates(rs.route),
+        candidates: buildSimpleRulesetCandidates(rs.route, allAutoPool.id),
       },
       matchers: [{ kind: 'ruleset', ruleSetId: rs.rulesetId, updateIntervalSec: 1800 }],
     }));
@@ -789,7 +790,7 @@ export function buildQuickCreateTemplateBody(
           group: {
             type: 'select',
             candidates: dedupePolicyRefs([
-              { kind: 'pool', poolId: ALL_AUTO_POOL.id },
+              { kind: 'pool', poolId: allAutoPool.id },
               ...slotRefs,
               { kind: 'builtin', id: 'DIRECT' },
             ]),
@@ -825,7 +826,7 @@ export function buildQuickCreateTemplateBody(
     const body: TemplateBody = {
       ...baseBody,
       slots: effectiveSlots,
-      pools: [structuredClone(ALL_AUTO_POOL)],
+      pools: [structuredClone(allAutoPool)],
       regionGroups: [],
       complexity: 'simple',
       cards,
@@ -833,7 +834,7 @@ export function buildQuickCreateTemplateBody(
       combineMode,
       final: { kind: 'card', cardId: 'proxy-select' },
       output: 'full',
-      modules: buildDefaultModulesForComplexity('simple'),
+      modules: buildDefaultModulesForComplexity('simple', input.moduleRegistry),
       wizardMeta,
     };
 
@@ -887,9 +888,7 @@ export function buildQuickCreateTemplateBody(
             groupMode: 'region',
             hasSubscription: input.hasSubscription,
             detectedRegions:
-              input.hasSubscription && (input.detectedRegions?.length ?? 0) > 0
-                ? input.detectedRegions
-                : BUILTIN_REGION_POOL_CODES,
+              input.hasSubscription && (input.detectedRegions?.length ?? 0) > 0 ? input.detectedRegions : regionCodes,
             requiredRegionCodes,
             slotId: singleMainSlot ? 'slot-main' : null,
           })
@@ -916,6 +915,9 @@ export function buildQuickCreateTemplateBody(
           combineMode,
           includeProviderPools: input.nodePoolOptions?.includeProviderPools,
           traitPoolIds: input.nodePoolOptions?.traitPoolIds,
+          allAutoPool,
+          traitPools: builtinTraitPools,
+          stabilityFallbackPool,
         })
       : null;
 
@@ -973,7 +975,7 @@ export function buildQuickCreateTemplateBody(
 
   const buildProxySelectRef = (): TemplateCardRef => {
     const extraProRefs: PolicyRef[] = proPoolResult
-      ? [{ kind: 'pool', poolId: STABILITY_FALLBACK_POOL.id }, ...regionRefs, ...proPoolResult.traitRefs]
+      ? [{ kind: 'pool', poolId: stabilityFallbackPool.id }, ...regionRefs, ...proPoolResult.traitRefs]
       : [...regionRefs];
     const candidates: PolicyRef[] =
       input.groupMode === 'select'
@@ -1036,7 +1038,7 @@ export function buildQuickCreateTemplateBody(
     if (cardId === 'gfw-proxy' || cardId === 'proxy-ip' || cardId === 'final-fallback') {
       const baseFiltered = filterExistingRegions(baseCard.group.candidates);
       const withStability = proPoolResult
-        ? [{ kind: 'pool' as const, poolId: STABILITY_FALLBACK_POOL.id }, ...baseFiltered]
+        ? [{ kind: 'pool' as const, poolId: stabilityFallbackPool.id }, ...baseFiltered]
         : baseFiltered;
       const adjusted =
         input.groupMode === 'auto'
@@ -1090,7 +1092,7 @@ export function buildQuickCreateTemplateBody(
       ? { subscriptionPreviews: structuredClone(input.subscriptionPreviews) }
       : {}),
   };
-  const defaultModules = buildDefaultModulesForComplexity(complexity);
+  const defaultModules = buildDefaultModulesForComplexity(complexity, input.moduleRegistry);
   let resolvedModules = defaultModules;
   if (complexity === 'pro' && input.modules && input.modules.length > 0) {
     const overrideMap = new Map(input.modules.map((item) => [item.id, item]));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { BUILTIN_CARDS, BUILTIN_CATALOG, buildStarterTemplate } from '../../src/builtin';
+import { BUILTIN_CARDS, BUILTIN_CATALOG, BUILTIN_STATIC_POOLS, buildStarterTemplate } from '../../src/builtin';
 import {
   allocateSubscriptionSlotId,
   ALWAYS_ENABLED_CARD_IDS,
@@ -176,6 +176,7 @@ describe('M2a quick-create pure domain logic', () => {
       const { body, generatedCards } = buildQuickCreateTemplateBody({
         standardBaseBody,
         builtinCards: BUILTIN_CARDS,
+        builtinPools: BUILTIN_STATIC_POOLS,
         complexity: 'advanced',
         scenarios,
         rulesets: [
@@ -252,6 +253,7 @@ describe('M2a quick-create pure domain logic', () => {
       const { body } = buildQuickCreateTemplateBody({
         standardBaseBody,
         builtinCards: BUILTIN_CARDS,
+        builtinPools: BUILTIN_STATIC_POOLS,
         complexity: 'advanced',
         scenarios: getDefaultWizardScenarios(),
         rulesets: [],
@@ -283,6 +285,7 @@ describe('M2a quick-create pure domain logic', () => {
       const { body, generatedCards } = buildQuickCreateTemplateBody({
         standardBaseBody,
         builtinCards: BUILTIN_CARDS,
+        builtinPools: BUILTIN_STATIC_POOLS,
         scenarios: getDefaultWizardScenarios(),
         rulesets: [
           {
@@ -380,6 +383,7 @@ describe('M2a quick-create pure domain logic', () => {
       const { body } = buildQuickCreateTemplateBody({
         standardBaseBody,
         builtinCards: BUILTIN_CARDS,
+        builtinPools: BUILTIN_STATIC_POOLS,
         complexity: 'pro',
         scenarios: getDefaultWizardScenarios(),
         rulesets: [],
@@ -414,6 +418,7 @@ describe('M2a quick-create pure domain logic', () => {
       const { body } = buildQuickCreateTemplateBody({
         standardBaseBody,
         builtinCards: BUILTIN_CARDS,
+        builtinPools: BUILTIN_STATIC_POOLS,
         complexity: 'pro',
         scenarios: getDefaultWizardScenarios(),
         rulesets: [],
@@ -452,6 +457,7 @@ describe('M2a quick-create pure domain logic', () => {
       const { body, generatedCards } = buildQuickCreateTemplateBody({
         standardBaseBody,
         builtinCards: BUILTIN_CARDS,
+        builtinPools: BUILTIN_STATIC_POOLS,
         complexity: 'simple',
         scenarios: getDefaultWizardScenarios(),
         rulesets: [

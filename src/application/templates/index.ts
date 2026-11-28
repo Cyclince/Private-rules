@@ -1,4 +1,9 @@
-import { BUILTIN_TEMPLATES, buildStarterTemplate, type StarterTemplateTier } from '../../builtin';
+import type { StarterTemplateTier } from '../../builtin';
+import {
+  loadEffectiveBuiltinModules,
+  loadEffectiveBuiltinTemplates,
+  resolveEffectiveStarterTemplate,
+} from '../builtin-edits';
 import {
   createRepositories,
   TEMPLATE_VERSION_RETENTION,
@@ -25,6 +30,7 @@ import {
   validateModuleCombination,
   type CompiledConfigResult,
   type ConflictResolution,
+  type EnhancementModule,
   type IconPackEntry,
   type ImportedTemplateResult,
   type ImportSourceFormat,
@@ -171,8 +177,8 @@ async function resolveUniqueTemplateSlug(
   return `${base}-${suffix}`;
 }
 
-function assertValidModuleCombination(body: TemplateBody): void {
-  const validation = validateModuleCombination(body.modules);
+function assertValidModuleCombination(body: TemplateBody, moduleRegistry?: readonly EnhancementModule[]): void {
+  const validation = validateModuleCombination(body.modules, moduleRegistry);
   if (!validation.ok) {
     const summary = validation.errors.map((err) => err.message).join('；');
     throw new AppError('VALIDATION_FAILED', summary || '增强模块配置存在冲突。', {
@@ -299,9 +305,11 @@ export async function listTemplates(env: Env, options: ListTemplatesOptions = {}
   const nextOffset = offset + slice.length;
   const hasMore = nextOffset < total;
 
+  const { starters } = await loadEffectiveBuiltinTemplates(env);
+
   return {
     templates: slice,
-    starters: BUILTIN_TEMPLATES,
+    starters,
     total,
     nextCursor: hasMore ? String(nextOffset) : null,
     hasMore,
@@ -336,12 +344,15 @@ export async function createTemplate(
   overlayConflicts: OverlayConflict[];
   lint: LintReport;
 }> {
-  const starter = input.starterTier
-    ? buildStarterTemplate(input.starterTier, {
-        groupMode: input.groupMode,
-        output: input.output,
-      })
-    : undefined;
+  const [starter, { modules: effectiveModules }] = await Promise.all([
+    input.starterTier
+      ? resolveEffectiveStarterTemplate(env, input.starterTier, {
+          groupMode: input.groupMode,
+          output: input.output,
+        })
+      : Promise.resolve(undefined),
+    loadEffectiveBuiltinModules(env),
+  ]);
 
   const name = input.name?.trim() || starter?.name || '';
   if (!name) throw new AppError('VALIDATION_FAILED', '模板名称不能为空。');
@@ -363,7 +374,7 @@ export async function createTemplate(
   const overlay: TemplateOverlay = input.overlay ?? [];
 
   const applied = applyOverlay(baseBody, overlay);
-  assertValidModuleCombination(applied.resolved);
+  assertValidModuleCombination(applied.resolved, effectiveModules);
   const resolvedBody = prepareTemplateBodyForStorage(applied.resolved, {
     starterTier: input.starterTier,
     slug,
@@ -445,7 +456,8 @@ export async function updateTemplate(
   const nextOverlay = patch.overlay ?? existing.overlay;
 
   const applied = applyOverlay(nextBaseBody, nextOverlay);
-  assertValidModuleCombination(applied.resolved);
+  const { modules: effectiveModules } = await loadEffectiveBuiltinModules(env);
+  assertValidModuleCombination(applied.resolved, effectiveModules);
   const nextResolvedBody = prepareTemplateBodyForStorage(applied.resolved, { slug: nextSlug });
 
   const previousResolvedBody = applyOverlay(existing.baseBody, existing.overlay).resolved;
@@ -940,11 +952,12 @@ export async function previewTemplateById(
       ? applyOverlay(template.baseBody, options.overlay).resolved
       : resolvedBody;
 
-  const [cards, catalogIndex, iconPack, settings] = await Promise.all([
+  const [cards, catalogIndex, iconPack, settings, { modules: effectiveModules }] = await Promise.all([
     loadCardLookup(env),
     loadCatalogIndexMap(env),
     loadCachedIconPackEntries(env),
     createRepositories(env.DB).settings.getAll(),
+    loadEffectiveBuiltinModules(env),
   ]);
   const rulesetCtx = await loadTemplateRulesetContext(env, effectiveBody, cards);
 
@@ -960,6 +973,7 @@ export async function previewTemplateById(
     iconPack,
     githubMirrorUrl: settings.githubMirrorUrl || undefined,
     experimentalFullConfig: options.experimentalFullConfig,
+    moduleRegistry: effectiveModules,
   });
 }
 

@@ -28,6 +28,7 @@ import { SkeletonSwap } from '../components/ui/skeleton';
 import { loadPageTranslations, useI18n, type MessageKey } from '../i18n';
 import { api, formatApiError, readApiJson } from '../lib/api';
 import { isTelegramSession, requireAuthBeforeLoad } from '../lib/auth-guard';
+import { formatMonthDayTime } from '../lib/date';
 import { primeSharedElements, SHARED_ELEMENT_NAMES, staggerStyle, templateGlyph } from '../lib/shared-element';
 import {
   authMeQueryOptions,
@@ -226,7 +227,7 @@ function TemplatesListPage() {
       readApiJson<{ template: TemplateRecord }>(
         await api.api.templates.$post({
           json: {
-            name: `${tpl.name} (${t('templates.copySuffix')})`,
+            name: tpl.name,
             description: tpl.description,
             baseKind: tpl.baseKind,
             baseSourceUrl: tpl.baseSourceUrl,
@@ -276,6 +277,14 @@ function TemplatesListPage() {
   };
 
   const templates = listQuery.data?.templates ?? [];
+  const templateNameCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of templates) {
+      const key = item.name.trim();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [templates]);
   const ruleTokenConfigured = publicationsQuery.data?.ruleTokenConfigured ?? true;
 
   return (
@@ -419,6 +428,8 @@ function TemplatesListPage() {
               const scenarioTags = deriveScenarioTags(tpl, rulesetNamesById, t);
               const visibleTags = scenarioTags.slice(0, 6);
               const extraTagCount = Math.max(0, scenarioTags.length - visibleTags.length);
+              const isDuplicateName = (templateNameCounts.get(tpl.name.trim()) ?? 0) > 1;
+              const copiedTimeLabel = isDuplicateName ? formatMonthDayTime(tpl.createdAt) : null;
 
               return (
                 <Card
@@ -454,6 +465,14 @@ function TemplatesListPage() {
                             >
                               {tpl.name}
                             </Link>
+                            {copiedTimeLabel ? (
+                              <span
+                                data-testid={`template-copied-at-${tpl.id}`}
+                                className="mt-0.5 block text-[11px] text-text-muted"
+                              >
+                                {t('templates.copiedAtHint').replace('{time}', copiedTimeLabel)}
+                              </span>
+                            ) : null}
                             {tpl.description ? (
                               <p className="mt-0.5 line-clamp-1 text-xs text-text-muted">{tpl.description}</p>
                             ) : null}

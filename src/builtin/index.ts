@@ -67,3 +67,21 @@ export {
   type LegacyStarterTemplateTier,
   type StarterTemplateTier,
 } from './templates';
+export {
+  setBuiltinOverridesForTest,
+  getRegisteredBuiltinPoolEntries,
+  getRegisteredBuiltinPoolByKey,
+  getRegisteredBuiltinPoolKeyById,
+  buildBuiltinPoolRefFromKey,
+  getRegisteredBuiltinCards,
+  getRegisteredBuiltinCard,
+  getRegisteredBuiltinModules,
+  getRegisteredBuiltinModule,
+  toBuiltinModuleMetadata,
+  mergeModuleWithMetadata,
+  getRegisteredBuiltinTemplates,
+  getRegisteredBuiltinTemplateByKey,
+  toEditableBuiltinTemplate,
+  applyEditableBuiltinTemplate,
+  type BuiltinOverridesForTest,
+} from './registry';

@@ -1,19 +1,12 @@
-import {
-  BUILTIN_POOL_ENTRIES,
-  getBuiltinPoolByKey,
-  isBuiltinPoolRef,
-  parseBuiltinPoolRef,
-  toBuiltinPoolRef,
-} from '../../builtin/pools';
+import { getRegisteredBuiltinPoolByKey, isBuiltinPoolRef, parseBuiltinPoolRef, toBuiltinPoolRef } from '../../builtin';
 import { createRepositories, serializeNodePoolBody } from '../../data/repositories';
+import { buildPoolEditOpsFromPatch } from '../../domain/builtin-edits';
 import { id, slugify } from '../../domain/rules/slug';
 import { diffSnapshotObjects, summarizeChangedFields } from '../../domain/snapshots';
 import {
-  applyOverlay,
   canonicalPoolFingerprint,
   matchBuiltinPoolKey,
   migrateTemplateBody,
-  nodePoolRecordToNodePool,
   normalizeNodePool,
   resolvePoolsFromRefs,
   serializeTemplateBodyForStorage,
@@ -28,12 +21,15 @@ import {
   type NodePoolRecord,
   type UpdateNodePoolInput,
 } from '../../shared/schemas/pool';
-import type { SnapshotReason } from '../../shared/schemas/snapshot';
 import type { NodePool, TemplateBody, TemplateRecord } from '../../shared/schemas/template';
 import type { Env } from '../../types';
+import { applyAndSaveBuiltinEditOps, deleteBuiltinEdit, loadEffectiveBuiltinPools } from '../builtin-edits';
 import type { DatabaseStatement } from '../ports/database';
 import { now } from '../rulesets';
-import { recordSnapshot } from '../snapshots';
+import { recordSnapshot } from '../snapshots/record';
+import { syncTemplatesReferencingPool } from './sync';
+
+export { syncTemplatesReferencingPool };
 
 export type PoolUsageRef = {
   id: string;
@@ -99,7 +95,10 @@ function allocateUniquePoolSlug(name: string, takenSlugs: Set<string>): string {
   return unique;
 }
 
-function buildUsageByPoolId(templates: readonly TemplateRecord[]): Map<string, PoolUsageRef[]> {
+function buildUsageByPoolId(
+  templates: readonly TemplateRecord[],
+  builtinEntries: readonly { key: string; pool: NodePool }[],
+): Map<string, PoolUsageRef[]> {
   const usageMap = new Map<string, PoolUsageRef[]>();
   for (const tpl of templates) {
     const refSet = new Set<string>();
@@ -109,7 +108,7 @@ function buildUsageByPoolId(templates: readonly TemplateRecord[]): Map<string, P
       }
     } else {
       for (const pool of tpl.baseBody.pools ?? []) {
-        const builtinKey = matchBuiltinPoolKey(pool);
+        const builtinKey = matchBuiltinPoolKey(pool, builtinEntries);
         refSet.add(builtinKey ? toBuiltinPoolRef(builtinKey) : pool.id);
       }
     }
@@ -122,7 +121,14 @@ function buildUsageByPoolId(templates: readonly TemplateRecord[]): Map<string, P
   return usageMap;
 }
 
-function toBuiltinPoolApiItem(key: string, ref: string, pool: NodePool, usedBy: PoolUsageRef[]): PoolApiItem {
+function toBuiltinPoolApiItem(
+  key: string,
+  ref: string,
+  pool: NodePool,
+  usedBy: PoolUsageRef[],
+  edited = false,
+  updatedAt?: string,
+): PoolApiItem {
   return {
     id: ref,
     poolId: pool.id,
@@ -139,8 +145,9 @@ function toBuiltinPoolApiItem(key: string, ref: string, pool: NodePool, usedBy: 
     ...(pool.test ? { test: pool.test } : {}),
     hidden: pool.hidden ?? true,
     origin: 'builtin',
-    edited: false,
+    edited,
     usedBy,
+    ...(updatedAt ? { updatedAt } : {}),
   };
 }
 
@@ -170,11 +177,22 @@ function toUserPoolApiItem(record: NodePoolRecord, usedBy: PoolUsageRef[]): Pool
 
 export async function listPools(env: Env): Promise<{ pools: PoolApiItem[] }> {
   const repos = createRepositories(env.DB);
-  const [userPools, templates] = await Promise.all([repos.nodePools.listAll(), repos.templates.listAll()]);
-  const usageMap = buildUsageByPoolId(templates);
+  const [effectiveBuiltins, userPools, templates] = await Promise.all([
+    loadEffectiveBuiltinPools(env),
+    repos.nodePools.listAll(),
+    repos.templates.listAll(),
+  ]);
+  const usageMap = buildUsageByPoolId(templates, effectiveBuiltins.entries);
 
-  const builtins = BUILTIN_POOL_ENTRIES.map((entry) =>
-    toBuiltinPoolApiItem(entry.key, entry.ref, entry.pool, usageMap.get(entry.ref) ?? []),
+  const builtins = effectiveBuiltins.entries.map((entry) =>
+    toBuiltinPoolApiItem(
+      entry.key,
+      entry.ref,
+      entry.pool,
+      usageMap.get(entry.ref) ?? [],
+      effectiveBuiltins.editedKeys.has(entry.key),
+      effectiveBuiltins.updatedAtByKey.get(entry.key),
+    ),
   );
   const custom = userPools.map((row) => toUserPoolApiItem(row, usageMap.get(row.id) ?? []));
 
@@ -185,21 +203,31 @@ export async function getPoolById(env: Env, poolId: string): Promise<PoolApiItem
   const repos = createRepositories(env.DB);
   if (isBuiltinPoolRef(poolId)) {
     const key = parseBuiltinPoolRef(poolId);
-    const builtin = key ? getBuiltinPoolByKey(key) : undefined;
+    const [effectiveBuiltins, templates] = await Promise.all([
+      loadEffectiveBuiltinPools(env),
+      repos.templates.listAll(),
+    ]);
+    const builtin = key ? effectiveBuiltins.byKey.get(key) : undefined;
     if (!key || !builtin) {
       throw new AppError('NOT_FOUND', `内置节点池 ${poolId} 不存在。`);
     }
-    const templates = await repos.templates.listAll();
-    const usageMap = buildUsageByPoolId(templates);
-    return toBuiltinPoolApiItem(key, poolId, builtin, usageMap.get(poolId) ?? []);
+    const usageMap = buildUsageByPoolId(templates, effectiveBuiltins.entries);
+    return toBuiltinPoolApiItem(
+      key,
+      poolId,
+      builtin,
+      usageMap.get(poolId) ?? [],
+      effectiveBuiltins.editedKeys.has(key),
+      effectiveBuiltins.updatedAtByKey.get(key),
+    );
   }
 
   const record = await repos.nodePools.findById(poolId);
   if (!record) {
     throw new AppError('NOT_FOUND', '节点池不存在。');
   }
-  const templates = await repos.templates.listAll();
-  const usageMap = buildUsageByPoolId(templates);
+  const [effectiveBuiltins, templates] = await Promise.all([loadEffectiveBuiltinPools(env), repos.templates.listAll()]);
+  const usageMap = buildUsageByPoolId(templates, effectiveBuiltins.entries);
   return toUserPoolApiItem(record, usageMap.get(record.id) ?? []);
 }
 
@@ -249,73 +277,47 @@ export async function createPool(env: Env, input: CreateNodePoolInput): Promise<
   return toUserPoolApiItem(created, []);
 }
 
-/**
- * Propagates a user pool modification (or snapshot restore) into every template that
- * references `pool.id` via `poolRefs`, keeping dual-written `base_body.pools` in sync
- * and recording one template snapshot per affected template.
- */
-export async function syncTemplatesReferencingPool(
-  env: Env,
-  pool: NodePoolRecord,
-  options: {
-    snapshotSummary: string;
-    snapshotReason?: SnapshotReason;
-    timestamp?: string;
-  },
-): Promise<{ updatedTemplateIds: string[] }> {
-  const repos = createRepositories(env.DB);
-  const allTemplates = await repos.templates.listAll();
-  const timestamp = options.timestamp ?? now();
-  const updatedTemplateIds: string[] = [];
-
-  for (const tpl of allTemplates) {
-    if (!tpl.baseBody.poolRefs?.includes(pool.id)) continue;
-
-    // `repos.templates.listAll()` already resolved `tpl.baseBody.pools` from the latest `node_pools` rows.
-    const nextBaseBody: TemplateBody = {
-      ...tpl.baseBody,
-      pools: tpl.baseBody.pools ?? [],
-    };
-    const storedBaseBodyJson = serializeTemplateBodyForStorage(nextBaseBody, { slug: tpl.slug });
-    const resolvedBody = applyOverlay(nextBaseBody, tpl.overlay).resolved;
-
-    await repos.templates.saveSnapshotState({
-      id: tpl.id,
-      slug: tpl.slug,
-      name: tpl.name,
-      description: tpl.description,
-      baseKind: tpl.baseKind,
-      baseSourceUrl: tpl.baseSourceUrl ?? null,
-      baseBody: storedBaseBodyJson,
-      overlay: JSON.stringify(tpl.overlay),
-      updatedAt: timestamp,
-    });
-
-    await recordSnapshot(env, {
-      kind: 'template',
-      objectId: tpl.id,
-      reason: options.snapshotReason ?? 'save',
-      body: resolvedBody,
-      summary: options.snapshotSummary,
-      createdAt: timestamp,
-    });
-
-    updatedTemplateIds.push(tpl.id);
-  }
-
-  return { updatedTemplateIds };
-}
-
 export async function updatePool(
   env: Env,
   poolId: string,
   patch: UpdateNodePoolInput,
 ): Promise<{ pool: PoolApiItem; updatedTemplateIds: string[] }> {
+  const repos = createRepositories(env.DB);
   if (isBuiltinPoolRef(poolId)) {
-    throw new AppError('VALIDATION_FAILED', '内置池的修改在后续版本提供。');
+    const key = parseBuiltinPoolRef(poolId);
+    const rawBuiltin = key ? getRegisteredBuiltinPoolByKey(key) : undefined;
+    if (!key || !rawBuiltin) {
+      throw new AppError('NOT_FOUND', `内置节点池 ${poolId} 不存在。`);
+    }
+    if (patch.name !== undefined && !patch.name.trim()) {
+      throw new AppError('VALIDATION_FAILED', '节点池名称不能为空。');
+    }
+    const existingEdit = await repos.builtinEdits.find('pool', key);
+    const { nextOps, applied } = buildPoolEditOpsFromPatch(rawBuiltin, existingEdit?.ops ?? [], patch);
+    if (!applied.ok) {
+      throw new AppError('VALIDATION_FAILED', applied.errors[0]?.message ?? '节点池参数无效。', {
+        errors: applied.errors,
+      });
+    }
+    const saved = await applyAndSaveBuiltinEditOps(env, 'pool', key, nextOps);
+    const [effectiveBuiltins, allTemplates] = await Promise.all([
+      loadEffectiveBuiltinPools(env),
+      repos.templates.listAll(),
+    ]);
+    const usageMap = buildUsageByPoolId(allTemplates, effectiveBuiltins.entries);
+    return {
+      pool: toBuiltinPoolApiItem(
+        key,
+        poolId,
+        saved.effective as NodePool,
+        usageMap.get(poolId) ?? [],
+        saved.edited,
+        saved.updatedAt ?? undefined,
+      ),
+      updatedTemplateIds: saved.updatedTemplateIds,
+    };
   }
 
-  const repos = createRepositories(env.DB);
   const existing = await repos.nodePools.findById(poolId);
   if (!existing) {
     throw new AppError('NOT_FOUND', '节点池不存在。');
@@ -372,8 +374,11 @@ export async function updatePool(
     timestamp,
   });
 
-  const allTemplates = await repos.templates.listAll();
-  const usageMap = buildUsageByPoolId(allTemplates);
+  const [effectiveBuiltins, allTemplates] = await Promise.all([
+    loadEffectiveBuiltinPools(env),
+    repos.templates.listAll(),
+  ]);
+  const usageMap = buildUsageByPoolId(allTemplates, effectiveBuiltins.entries);
 
   return {
     pool: toUserPoolApiItem(updated, usageMap.get(updated.id) ?? []),
@@ -381,9 +386,21 @@ export async function updatePool(
   };
 }
 
-export async function deletePool(env: Env, poolId: string): Promise<{ deletedId: string }> {
+export async function deletePool(
+  env: Env,
+  poolId: string,
+): Promise<{ deletedId: string; restored?: boolean; updatedTemplateIds?: string[] }> {
   if (isBuiltinPoolRef(poolId)) {
-    throw new AppError('VALIDATION_FAILED', '内置池的修改在后续版本提供。');
+    const key = parseBuiltinPoolRef(poolId);
+    if (!key || !getRegisteredBuiltinPoolByKey(key)) {
+      throw new AppError('NOT_FOUND', `内置节点池 ${poolId} 不存在。`);
+    }
+    const resetResult = await deleteBuiltinEdit(env, 'pool', key);
+    return {
+      deletedId: poolId,
+      restored: true,
+      updatedTemplateIds: resetResult.updatedTemplateIds,
+    };
   }
 
   const repos = createRepositories(env.DB);
@@ -392,8 +409,8 @@ export async function deletePool(env: Env, poolId: string): Promise<{ deletedId:
     throw new AppError('NOT_FOUND', '节点池不存在。');
   }
 
-  const templates = await repos.templates.listAll();
-  const usedBy = buildUsageByPoolId(templates).get(existing.id) ?? [];
+  const [effectiveBuiltins, templates] = await Promise.all([loadEffectiveBuiltinPools(env), repos.templates.listAll()]);
+  const usedBy = buildUsageByPoolId(templates, effectiveBuiltins.entries).get(existing.id) ?? [];
   if (usedBy.length > 0) {
     throw new AppError('CONFLICT', '该节点池仍被模板引用，请先移除引用后再删除。', {
       usedBy,
@@ -435,6 +452,8 @@ export async function prepareTemplatePoolsForSave(
   } = {},
 ): Promise<TemplateBody> {
   const repos = createRepositories(env.DB);
+  const effectiveBuiltins = await loadEffectiveBuiltinPools(env);
+  const lookupEffectiveBuiltin = (key: string) => effectiveBuiltins.byKey.get(key);
   const normalized = migrateTemplateBody(inputBody, options.hints);
   const existingBody = options.existingBody;
 
@@ -450,7 +469,7 @@ export async function prepareTemplatePoolsForSave(
     for (const ref of refs) {
       if (isBuiltinPoolRef(ref)) {
         const key = parseBuiltinPoolRef(ref);
-        if (!key || !getBuiltinPoolByKey(key)) {
+        if (!key || !lookupEffectiveBuiltin(key)) {
           throw new AppError('VALIDATION_FAILED', `引用的内置节点池不存在：${ref}`);
         }
       } else {
@@ -472,7 +491,7 @@ export async function prepareTemplatePoolsForSave(
         const localId = rawLocalIds[ref];
         if (!localId) continue;
         if (isBuiltinPoolRef(ref)) {
-          const builtin = getBuiltinPoolByKey(parseBuiltinPoolRef(ref)!);
+          const builtin = lookupEffectiveBuiltin(parseBuiltinPoolRef(ref)!);
           if (builtin && localId !== builtin.id) {
             cleanLocalIds[ref] = localId;
           }
@@ -487,6 +506,7 @@ export async function prepareTemplatePoolsForSave(
       poolLocalIds: Object.keys(cleanLocalIds).length > 0 ? cleanLocalIds : undefined,
       customPoolsById,
       fallbackInlinePools: normalized.pools,
+      lookupBuiltinPool: lookupEffectiveBuiltin,
     });
 
     const nextBody: TemplateBody = {
@@ -527,7 +547,7 @@ export async function prepareTemplatePoolsForSave(
   const poolLocalIds: Record<string, string> = {};
 
   for (const pool of normalized.pools ?? []) {
-    const builtinKey = matchBuiltinPoolKey(pool);
+    const builtinKey = matchBuiltinPoolKey(pool, effectiveBuiltins.entries);
     if (builtinKey) {
       poolRefs.push(toBuiltinPoolRef(builtinKey));
       continue;
