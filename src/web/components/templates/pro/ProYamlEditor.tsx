@@ -96,8 +96,20 @@ const proTheme = EditorView.theme({
     backgroundColor: 'color-mix(in srgb, var(--danger) 14%, transparent)',
     boxShadow: 'inset 2px 0 0 var(--danger)',
   },
+  // B4-W9d: after a right-pane form rewrites the text, the edited line flashes briefly instead
+  // of staying highlighted for the rest of the session.
+  '@keyframes pro-jump-fade': {
+    '0%': { backgroundColor: 'color-mix(in srgb, var(--primary) 28%, transparent)' },
+    '100%': { backgroundColor: 'transparent' },
+  },
   '.cm-pro-jump-line': {
-    backgroundColor: 'color-mix(in srgb, var(--primary) 16%, transparent)',
+    animation: 'pro-jump-fade 1.6s ease-out forwards',
+  },
+  '@media (prefers-reduced-motion: reduce)': {
+    '.cm-pro-jump-line': {
+      animation: 'none',
+      backgroundColor: 'color-mix(in srgb, var(--primary) 16%, transparent)',
+    },
   },
 });
 

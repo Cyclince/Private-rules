@@ -45,6 +45,10 @@ const ProStructureDiagram = lazy(() =>
 // tab is opened. It receives W9a's parsed structure and hands back the path to highlight.
 const ProDomainTest = lazy(() => import('./ProDomainTest').then((m) => ({ default: m.ProDomainTest })));
 
+// B4-W9d: the 「积木」 edit drawer is its own lazy chunk (design §5.0 双向联动): the forms and
+// the yaml Document rewrites only load when a block is opened for editing.
+const ProBlockEditor = lazy(() => import('./ProBlockEditor').then((m) => ({ default: m.ProBlockEditor })));
+
 const MOBILE_PANES = ['source', 'result'] as const;
 type MobilePane = (typeof MOBILE_PANES)[number];
 
@@ -83,6 +87,8 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
   const [slug, setSlug] = useState('');
   const [analysis, setAnalysis] = useState<ProAnalysis>(() => analyzeProConfig(''));
   const [lastGood, setLastGood] = useState<ProAnalysis | null>(null);
+  // B4-W9d: while the YAML is broken the drawer still shows the last parseable text, read-only.
+  const [lastGoodText, setLastGoodText] = useState('');
   const [cursorLine, setCursorLine] = useState(1);
   const [activeTab, setActiveTab] = useState<'blocks' | 'issues' | 'diagram' | 'test'>('blocks');
   // Last domain-test path, shared with the structure diagram (design §5.2 step 3).
@@ -91,6 +97,8 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
   const [jump, setJump] = useState<{ line: number; token: number } | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>('source');
   const [selectedTemplateId, setSelectedTemplateId] = useState(initialTemplateId ?? '');
+  // B4-W9d: `null` = drawer closed; `rules` = the rules list editor instead of one block.
+  const [editing, setEditing] = useState<{ block: ProBlockItem | null; rules: boolean } | null>(null);
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
 
@@ -99,7 +107,10 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
     const timer = window.setTimeout(() => {
       const next = analyzeProConfig(text);
       setAnalysis(next);
-      if (next.ok && !next.empty) setLastGood(next);
+      if (next.ok && !next.empty) {
+        setLastGood(next);
+        setLastGoodText(text);
+      }
     }, ANALYZE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [text]);
@@ -183,6 +194,13 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
 
   const clearTestHighlight = useCallback(() => setTestPath(null), []);
 
+  // A form submit rewrites the left pane in place; CodeMirror records it as one undoable change
+  // and the cursor lands on the edited line.
+  const applyFormEdit = useCallback((next: string, line: number) => {
+    setText(next);
+    setJump((previous) => ({ line, token: (previous?.token ?? 0) + 1 }));
+  }, []);
+
   const jumpToLine = useCallback(
     (line: number | null, blockId?: string) => {
       if (blockId) setSelectedBlockId(blockId);
@@ -220,14 +238,19 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
         <ul className="flex flex-col gap-1">
           {items.map((block) => {
             const highlighted = block.id === activeBlock?.id || block.id === selectedBlockId;
+            const editable =
+              (block.kind === 'group' && block.sectionKey === 'proxy-groups') ||
+              block.kind === 'pool' ||
+              block.kind === 'source' ||
+              block.id === 'module:dns';
             return (
-              <li key={block.id}>
+              <li key={block.id} className="flex items-start gap-1">
                 <button
                   type="button"
                   data-testid={`pro-block-${block.id}`}
                   data-highlighted={highlighted ? 'true' : 'false'}
                   onClick={() => jumpToLine(block.line, block.id)}
-                  className={`flex w-full cursor-pointer flex-col gap-1 rounded-[var(--radius-sm)] border px-2.5 py-1.5 text-left transition-colors ${
+                  className={`flex min-w-0 flex-1 cursor-pointer flex-col gap-1 rounded-[var(--radius-sm)] border px-2.5 py-1.5 text-left transition-colors ${
                     highlighted ? 'border-primary bg-primary/10' : 'border-border bg-surface hover:bg-surface-muted'
                   }`}
                 >
@@ -260,6 +283,16 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
                     </span>
                   ) : null}
                 </button>
+                {editable ? (
+                  <button
+                    type="button"
+                    data-testid={`pro-block-edit-${block.id}`}
+                    onClick={() => setEditing({ block, rules: false })}
+                    className="shrink-0 cursor-pointer rounded-[var(--radius-sm)] border border-border bg-surface px-1.5 py-1.5 text-[10px] text-text-muted transition-colors hover:text-text"
+                  >
+                    {t('templates.pro.editBtn')}
+                  </button>
+                ) : null}
               </li>
             );
           })}
@@ -511,6 +544,15 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
                 </p>
               ) : (
                 <div className="flex flex-col gap-3">
+                  <button
+                    type="button"
+                    data-testid="pro-edit-rules"
+                    onClick={() => setEditing({ block: null, rules: true })}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-surface px-2.5 py-1.5 text-left text-xs font-medium text-text transition-colors hover:bg-surface-muted"
+                  >
+                    <span>{t('templates.pro.editRules')}</span>
+                    <span className="font-mono text-[10px] text-text-muted">{shown.structure.rules.length}</span>
+                  </button>
                   {BLOCK_GROUP_ORDER.map((group) => renderBlockGroup(group.kind, group.labelKey))}
                 </div>
               )
@@ -557,6 +599,20 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
           </div>
         </aside>
       </div>
+
+      {editing ? (
+        <Suspense fallback={null}>
+          <ProBlockEditor
+            block={editing.block}
+            rules={editing.rules}
+            text={analysis.ok ? text : lastGoodText || text}
+            brokenLine={analysis.syntaxErrors[0]?.line ?? null}
+            readOnly={inTelegram}
+            onApply={applyFormEdit}
+            onClose={() => setEditing(null)}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
