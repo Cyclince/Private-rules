@@ -63,6 +63,7 @@ import {
   authMeQueryOptions,
   invalidateRulesets,
   queryKeys,
+  rulesetCompatibilityQueryOptions,
   rulesetRulesQueryOptions,
   rulesetSourcesQueryOptions,
   rulesetsListQueryOptions,
@@ -264,6 +265,12 @@ function RuleDetailPage() {
     enabled: Boolean(category),
   });
   const sources = sourcesQuery.data?.sources ?? [];
+
+  const compatibilityQuery = useQuery({
+    ...rulesetCompatibilityQueryOptions(id),
+    enabled: Boolean(category),
+  });
+  const compatibilityReport = compatibilityQuery.data?.report ?? [];
 
   // Upstream mirror collapsible state
   const [mirrorOpen, setMirrorOpen] = useState(false);
@@ -1091,6 +1098,38 @@ function RuleDetailPage() {
           />
         </CardContent>
       </Card>
+
+      {compatibilityReport.length > 0 ? (
+        <Card data-testid="ruleset-compatibility-card">
+          <CardHeader>
+            <CardTitle>{t('ruleDetail.compatTitle')}</CardTitle>
+            <CardDescription className="mt-1">{t('ruleDetail.compatSubtitle')}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            {compatibilityReport.map((entry) => (
+              <CollapsibleDetails
+                key={entry.formatterId}
+                data-testid={`ruleset-compat-${entry.formatterId}`}
+                className="rounded-[var(--radius-md)] border border-border bg-surface-muted/40 px-3.5 py-2.5"
+                summary={(open) => (
+                  <span className="flex w-full items-center justify-between gap-2 text-sm">
+                    <span className="text-text">{`${t('ruleDetail.compatSkippedPrefix')} ${entry.label}${t('ruleDetail.compatSkippedMid')}${entry.skippedCount} ${t('ruleDetail.rulesCountUnit')}`}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 text-text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+                    />
+                  </span>
+                )}
+              >
+                <ul className="mt-2 flex flex-col gap-1 font-mono text-xs break-all text-text-muted">
+                  {entry.skipped.map((item, index) => (
+                    <li key={`${item.type}:${item.value}:${index}`}>{`${item.type},${item.value}`}</li>
+                  ))}
+                </ul>
+              </CollapsibleDetails>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Section 1: Upstream sync */}
       <Card data-testid="sources-panel">

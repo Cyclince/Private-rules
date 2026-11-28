@@ -1,7 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { rulesetAccessState, type RulesetAccessState } from '../../src/shared/ruleset-access';
 import { E2E_ORIGIN } from '../helpers/e2e-env';
 
 const JSON_HEADERS = { origin: E2E_ORIGIN, 'content-type': 'application/json' };
@@ -30,22 +29,10 @@ async function deleteRuleset(page: Page, id: string) {
   await page.request.delete(`/api/rulesets/${id}`, { headers: JSON_HEADERS });
 }
 
-async function expectedCounts(page: Page) {
-  const res = await page.request.get('/api/rulesets?summary=1', { headers: JSON_HEADERS });
-  expect(res.status()).toBe(200);
-  const payload = (await res.json()) as {
-    data: { categories: Array<{ publicLinksEnabled: boolean; tokenLinksEnabled: boolean }> };
-  };
-  const counts: Record<'all' | RulesetAccessState, number> = { all: 0, public: 0, private: 0, blocked: 0 };
-  for (const category of payload.data.categories) {
-    counts.all += 1;
-    counts[rulesetAccessState(category)] += 1;
-  }
-  return counts;
-}
-
-test.describe('B4-W5b ruleset three-state access', () => {
-  test('desktop filters, quick switch, disabled copy, and screenshot', async ({ page }) => {
+test.describe('B4-W5b ruleset access markers (1.0.x flat list)', () => {
+  test('desktop keeps the chosen sort order with small markers, greyed blocked titles, and screenshot', async ({
+    page,
+  }) => {
     test.setTimeout(90_000);
     await mkdir(BASELINE_DIR, { recursive: true });
     await signInAdmin(page);
@@ -54,59 +41,57 @@ test.describe('B4-W5b ruleset three-state access', () => {
     const stamp = Date.now().toString(36);
     const createdIds: string[] = [];
     try {
-      const publicSet = await createRuleset(page, `AccessPublic-${stamp}`, {
+      // Names sort Blocked < Private < Public, the opposite of an access-grouped order.
+      const publicSet = await createRuleset(page, `AccessC-Public-${stamp}`, {
         publicLinksEnabled: true,
         tokenLinksEnabled: false,
       });
-      const privateSet = await createRuleset(page, `AccessPrivate-${stamp}`, {
+      const privateSet = await createRuleset(page, `AccessB-Private-${stamp}`, {
         publicLinksEnabled: false,
         tokenLinksEnabled: true,
       });
-      const blockedSet = await createRuleset(page, `AccessBlocked-${stamp}`, {
+      const blockedSet = await createRuleset(page, `AccessA-Blocked-${stamp}`, {
         publicLinksEnabled: false,
         tokenLinksEnabled: false,
       });
       createdIds.push(publicSet.id, privateSet.id, blockedSet.id);
 
-      const counts = await expectedCounts(page);
       await page.goto('/admin/rules');
       await expect(page.getByTestId('rules-page')).toBeVisible();
-      await expect(page.getByTestId('ruleset-access-filters')).toBeVisible();
+      // The access-category layout is gone: no filters, sections, search box, or quick-switch menu.
+      await expect(page.getByTestId('ruleset-access-filters')).toHaveCount(0);
+      await expect(page.locator('[data-testid^="ruleset-access-section-"]')).toHaveCount(0);
+      await expect(page.getByTestId('ruleset-access-search')).toHaveCount(0);
+      await expect(page.getByTestId(`ruleset-access-switch-${blockedSet.id}`)).toHaveCount(0);
 
-      for (const key of ['all', 'public', 'private', 'blocked'] as const) {
-        await expect(page.getByTestId(`ruleset-access-count-${key}`)).toHaveText(String(counts[key]));
-      }
+      // One list, in the sort order the user picked.
+      const sortButton = page.getByTestId('rules-sort-alpha');
+      await sortButton.click();
+      if ((await sortButton.getAttribute('aria-pressed')) !== 'true') await sortButton.click();
+      const ours = new Set([publicSet.id, privateSet.id, blockedSet.id]);
+      const readOrder = async () =>
+        (
+          await page
+            .getByTestId('rulesets-list')
+            .locator('[data-testid^="ruleset-row-"]')
+            .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-testid')!.replace('ruleset-row-', '')))
+        ).filter((id) => ours.has(id));
+      const order = await readOrder();
+      const ascending = [blockedSet.id, privateSet.id, publicSet.id];
+      expect([ascending, [...ascending].reverse()]).toContainEqual(order);
 
-      // Status badges and the disabled copy button on blocked cards.
+      // Small markers, as in 1.0.x.
       await expect(page.getByTestId(`ruleset-access-badge-${publicSet.id}`)).toContainText('公开');
       await expect(page.getByTestId(`ruleset-access-badge-${privateSet.id}`)).toContainText('私密');
       await expect(page.getByTestId(`ruleset-access-badge-${blockedSet.id}`)).toContainText('禁止访问');
+
+      // Blocked: greyed title and a disabled copy button; others keep the normal title colour.
+      await expect(page.getByTestId(`ruleset-title-${blockedSet.id}`)).toHaveClass(/text-text-muted/);
+      await expect(page.getByTestId(`ruleset-title-${publicSet.id}`)).not.toHaveClass(/text-text-muted/);
+      await expect(page.getByTestId(`ruleset-title-${privateSet.id}`)).not.toHaveClass(/text-text-muted/);
       await expect(page.getByTestId(`ruleset-copy-link-${blockedSet.id}`)).toBeDisabled();
-      await expect(page.getByTestId(`ruleset-access-section-public`)).toBeVisible();
+      await expect(page.getByTestId(`ruleset-copy-link-${publicSet.id}`)).toBeEnabled();
 
-      // Quick switch blocked -> public, badge follows.
-      await page.getByTestId(`ruleset-access-switch-${blockedSet.id}`).click();
-      const publicSwitch = page.waitForResponse(
-        (response) =>
-          response.url().endsWith(`/api/rulesets/${blockedSet.id}`) && response.request().method() === 'PATCH',
-      );
-      await page.getByTestId(`ruleset-access-option-public-${blockedSet.id}`).click();
-      expect((await publicSwitch).status()).toBe(200);
-      await expect(page.getByTestId(`ruleset-access-badge-${blockedSet.id}`)).toContainText('公开');
-      await expect(page.getByTestId(`ruleset-copy-link-${blockedSet.id}`)).toBeEnabled();
-
-      // Filter tabs narrow the sections. The only blocked rule was just made
-      // public, so blocking now shows the empty-filter message.
-      await page.getByTestId('ruleset-access-filter-blocked').click();
-      await expect(page.getByTestId('ruleset-access-empty')).toBeVisible();
-      await expect(page.getByTestId('ruleset-access-section-public')).toHaveCount(0);
-      await page.getByTestId('ruleset-access-filter-private').click();
-      await expect(page.getByTestId('ruleset-access-section-private')).toBeVisible();
-      await expect(page.getByTestId('ruleset-access-section-public')).toHaveCount(0);
-      await expect(page.getByTestId('ruleset-access-filter-all')).toBeVisible();
-      await page.getByTestId('ruleset-access-filter-all').click();
-
-      // Let card stagger animations settle so the baseline shows every card.
       await page.waitForTimeout(600);
       await page.screenshot({ path: join(BASELINE_DIR, 'rules-desktop.png'), fullPage: true });
     } finally {
@@ -114,7 +99,7 @@ test.describe('B4-W5b ruleset three-state access', () => {
     }
   });
 
-  test('mobile uses the segmented control to show one section at a time, and screenshots', async ({ page }) => {
+  test('mobile shows the same single list without horizontal overflow, and screenshots', async ({ page }) => {
     test.setTimeout(90_000);
     await mkdir(BASELINE_DIR, { recursive: true });
     await signInAdmin(page);
@@ -127,36 +112,17 @@ test.describe('B4-W5b ruleset three-state access', () => {
         publicLinksEnabled: true,
         tokenLinksEnabled: false,
       });
-      const privateSet = await createRuleset(page, `AccessMobilePrivate-${stamp}`, {
-        publicLinksEnabled: false,
-        tokenLinksEnabled: true,
-      });
       const blockedSet = await createRuleset(page, `AccessMobileBlocked-${stamp}`, {
         publicLinksEnabled: false,
         tokenLinksEnabled: false,
       });
-      createdIds.push(publicSet.id, privateSet.id, blockedSet.id);
+      createdIds.push(publicSet.id, blockedSet.id);
 
       await page.goto('/admin/rules');
-      await expect(page.getByTestId('ruleset-access-filters')).toBeVisible();
-      await expect(page.getByTestId('ruleset-access-section-public')).toBeVisible();
-      await expect(page.getByTestId('ruleset-access-section-private')).toBeVisible();
-      await expect(page.getByTestId('ruleset-access-section-blocked')).toBeVisible();
-
-      await page.getByTestId('ruleset-access-filter-private').click();
-      await expect(page.getByTestId('ruleset-access-section-private')).toBeVisible();
-      await expect(page.getByTestId('ruleset-access-section-public')).toHaveCount(0);
-      await expect(page.getByTestId('ruleset-access-section-blocked')).toHaveCount(0);
-
-      await page.getByTestId('ruleset-access-filter-blocked').click();
-      await expect(page.getByTestId('ruleset-access-section-blocked')).toBeVisible();
-      await expect(page.getByTestId('ruleset-access-section-private')).toHaveCount(0);
-
-      // "全部" intentionally shows the three sections in order on phones.
-      await page.getByTestId('ruleset-access-filter-all').click();
-      await expect(page.getByTestId('ruleset-access-section-public')).toBeVisible();
-      await expect(page.getByTestId('ruleset-access-section-private')).toBeVisible();
-      await expect(page.getByTestId('ruleset-access-section-blocked')).toBeVisible();
+      await expect(page.getByTestId('rulesets-list')).toBeVisible();
+      await expect(page.locator('[data-testid^="ruleset-access-section-"]')).toHaveCount(0);
+      await expect(page.getByTestId(`ruleset-access-badge-${publicSet.id}`)).toBeVisible();
+      await expect(page.getByTestId(`ruleset-title-${blockedSet.id}`)).toHaveClass(/text-text-muted/);
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow).toBeLessThanOrEqual(1);

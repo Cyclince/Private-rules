@@ -1,6 +1,6 @@
 import type { TemplateClientId } from '../../shared/clients';
 import type { GroupType, RemoteRuleFormat } from '../../shared/schemas/card';
-import type { RuleType } from '../../shared/schemas/rule';
+import { RULE_TYPE_VALUES, type RuleType } from '../../shared/schemas/rule';
 import type { RulesetBehavior } from '../formatters/behavior-split';
 
 export type GeositeSupport = 'native' | 'partial' | 'ruleset' | 'none';
@@ -201,24 +201,6 @@ export type ClientCapabilities = {
   supportsProxyProviderOverrideUdp: boolean;
 };
 
-const ALL_RULE_TYPES: readonly RuleType[] = [
-  'DOMAIN',
-  'DOMAIN-SUFFIX',
-  'DOMAIN-KEYWORD',
-  'DOMAIN-REGEX',
-  'IP-CIDR',
-  'SRC-IP-CIDR',
-  'IP-ASN',
-  'DST-PORT',
-  'SRC-PORT',
-  'GEOSITE',
-  'GEOIP',
-  'PROCESS-NAME',
-  'USER-AGENT',
-  'URL-REGEX',
-  'NETWORK',
-];
-
 const EMPTY_BEHAVIORS: ReadonlySet<RulesetBehavior> = new Set<RulesetBehavior>();
 
 export const CLIENT_CAPABILITIES: Readonly<Record<TemplateClientId, ClientCapabilities>> = {
@@ -237,7 +219,7 @@ export const CLIENT_CAPABILITIES: Readonly<Record<TemplateClientId, ClientCapabi
     emptyFallbackMechanism: 'compatible-builtin',
     noResolve: true,
     rejectDrop: true,
-    supportedRuleTypes: new Set<RuleType>(ALL_RULE_TYPES.filter((t) => t !== 'USER-AGENT' && t !== 'URL-REGEX')),
+    supportedRuleTypes: new Set<RuleType>(RULE_TYPE_VALUES.filter((t) => t !== 'USER-AGENT' && t !== 'URL-REGEX')),
     ruleTypeAliases: {},
     supportedGroupTypes: new Set<GroupType>(['select', 'url-test', 'fallback', 'load-balance']),
     supportedRemoteFormats: new Set<RemoteRuleFormat>(['yaml', 'text', 'mrs']),
@@ -273,7 +255,7 @@ export const CLIENT_CAPABILITIES: Readonly<Record<TemplateClientId, ClientCapabi
     emptyFallbackMechanism: 'explicit-fallback-proxy',
     noResolve: true,
     rejectDrop: true,
-    supportedRuleTypes: new Set<RuleType>(ALL_RULE_TYPES),
+    supportedRuleTypes: new Set<RuleType>(RULE_TYPE_VALUES),
     ruleTypeAliases: {
       'SRC-IP-CIDR': 'SRC-IP',
     },
@@ -311,7 +293,7 @@ export const CLIENT_CAPABILITIES: Readonly<Record<TemplateClientId, ClientCapabi
     emptyFallbackMechanism: 'explicit-fallback-proxy',
     noResolve: true,
     rejectDrop: true,
-    supportedRuleTypes: new Set<RuleType>(ALL_RULE_TYPES.filter((t) => t !== 'GEOSITE' && t !== 'DOMAIN-REGEX')),
+    supportedRuleTypes: new Set<RuleType>(RULE_TYPE_VALUES.filter((t) => t !== 'GEOSITE' && t !== 'DOMAIN-REGEX')),
     ruleTypeAliases: {
       'DST-PORT': 'DEST-PORT',
       'SRC-IP-CIDR': 'SRC-IP',
@@ -352,7 +334,7 @@ export const CLIENT_CAPABILITIES: Readonly<Record<TemplateClientId, ClientCapabi
     noResolve: false,
     rejectDrop: true,
     supportedRuleTypes: new Set<RuleType>(
-      ALL_RULE_TYPES.filter((t) => t !== 'USER-AGENT' && t !== 'URL-REGEX' && t !== 'IP-ASN'),
+      RULE_TYPE_VALUES.filter((t) => t !== 'USER-AGENT' && t !== 'URL-REGEX' && t !== 'IP-ASN'),
     ),
     ruleTypeAliases: {
       DOMAIN: 'domain',

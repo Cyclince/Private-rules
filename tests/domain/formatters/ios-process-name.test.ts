@@ -22,16 +22,16 @@ const category: RuleCategory = {
 
 const data = { version: 1, settings: { policyName: 'PROXY' } } as unknown as RulesData;
 
-describe('PROCESS-NAME on iOS clients (Loon, Quantumult X)', () => {
-  it('omits PROCESS-NAME from the Loon rule file without a comment line, but reports it as skipped', () => {
-    const { body, skipped } = listWithReport(category, true);
+describe('PROCESS-NAME per client', () => {
+  it('omits PROCESS-NAME from Loon without a comment line, but reports it as skipped', () => {
+    const { body, skipped } = listWithReport(category, 'loon');
     expect(body).not.toContain('PROCESS-NAME');
     expect(body).not.toContain('Telegram.exe');
     expect(body).toContain('DOMAIN-SUFFIX,example.com');
     expect(skipped).toEqual([expect.objectContaining({ type: 'PROCESS-NAME', value: 'Telegram.exe' })]);
   });
 
-  it('omits PROCESS-NAME from the Quantumult X rule file without a comment line, but reports it as skipped', () => {
+  it('omits PROCESS-NAME from Quantumult X without a comment line, but reports it as skipped', () => {
     const { body, skipped } = quantumultXWithReport(category, data);
     expect(body).not.toContain('PROCESS-NAME');
     expect(body).not.toContain('Telegram.exe');
@@ -39,7 +39,21 @@ describe('PROCESS-NAME on iOS clients (Loon, Quantumult X)', () => {
     expect(skipped).toEqual([expect.objectContaining({ type: 'PROCESS-NAME', value: 'Telegram.exe' })]);
   });
 
-  it('keeps PROCESS-NAME in the generic list used by desktop-capable clients', () => {
-    expect(listWithReport(category, false).body).toContain('PROCESS-NAME,Telegram.exe');
+  it('omits PROCESS-NAME from Shadowrocket, Egern, V2Ray, and the generic list', () => {
+    for (const formatterId of ['shadowrocket', 'egern', 'v2ray', 'general'] as const) {
+      const { body, skipped } = listWithReport(category, formatterId);
+      expect(body).not.toContain('PROCESS-NAME');
+      expect(skipped).toEqual([expect.objectContaining({ type: 'PROCESS-NAME' })]);
+    }
+  });
+
+  // Surge iOS ignores process rules (manual.nssurge.com/rules/process.html) and Stash iOS
+  // ignores them too (stash.wiki/rules/rule-types), so both keep them for desktop users.
+  it('keeps PROCESS-NAME in Surge (iOS/Mac) and Surfboard', () => {
+    for (const formatterId of ['surge', 'surge-mac', 'surfboard'] as const) {
+      const { body, skipped } = listWithReport(category, formatterId);
+      expect(body).toContain('PROCESS-NAME,Telegram.exe');
+      expect(skipped).toEqual([]);
+    }
   });
 });

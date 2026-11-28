@@ -73,7 +73,7 @@ describe('1.0.7 security and data-safety fixes', () => {
       expect((await getBackupData(env)).categories.map((category) => category.name)).toEqual(['keep-me']);
     });
 
-    it('imports 1.1.0 rule types and options losslessly and formats them explicitly without silent drops', async () => {
+    it('imports 1.1.0 rule types and options losslessly and filters them per client on output', async () => {
       await signIn();
       const response = await request('/api/data', {
         method: 'PUT', headers: { 'content-type': 'application/json' },
@@ -104,27 +104,35 @@ describe('1.0.7 security and data-safety fixes', () => {
 
       const yamlText = await (await request('/rules/next-rules.yaml')).text();
       expect(yamlText).toContain('DOMAIN-REGEX,^ad\\..*\\.example$');
-      expect(yamlText).toContain('PROCESS-NAME,curl');
       expect(yamlText).toContain('IP-CIDR,10.0.0.0/8,no-resolve');
+      // Stash iOS ignores process rules instead of erroring, so the shared `.yaml` keeps them;
+      // USER-AGENT is still dropped because mihomo has no such rule type.
+      expect(yamlText).toContain('PROCESS-NAME,curl');
+      expect(yamlText).not.toContain('USER-AGENT');
 
       const qxText = await (await request('/rules/next-rules-qx.list')).text();
       expect(qxText).toContain('USER-AGENT,CustomBot/*,PROXY');
-      expect(qxText).toContain('# skipped (Quantumult X does not support DOMAIN-REGEX): DOMAIN-REGEX,^ad\\..*\\.example$');
-      // iOS clients cannot match by process: PROCESS-NAME is omitted entirely (no comment line).
+      // Quantumult X cannot match DOMAIN-REGEX / URL-REGEX: dropped silently, no comment lines.
+      expect(qxText).not.toContain('DOMAIN-REGEX');
+      expect(qxText).not.toContain('URL-REGEX');
+      expect(qxText).not.toContain('# skipped');
+      // iOS clients cannot match by process: PROCESS-NAME is omitted entirely.
       expect(qxText).not.toContain('PROCESS-NAME');
       const loonText = await (await request('/rules/next-rules-loon.list')).text();
       expect(loonText).not.toContain('PROCESS-NAME');
-      expect(loonText).toContain('DOMAIN-REGEX');
-      expect(qxText).toContain('# skipped (Quantumult X does not support URL-REGEX): URL-REGEX,^https://ads\\.example/');
+      // Loon has no DOMAIN-REGEX support either; URL-REGEX and USER-AGENT stay.
+      expect(loonText).not.toContain('DOMAIN-REGEX');
+      expect(loonText).toContain('URL-REGEX');
 
       const singboxJson = await (await request('/rules/next-rules.json')).json() as { rules: Array<Record<string, unknown>> };
       expect(singboxJson.rules).toEqual(expect.arrayContaining([
         expect.objectContaining({
           domain_regex: ['^ad\\..*\\.example$'],
-          process_name: ['curl'],
           ip_cidr: ['10.0.0.0/8'],
         }),
       ]));
+      // sing-box on the App Store cannot match processes; the default link drops it.
+      expect(JSON.stringify(singboxJson)).not.toContain('process_name');
     });
 
     it('still restores a valid backup', async () => {

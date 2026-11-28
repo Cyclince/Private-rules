@@ -5,6 +5,7 @@ import type { ListPublicationsResult } from '../../application/publications';
 import type { ListTemplatesResult, SimpleTemplateView } from '../../application/templates';
 import type { TemplateVersionRecord, TemplateVersionSummary } from '../../data/repositories';
 import type { PublicationWithLinks } from '../../server/routes/publications';
+import type { RulesetCompatibilityEntry } from '../../domain/formatters';
 import type { AppCard, CardOrigin, CatalogCategory, Stage } from '../../shared/schemas/card';
 import type { TemplateBody, TemplateRecord } from '../../shared/schemas/template';
 import type { ClientLink, DomainRule, RuleSettings, RuleSource, RulesData } from '../../types/domain-rules';
@@ -187,6 +188,16 @@ export function rulesetSourcesQueryOptions(id: string, client: ApiClient = api) 
     queryKey: queryKeys.rulesets.sources(id),
     queryFn: async () =>
       readApiJson<{ sources: RuleSource[] }>(await client.api.rulesets[':id'].sources.$get({ param: { id } })),
+  });
+}
+
+export function rulesetCompatibilityQueryOptions(id: string, client: ApiClient = api) {
+  return queryOptions({
+    queryKey: queryKeys.rulesets.compatibility(id),
+    queryFn: async () =>
+      readApiJson<{ report: RulesetCompatibilityEntry[] }>(
+        await client.api.rulesets[':id'].compatibility.$get({ param: { id } }),
+      ),
   });
 }
 

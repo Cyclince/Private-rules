@@ -8,6 +8,7 @@ import {
   deleteRule,
   findRulesetSlug,
   getRulesetById,
+  getRulesetCompatibility,
   getRulesetsSummary,
   getRulesOverview,
   listRulesPaginated,
@@ -173,6 +174,10 @@ export const rulesetRoutes = new Hono<AppBindings>()
   .get('/api/rulesets/:id', requireAuth, async (c) => {
     const ruleset = await getRulesetById(c.env, c.req.param('id'));
     return json({ ruleset });
+  })
+  .get('/api/rulesets/:id/compatibility', requireAuth, async (c) => {
+    const report = await getRulesetCompatibility(c.env, c.req.param('id'));
+    return json({ report });
   })
   .patch('/api/rulesets/:id', requireAuth, validate('json', updateRulesetBodySchema), async (c) => {
     return handleUpdateRuleset(c, c.req.param('id'), c.req.valid('json'));

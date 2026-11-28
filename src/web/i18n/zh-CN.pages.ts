@@ -979,13 +979,7 @@ export const zhCNPages = {
   'rulesetAccess.privateDescription': '只能用带密钥的链接拉取',
   'rulesetAccess.blockedDescription': '链接一律打不开，但模板仍可使用这些规则',
   'rulesetAccess.updatedToast': '访问状态已更新',
-  'rulesetAccess.changeState': '切换状态',
   'rulesetAccess.copyDisabled': '禁止访问的规则没有可用链接',
-  'rulesetAccess.searchPlaceholder': '搜索规则名称',
-  'rulesetAccess.filterLabel': '按访问状态筛选',
-  'rulesetAccess.filterAll': '全部',
-  'rulesetAccess.emptyFilter': '没有符合筛选条件的规则',
-  'rulesetAccess.sectionEmpty': '这个分区还没有规则',
 
   // Create / Edit Rule Dialog (1.0.7)
   'ruleDialog.createTitle': '新建规则',
@@ -1069,6 +1063,11 @@ export const zhCNPages = {
   'ruleDetail.expandView': '展开查看',
   'ruleDetail.collapseView': '收起',
   'ruleDetail.mirrorEmpty': '暂无上游镜像规则',
+  'ruleDetail.compatTitle': '订阅输出中被跳过',
+  'ruleDetail.compatSubtitle':
+    '以下规则不会写进下载到的规则文件：可能是该软件不支持这种规则，也可能是这条链接与其它软件共用、放不下这种规则。展开可查看具体是哪些行。',
+  'ruleDetail.compatSkippedPrefix': '在',
+  'ruleDetail.compatSkippedMid': ' 的订阅输出中跳过 ',
   'ruleDetail.singleAddTitle': '逐个添加',
   'ruleDetail.singleAddSubtitle': '自定义规则不会被上游同步覆盖',
   'ruleDetail.fieldAddress': '规则地址',

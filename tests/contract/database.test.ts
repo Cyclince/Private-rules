@@ -265,7 +265,10 @@ function contract(name: string, setup: () => Promise<{ database: DatabasePort; c
 
       const yamlOut = resolveFile(data, `${category.slug}.yaml`)!;
       expect(yamlOut.body).toContain('IP-CIDR,10.99.0.0/16,no-resolve');
-      expect(yamlOut.skipped).toEqual([]);
+      expect(yamlOut.body).toContain('DOMAIN-REGEX,^ads\\..*\\.test$');
+      // `.yaml` is shared by Stash and the mihomo family, which has no USER-AGENT support.
+      expect(yamlOut.body).not.toContain('USER-AGENT');
+      expect(yamlOut.skipped).toEqual([expect.objectContaining({ type: 'USER-AGENT', value: 'MyBot/1.0' })]);
 
       // Bulk import 180 rules (> 2 chunks of 80-row batches)
       const bulkLines = Array.from({ length: 180 }, (_, index) => `DOMAIN,bulk-${index}.${name}.example`).join('\n');

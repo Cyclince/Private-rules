@@ -40,6 +40,7 @@ export const coreQueryKeys = {
     detail: (id: string) => ['rulesets', 'detail', id] as const,
     rulesPrefix: (id: string) => ['rulesets', 'rules', id] as const,
     sources: (id: string) => ['rulesets', 'sources', id] as const,
+    compatibility: (id: string) => ['rulesets', 'compatibility', id] as const,
   },
   links: {
     all: ['links'] as const,
@@ -92,6 +93,7 @@ export function invalidateRulesets(queryClient: QueryClient, id?: string) {
       queryClient.invalidateQueries({ queryKey: coreQueryKeys.rulesets.detail(id) }),
       queryClient.invalidateQueries({ queryKey: coreQueryKeys.rulesets.rulesPrefix(id) }),
       queryClient.invalidateQueries({ queryKey: coreQueryKeys.rulesets.sources(id) }),
+      queryClient.invalidateQueries({ queryKey: coreQueryKeys.rulesets.compatibility(id) }),
       queryClient.invalidateQueries({ queryKey: coreQueryKeys.links.all }),
     ]);
   }

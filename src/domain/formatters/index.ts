@@ -1,3 +1,13 @@
+import {
+  COMPATIBILITY_REPORT_FORMATTER_IDS,
+  RULE_TYPE_SUPPORT_LABELS,
+  isRuleTypeSupported,
+  ruleTypeSupport,
+  ruleValueForType,
+  rewrittenRuleType,
+  skippedRuleReason,
+  type RuleTypeSupportFormatterId,
+} from '../../shared/rule-type-support';
 import type { ClientId, DomainRule, RuleCategory, RulesData } from '../../types/domain-rules';
 import { slugify } from '../rules/slug';
 
@@ -50,19 +60,52 @@ export type Formatter = {
 };
 
 const NO_RESOLVE_RULE_TYPES = new Set<DomainRule['type']>(['IP-CIDR', 'SRC-IP-CIDR', 'IP-ASN', 'GEOIP']);
-const QX_UNSUPPORTED_TYPES = new Set<DomainRule['type']>(['DOMAIN-REGEX', 'PROCESS-NAME', 'URL-REGEX', 'NETWORK']);
-const LOON_UNSUPPORTED_TYPES = new Set<DomainRule['type']>(['PROCESS-NAME']);
-/**
- * iOS clients (Loon, Quantumult X) cannot match by process, so PROCESS-NAME rules
- * are omitted from their rule files entirely (no comment line). They are still
- * listed in the compatibility report.
- */
-const SILENTLY_DROPPED_TYPES = new Set<DomainRule['type']>(['PROCESS-NAME']);
-const SINGBOX_UNSUPPORTED_NEW_TYPES = new Set<DomainRule['type']>(['USER-AGENT', 'URL-REGEX']);
 
-function ruleLine(rule: DomainRule) {
+/** `.list` 家族格式化器（共用同一套规则行输出）。 */
+type ListFormatterId = Extract<
+  RuleTypeSupportFormatterId,
+  'general' | 'surge' | 'surge-mac' | 'shadowrocket' | 'egern' | 'surfboard' | 'loon' | 'quantumult-x' | 'v2ray'
+>;
+
+/** YAML 家族格式化器（mihomo 系 + Stash）。 */
+type YamlFormatterId = Extract<
+  RuleTypeSupportFormatterId,
+  'yaml' | 'yaml-classical' | 'clash' | 'mihomo' | 'openclash' | 'clash-verge' | 'stash'
+>;
+
+/**
+ * Resolves one rule into the line this client understands, consulting the shared
+ * client × rule-type matrix (`src/shared/rule-type-support.ts`). Unsupported
+ * rules are dropped silently from the file (no comment line) and reported to the
+ * caller so the compatibility report can list them.
+ */
+function resolveRuleLine(
+  rule: DomainRule,
+  formatterId: RuleTypeSupportFormatterId,
+): { line: string } | { skipped: FormatterSkippedRule } {
+  const outputType = rewrittenRuleType(formatterId, rule.type);
+  if (!outputType) {
+    return {
+      skipped: { type: rule.type, value: rule.value, reason: skippedRuleReason(formatterId, rule.type) },
+    };
+  }
   const noResolve = rule.options?.noResolve && NO_RESOLVE_RULE_TYPES.has(rule.type) ? ',no-resolve' : '';
-  return `${rule.type},${rule.value}${noResolve}`;
+  return { line: `${outputType},${ruleValueForType(outputType, rule.value)}${noResolve}` };
+}
+
+/** Quantumult X puts the policy before `no-resolve`, so it needs the parts, not the line. */
+function resolveRuleParts(
+  rule: DomainRule,
+  formatterId: RuleTypeSupportFormatterId,
+): { skipped: FormatterSkippedRule } | { base: string; noResolve: string } {
+  const outputType = rewrittenRuleType(formatterId, rule.type);
+  if (!outputType) {
+    return { skipped: { type: rule.type, value: rule.value, reason: skippedRuleReason(formatterId, rule.type) } };
+  }
+  return {
+    base: `${outputType},${ruleValueForType(outputType, rule.value)}`,
+    noResolve: rule.options?.noResolve && NO_RESOLVE_RULE_TYPES.has(rule.type) ? ',no-resolve' : '',
+  };
 }
 
 function updatedLabel(category: RuleCategory) {
@@ -112,14 +155,24 @@ function enabled(category: RuleCategory) {
   });
 }
 
-export function yaml(category: RuleCategory) {
+export function yamlWithReport(category: RuleCategory, formatterId: YamlFormatterId = 'yaml'): FormatResult {
   const lines = [...generationHeader(category), 'payload:'];
+  const skipped: FormatterSkippedRule[] = [];
   lines.push(...commentLines(category.note || category.description, '  '));
   for (const rule of enabled(category)) {
+    const resolved = resolveRuleLine(rule, formatterId);
+    if ('skipped' in resolved) {
+      skipped.push(resolved.skipped);
+      continue;
+    }
     lines.push(...ruleNote(rule.note, '  '));
-    lines.push(`  - ${ruleLine(rule)}`);
+    lines.push(`  - ${resolved.line}`);
   }
-  return `${lines.join('\n')}\n`;
+  return { body: `${lines.join('\n')}\n`, skipped };
+}
+
+export function yaml(category: RuleCategory) {
+  return yamlWithReport(category).body;
 }
 
 function yamlPayload(category: RuleCategory, values: Array<{ value: string; note?: string }>) {
@@ -158,38 +211,66 @@ export function ipcidrYaml(category: RuleCategory) {
   return `${lines.join('\n')}\n`;
 }
 
-export function listWithReport(category: RuleCategory, loonCompatible = false): FormatResult {
+export function listWithReport(category: RuleCategory, formatterId: ListFormatterId = 'general'): FormatResult {
   const lines: string[] = generationHeader(category);
   const skipped: FormatterSkippedRule[] = [];
   lines.push(...commentLines(category.note || category.description));
   for (const rule of enabled(category)) {
-    if (loonCompatible && LOON_UNSUPPORTED_TYPES.has(rule.type)) {
-      const reason = `Loon does not support ${rule.type}`;
-      skipped.push({ type: rule.type, value: rule.value, reason });
-      if (!SILENTLY_DROPPED_TYPES.has(rule.type)) lines.push(`# skipped (${reason}): ${rule.type},${rule.value}`);
+    const resolved = resolveRuleLine(rule, formatterId);
+    if ('skipped' in resolved) {
+      skipped.push(resolved.skipped);
       continue;
     }
     lines.push(...ruleNote(rule.note));
-    if (loonCompatible && rule.type === 'DST-PORT') {
-      lines.push(`DEST-PORT,${rule.value}`);
-    } else if (loonCompatible && rule.type === 'NETWORK') {
-      lines.push(`PROTOCOL,${rule.value.toUpperCase()}`);
-    } else {
-      lines.push(ruleLine(rule));
-    }
+    lines.push(resolved.line);
   }
   return { body: `${lines.join('\n')}\n`, skipped };
 }
 
-export function list(category: RuleCategory, loonCompatible = false) {
-  return listWithReport(category, loonCompatible).body;
+export function list(category: RuleCategory, formatterId: ListFormatterId = 'general') {
+  return listWithReport(category, formatterId).body;
 }
 
-function qxType(type: DomainRule['type']) {
-  if (type === 'DOMAIN') return 'HOST';
-  if (type === 'DOMAIN-SUFFIX') return 'HOST-SUFFIX';
-  if (type === 'DOMAIN-KEYWORD') return 'HOST-KEYWORD';
-  return type;
+export type RulesetCompatibilityEntry = {
+  formatterId: RuleTypeSupportFormatterId;
+  label: string;
+  skippedCount: number;
+  /** Detailed rows, capped at `limit`; `skippedCount` is always the full count. */
+  skipped: FormatterSkippedRule[];
+};
+
+/**
+ * Compatibility report for the ruleset detail page: every client that would
+ * silently drop some of this ruleset's rules, with the offending rows.
+ */
+export function rulesetCompatibilityReport(
+  category: RuleCategory,
+  options: { formatterIds?: readonly RuleTypeSupportFormatterId[]; limit?: number } = {},
+): RulesetCompatibilityEntry[] {
+  const formatterIds = options.formatterIds ?? COMPATIBILITY_REPORT_FORMATTER_IDS;
+  const limit = options.limit ?? 200;
+  const rules = enabled(category);
+  return formatterIds.flatMap((formatterId) => {
+    // Report on the file the client's link really downloads: Stash's link is the shared
+    // `.yaml` (served by the `yaml` formatter), Surge Mac's is `-surge.list`, and so on.
+    // Reading the matrix by client id alone would hide shared-format drops such as
+    // USER-AGENT in `.yaml`.
+    const fileFormatterId = (linkedFormatter(formatterId)?.id ?? formatterId) as RuleTypeSupportFormatterId;
+    const dropped = rules.filter((rule) => !isRuleTypeSupported(fileFormatterId, rule.type));
+    if (dropped.length === 0) return [];
+    return [
+      {
+        formatterId,
+        label: RULE_TYPE_SUPPORT_LABELS[formatterId],
+        skippedCount: dropped.length,
+        skipped: dropped.slice(0, limit).map((rule) => ({
+          type: rule.type,
+          value: rule.value,
+          reason: skippedRuleReason(formatterId, rule.type),
+        })),
+      },
+    ];
+  });
 }
 
 export function quantumultXWithReport(category: RuleCategory, data: RulesData): FormatResult {
@@ -198,16 +279,14 @@ export function quantumultXWithReport(category: RuleCategory, data: RulesData): 
   const skipped: FormatterSkippedRule[] = [];
   lines.push(...commentLines(category.note || category.description));
   for (const rule of enabled(category)) {
-    if (QX_UNSUPPORTED_TYPES.has(rule.type)) {
-      const reason = `Quantumult X does not support ${rule.type}`;
-      skipped.push({ type: rule.type, value: rule.value, reason });
-      if (!SILENTLY_DROPPED_TYPES.has(rule.type)) lines.push(`# skipped (${reason}): ${rule.type},${rule.value}`);
+    // Quantumult X rewrites DOMAIN* to HOST* through the shared matrix.
+    const resolved = resolveRuleParts(rule, 'quantumult-x');
+    if ('skipped' in resolved) {
+      skipped.push(resolved.skipped);
       continue;
     }
     lines.push(...ruleNote(rule.note));
-    const noResolve = rule.options?.noResolve && NO_RESOLVE_RULE_TYPES.has(rule.type) ? ',no-resolve' : '';
-    const base = `${qxType(rule.type)},${rule.value}`;
-    lines.push(policy ? `${base},${policy}${noResolve}` : `${base}${noResolve}`);
+    lines.push(policy ? `${resolved.base},${policy}${resolved.noResolve}` : `${resolved.base}${resolved.noResolve}`);
   }
   return { body: `${lines.join('\n')}\n`, skipped };
 }
@@ -226,6 +305,11 @@ export function singBoxJsonWithReport(category: RuleCategory): FormatResult {
   };
 
   for (const rule of enabled(category)) {
+    const support = ruleTypeSupport('sing-box', rule.type);
+    if (support === 'drop') {
+      skipped.push({ type: rule.type, value: rule.value, reason: skippedRuleReason('sing-box', rule.type) });
+      continue;
+    }
     if (rule.type === 'DOMAIN') append(destination, 'domain', rule.value);
     else if (rule.type === 'DOMAIN-SUFFIX') append(destination, 'domain_suffix', rule.value);
     else if (rule.type === 'DOMAIN-KEYWORD') append(destination, 'domain_keyword', rule.value);
@@ -240,13 +324,6 @@ export function singBoxJsonWithReport(category: RuleCategory): FormatResult {
     else if (rule.type === 'DST-PORT' && rule.value.includes('-')) {
       append(ports, 'port_range', rule.value.replace('-', ':'));
     } else if (rule.type === 'DST-PORT') append(ports, 'port', Number(rule.value));
-    else if (SINGBOX_UNSUPPORTED_NEW_TYPES.has(rule.type)) {
-      skipped.push({
-        type: rule.type,
-        value: rule.value,
-        reason: `sing-box rule-set does not support ${rule.type}`,
-      });
-    }
   }
 
   const rules = [destination, source, ports].filter((rule) => Object.keys(rule).length > 0);
@@ -267,13 +344,26 @@ export function url(category: RuleCategory) {
 }
 
 export const formatters: Record<string, Formatter> = {
-  general: { id: 'general', name: 'GeneralFormatter', extension: '.list', format: (category) => list(category) },
-  yaml: { id: 'yaml', name: 'ClashFormatter', extension: '.yaml', format: (category) => yaml(category) },
+  general: {
+    id: 'general',
+    name: 'GeneralFormatter',
+    extension: '.list',
+    format: (category) => list(category, 'general'),
+    formatWithReport: (category) => listWithReport(category, 'general'),
+  },
+  yaml: {
+    id: 'yaml',
+    name: 'ClashFormatter',
+    extension: '.yaml',
+    format: (category) => yamlWithReport(category, 'yaml').body,
+    formatWithReport: (category) => yamlWithReport(category, 'yaml'),
+  },
   'yaml-classical': {
     id: 'yaml-classical',
     name: 'MihomoClassicalFormatter',
     extension: '_Classical.yaml',
-    format: (category) => yaml(category),
+    format: (category) => yamlWithReport(category, 'yaml-classical').body,
+    formatWithReport: (category) => yamlWithReport(category, 'yaml-classical'),
   },
   'yaml-domain': {
     id: 'yaml-domain',
@@ -287,42 +377,82 @@ export const formatters: Record<string, Formatter> = {
     extension: '_IPCIDR.yaml',
     format: (category) => ipcidrYaml(category),
   },
-  clash: { id: 'clash', name: 'ClashFormatter', extension: '.yaml', format: (category) => yaml(category) },
-  mihomo: { id: 'mihomo', name: 'MihomoFormatter', extension: '.yaml', format: (category) => yaml(category) },
-  openclash: { id: 'openclash', name: 'OpenClashFormatter', extension: '.yaml', format: (category) => yaml(category) },
+  clash: {
+    id: 'clash',
+    name: 'ClashFormatter',
+    extension: '.yaml',
+    format: (category) => yamlWithReport(category, 'clash').body,
+    formatWithReport: (category) => yamlWithReport(category, 'clash'),
+  },
+  mihomo: {
+    id: 'mihomo',
+    name: 'MihomoFormatter',
+    extension: '.yaml',
+    format: (category) => yamlWithReport(category, 'mihomo').body,
+    formatWithReport: (category) => yamlWithReport(category, 'mihomo'),
+  },
+  openclash: {
+    id: 'openclash',
+    name: 'OpenClashFormatter',
+    extension: '.yaml',
+    format: (category) => yamlWithReport(category, 'openclash').body,
+    formatWithReport: (category) => yamlWithReport(category, 'openclash'),
+  },
   'clash-verge': {
     id: 'clash-verge',
     name: 'ClashVergeFormatter',
     extension: '.yaml',
-    format: (category) => yaml(category),
+    format: (category) => yamlWithReport(category, 'clash-verge').body,
+    formatWithReport: (category) => yamlWithReport(category, 'clash-verge'),
   },
-  stash: { id: 'stash', name: 'StashFormatter', extension: '.yaml', format: (category) => yaml(category) },
+  stash: {
+    id: 'stash',
+    name: 'StashFormatter',
+    extension: '.yaml',
+    format: (category) => yamlWithReport(category, 'stash').body,
+    formatWithReport: (category) => yamlWithReport(category, 'stash'),
+  },
   loon: {
     id: 'loon',
     name: 'LoonFormatter',
     extension: '-loon.list',
-    format: (category) => list(category, true),
-    formatWithReport: (category) => listWithReport(category, true),
+    format: (category) => list(category, 'loon'),
+    formatWithReport: (category) => listWithReport(category, 'loon'),
   },
   shadowrocket: {
     id: 'shadowrocket',
     name: 'ShadowrocketFormatter',
     extension: '-shadowrocket.list',
-    format: (category) => list(category),
+    format: (category) => list(category, 'shadowrocket'),
+    formatWithReport: (category) => listWithReport(category, 'shadowrocket'),
   },
-  surge: { id: 'surge', name: 'SurgeFormatter', extension: '-surge.list', format: (category) => list(category) },
+  surge: {
+    id: 'surge',
+    name: 'SurgeFormatter',
+    extension: '-surge.list',
+    format: (category) => list(category, 'surge'),
+    formatWithReport: (category) => listWithReport(category, 'surge'),
+  },
   'surge-mac': {
     id: 'surge-mac',
     name: 'SurgeMacFormatter',
     extension: '-surge.list',
-    format: (category) => list(category),
+    format: (category) => list(category, 'surge-mac'),
+    formatWithReport: (category) => listWithReport(category, 'surge-mac'),
   },
-  egern: { id: 'egern', name: 'EgernFormatter', extension: '-egern.list', format: (category) => list(category) },
+  egern: {
+    id: 'egern',
+    name: 'EgernFormatter',
+    extension: '-egern.list',
+    format: (category) => list(category, 'egern'),
+    formatWithReport: (category) => listWithReport(category, 'egern'),
+  },
   surfboard: {
     id: 'surfboard',
     name: 'SurfboardFormatter',
     extension: '-surfboard.list',
-    format: (category) => list(category),
+    format: (category) => list(category, 'surfboard'),
+    formatWithReport: (category) => listWithReport(category, 'surfboard'),
   },
   'sing-box': {
     id: 'sing-box',
@@ -331,7 +461,13 @@ export const formatters: Record<string, Formatter> = {
     format: (category) => singBoxJson(category),
     formatWithReport: (category) => singBoxJsonWithReport(category),
   },
-  v2ray: { id: 'v2ray', name: 'V2RayFormatter', extension: '-v2ray.list', format: (category) => list(category) },
+  v2ray: {
+    id: 'v2ray',
+    name: 'V2RayFormatter',
+    extension: '-v2ray.list',
+    format: (category) => list(category, 'v2ray'),
+    formatWithReport: (category) => listWithReport(category, 'v2ray'),
+  },
   'quantumult-x': {
     id: 'quantumult-x',
     name: 'QuantumultXFormatter',
@@ -366,8 +502,8 @@ export const SUBSCRIPTION_FILE_SUFFIXES: ReadonlyArray<readonly [string, Formatt
   ['_IPCIDR.yaml', formatters['yaml-ipcidr']],
   ['-shadowrocket.list', formatters.shadowrocket],
   ['-surfboard.list', formatters.surfboard],
-  ['-sing-box.json', formatters['sing-box']],
   ['-surge.list', formatters.surge],
+  ['-sing-box.json', formatters['sing-box']],
   ['-egern.list', formatters.egern],
   ['-v2ray.list', formatters.v2ray],
   ['-loon.list', formatters.loon],
@@ -408,6 +544,18 @@ export function subscriptionFileCandidates(fileName: string): Array<{ slug: stri
     }
   }
   return candidates;
+}
+
+/**
+ * The formatter a client's subscription link resolves to. Shared extensions mean
+ * this is not always the client's own formatter: Stash downloads the `.yaml`
+ * served by the `yaml` formatter, Surge Mac downloads `-surge.list` served by
+ * `surge`. The compatibility report must read that file's row, not the client id.
+ */
+function linkedFormatter(formatterId: RuleTypeSupportFormatterId): Formatter | null {
+  const formatter = formatters[formatterId as FormatterId];
+  if (!formatter) return null;
+  return subscriptionFileCandidates(`link${formatter.extension}`)[0]?.formatter ?? formatter;
 }
 
 export function subscriptionFileNamesForSlug(slug: string): string[] {

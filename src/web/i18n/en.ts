@@ -1124,13 +1124,7 @@ export const en: Messages = {
   'rulesetAccess.privateDescription': 'Only token links can pull it',
   'rulesetAccess.blockedDescription': 'Links stop working, but templates can still use these rules',
   'rulesetAccess.updatedToast': 'Access state updated',
-  'rulesetAccess.changeState': 'Change state',
   'rulesetAccess.copyDisabled': 'Blocked rules have no usable link',
-  'rulesetAccess.searchPlaceholder': 'Search rule names',
-  'rulesetAccess.filterLabel': 'Filter by access state',
-  'rulesetAccess.filterAll': 'All',
-  'rulesetAccess.emptyFilter': 'No rules match this filter',
-  'rulesetAccess.sectionEmpty': 'No rules in this section yet',
 
   // Create / Edit Rule Dialog (1.0.7)
   'ruleDialog.createTitle': 'New rule',
@@ -1218,6 +1212,11 @@ export const en: Messages = {
   'ruleDetail.expandView': 'Expand',
   'ruleDetail.collapseView': 'Collapse',
   'ruleDetail.mirrorEmpty': 'No upstream mirror rules yet',
+  'ruleDetail.compatTitle': 'Skipped in subscription output',
+  'ruleDetail.compatSubtitle':
+    'These rules are left out of the downloaded rule-set file: either the client cannot match that type, or a format shared with other clients cannot carry it. Expand to see the exact rules.',
+  'ruleDetail.compatSkippedPrefix': 'Skipped in',
+  'ruleDetail.compatSkippedMid': ' subscription output: ',
   'ruleDetail.singleAddTitle': 'Add individually',
   'ruleDetail.singleAddSubtitle': 'Custom rules are never overwritten by upstream sync',
   'ruleDetail.fieldAddress': 'Rule address',

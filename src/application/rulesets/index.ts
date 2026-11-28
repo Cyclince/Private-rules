@@ -9,8 +9,10 @@ import {
 } from '../../data/repositories';
 import {
   formatCategoryFile,
+  rulesetCompatibilityReport,
   subscriptionFileCandidates,
   type FormattedSubscriptionFile,
+  type RulesetCompatibilityEntry,
 } from '../../domain/formatters';
 import { RuleConflictIndex } from '../../domain/rules/conflicts';
 import { parseBulkImport, parseRuleInput } from '../../domain/rules/parser';
@@ -134,6 +136,15 @@ export async function getRulesetById(env: Env, categoryId: string): Promise<Rule
   const sourceById = new Map(categorySources.map((source) => [source.id, source]));
   const rulesByCategory = attachSourcesToRules(categoryRules, sourceById);
   return buildCategory(row, rulesByCategory.get(row.id) ?? [], categorySources);
+}
+
+/**
+ * Per-client compatibility report for the ruleset detail page: which rules each
+ * client would silently drop, with the exact rows (design §G).
+ */
+export async function getRulesetCompatibility(env: Env, categoryId: string): Promise<RulesetCompatibilityEntry[]> {
+  const category = await getRulesetById(env, categoryId);
+  return rulesetCompatibilityReport(category);
 }
 
 /**
