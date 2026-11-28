@@ -370,27 +370,32 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
     expect(previewSr.preview.content).toContain('[Proxy Group]');
     expect(previewSr.preview.content).toContain('[Rule]');
 
-    // Update -> check versions -> restore v1 -> rebase
+    // Update -> check snapshots (template_versions stays read-only) -> restore initial snapshot -> rebase
     const patchTplRes = await adminRequest(`/api/templates/${templateId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ description: 'updated description', note: 'v2 edit' }),
+      body: JSON.stringify({ description: 'updated description', note: 'second edit' }),
     });
     expect(patchTplRes.status).toBe(200);
 
     const versionsRes = await adminRequest(`/api/templates/${templateId}/versions`);
     expect(versionsRes.status).toBe(200);
     const versionsJson = (await versionsRes.json()) as { versions: Array<{ version: number }> };
-    expect(versionsJson.versions.map((v) => v.version)).toEqual([2, 1]);
+    expect(versionsJson.versions).toEqual([]);
 
-    const v1Res = await adminRequest(`/api/templates/${templateId}/versions/1`);
-    expect(v1Res.status).toBe(200);
+    const snapshotsRes = await adminRequest(`/api/snapshots?kind=template&objectId=${templateId}`);
+    expect(snapshotsRes.status).toBe(200);
+    const snapshotsJson = (await snapshotsRes.json()) as {
+      snapshots: Array<{ id: string; summary: string; reason: string }>;
+    };
+    expect(snapshotsJson.snapshots).toHaveLength(2);
+    expect(snapshotsJson.snapshots[0].summary).toBe('second edit');
 
-    const restoreRes = await adminRequest(`/api/templates/${templateId}/versions/1/restore`, {
+    const initialSnapshotId = snapshotsJson.snapshots[1].id;
+    const restoreSnapRes = await adminRequest(`/api/snapshots/${initialSnapshotId}/restore`, {
       method: 'POST',
-      body: JSON.stringify({ note: 'rollback to v1' }),
     });
-    expect(restoreRes.status).toBe(200);
-    expect(await restoreRes.json()).toMatchObject({ restoredFrom: 1, template: { currentVersion: 3 } });
+    expect(restoreSnapRes.status).toBe(200);
+    expect(await restoreSnapRes.json()).toMatchObject({ restored: true, kind: 'template', objectId: templateId });
 
     const rebasePreviewRes = await adminRequest(`/api/templates/${templateId}/rebase`, {
       method: 'POST',
@@ -685,7 +690,6 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
       body: JSON.stringify({
         slug: 'open-mihomo',
         templateId: template.id,
-        pinnedVersion: 1,
         clients: ['mihomo', 'stash', 'surge'],
         access: 'public',
         output: 'minimal',
@@ -881,10 +885,10 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
     expect(afterTpl.headers.get('etag')).not.toBe(etag3);
     expect(await afterTpl.text()).toContain('MATCH,DIRECT');
 
-    // Pinned public publication still compiles v1 (not DIRECT final policy)
-    const pinnedAfterTpl = await app.request('/p/open-mihomo/mihomo.yaml', {}, env);
-    expect(pinnedAfterTpl.status).toBe(200);
-    expect(await pinnedAfterTpl.text()).not.toContain('MATCH,DIRECT');
+    // Unpinned public publication also reflects the updated template (template_versions is read-only)
+    const publicAfterTpl = await app.request('/p/open-mihomo/mihomo.yaml', {}, env);
+    expect(publicAfterTpl.status).toBe(200);
+    expect(await publicAfterTpl.text()).toContain('MATCH,DIRECT');
 
     // Public/node-binding mutual exclusion rules (design §14):
     // 1) Switching a bound token publication to public -> 400 VALIDATION_FAILED
@@ -1017,7 +1021,11 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
     expect((await tgRequest('/api/templates')).status).toBe(200);
     expect((await tgRequest(`/api/templates/${template.id}`)).status).toBe(200);
     expect((await tgRequest(`/api/templates/${template.id}/versions`)).status).toBe(200);
-    expect((await tgRequest(`/api/templates/${template.id}/versions/1`)).status).toBe(200);
+    const tgSnapsRes = await tgRequest(`/api/snapshots?kind=template&objectId=${template.id}`);
+    expect(tgSnapsRes.status).toBe(200);
+    const tgSnapsJson = (await tgSnapsRes.json()) as { snapshots: Array<{ id: string }> };
+    const tgSnapId = tgSnapsJson.snapshots[0].id;
+    expect((await tgRequest(`/api/snapshots/${tgSnapId}/diff?against=current`)).status).toBe(200);
     expect((await tgRequest('/api/publications')).status).toBe(200);
     expect((await tgRequest(`/api/publications/${publication.id}`)).status).toBe(200);
     expect((await tgRequest(`/api/templates/${template.id}/lint`, { method: 'POST', body: '{}' })).status).toBe(200);
@@ -1063,6 +1071,8 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
         { method: 'POST', body: JSON.stringify({ format: 'mihomo-yaml', content: 'rules: [MATCH,DIRECT]' }) },
       ],
       [`/api/templates/${template.id}/versions/1/restore`, { method: 'POST', body: '{}' }],
+      [`/api/snapshots/${tgSnapId}/restore`, { method: 'POST', body: '{}' }],
+      [`/api/snapshots/${tgSnapId}/pin`, { method: 'POST', body: JSON.stringify({ pinned: true }) }],
       [
         '/api/publications',
         {

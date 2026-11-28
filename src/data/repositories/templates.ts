@@ -122,53 +122,38 @@ export class TemplatesRepository {
     return rows[0] ? mapTemplateRow(rows[0]) : null;
   }
 
-  /**
-   * Atomically creates a template and its initial version snapshot (`v1`) in a
-   * single D1/SQLite batch.
-   */
-  async createWithVersion(input: {
-    template: NewTemplateRow;
-    resolvedBody: TemplateBody;
-    note?: string;
-  }): Promise<void> {
-    const version = input.template.currentVersion ?? 1;
-    const hints: InferComplexityHints = { slug: input.template.slug };
-    const normalizedBaseBody = normalizeBodyJsonForStorage(input.template.baseBody, hints);
-    const normalizedResolvedBody = serializeTemplateBodyForStorage(input.resolvedBody, hints);
-    await this.rawDb.batch([
-      this.rawDb
-        .prepare(
-          `INSERT INTO templates
-            (id, slug, name, description, base_kind, base_source_url, base_body, overlay, current_version, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          input.template.id,
-          input.template.slug,
-          input.template.name,
-          input.template.description ?? '',
-          input.template.baseKind,
-          input.template.baseSourceUrl ?? null,
-          normalizedBaseBody,
-          input.template.overlay ?? '[]',
-          version,
-          input.template.createdAt,
-          input.template.updatedAt,
-        ),
-      this.rawDb
-        .prepare(
-          `INSERT INTO template_versions (template_id, version, resolved_body, note, created_at)
-           VALUES (?, ?, ?, ?, ?)`,
-        )
-        .bind(input.template.id, version, normalizedResolvedBody, input.note ?? '', input.template.createdAt),
-    ]);
+  /** Creates a template row (`template_versions` is read-only since beta.4 P1a). */
+  async create(template: NewTemplateRow): Promise<void> {
+    const hints: InferComplexityHints = { slug: template.slug };
+    const normalizedBaseBody = normalizeBodyJsonForStorage(template.baseBody, hints);
+    await this.rawDb
+      .prepare(
+        `INSERT INTO templates
+          (id, slug, name, description, base_kind, base_source_url, base_body, overlay, current_version, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        template.id,
+        template.slug,
+        template.name,
+        template.description ?? '',
+        template.baseKind,
+        template.baseSourceUrl ?? null,
+        normalizedBaseBody,
+        template.overlay ?? '[]',
+        template.currentVersion ?? 1,
+        template.createdAt,
+        template.updatedAt,
+      )
+      .run();
   }
 
   /**
-   * Atomically updates a template, appends a new `template_versions` snapshot,
-   * and prunes older versions beyond `maxVersions` (default 50, design §8.3).
+   * Updates a template row without modifying `current_version` or writing
+   * `template_versions` (both are read-only since beta.4 P1a; callers record
+   * timestamp snapshots via `src/application/snapshots`).
    */
-  async saveWithNewVersion(input: {
+  async saveSnapshotState(input: {
     id: string;
     slug: string;
     name: string;
@@ -177,54 +162,28 @@ export class TemplatesRepository {
     baseSourceUrl: string | null;
     baseBody: string;
     overlay: string;
-    version: number;
-    resolvedBody: TemplateBody;
-    note: string;
     updatedAt: string;
-    maxVersions?: number;
   }): Promise<void> {
-    const retention = Math.max(1, input.maxVersions ?? TEMPLATE_VERSION_RETENTION);
     const hints: InferComplexityHints = { slug: input.slug };
     const normalizedBaseBody = normalizeBodyJsonForStorage(input.baseBody, hints);
-    const normalizedResolvedBody = serializeTemplateBodyForStorage(input.resolvedBody, hints);
-    await this.rawDb.batch([
-      this.rawDb
-        .prepare(
-          `UPDATE templates
-           SET slug = ?, name = ?, description = ?, base_kind = ?, base_source_url = ?, base_body = ?, overlay = ?, current_version = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .bind(
-          input.slug,
-          input.name,
-          input.description,
-          input.baseKind,
-          input.baseSourceUrl,
-          normalizedBaseBody,
-          input.overlay,
-          input.version,
-          input.updatedAt,
-          input.id,
-        ),
-      this.rawDb
-        .prepare(
-          `INSERT INTO template_versions (template_id, version, resolved_body, note, created_at)
-           VALUES (?, ?, ?, ?, ?)`,
-        )
-        .bind(input.id, input.version, normalizedResolvedBody, input.note, input.updatedAt),
-      this.rawDb
-        .prepare(
-          `DELETE FROM template_versions
-           WHERE template_id = ?
-             AND version NOT IN (
-               SELECT version FROM template_versions
-               WHERE template_id = ?
-               ORDER BY version DESC
-               LIMIT ?
-             )`,
-        )
-        .bind(input.id, input.id, retention),
-    ]);
+    await this.rawDb
+      .prepare(
+        `UPDATE templates
+         SET slug = ?, name = ?, description = ?, base_kind = ?, base_source_url = ?, base_body = ?, overlay = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .bind(
+        input.slug,
+        input.name,
+        input.description,
+        input.baseKind,
+        input.baseSourceUrl,
+        normalizedBaseBody,
+        input.overlay,
+        input.updatedAt,
+        input.id,
+      )
+      .run();
   }
 
   async listVersions(templateId: string, limit = TEMPLATE_VERSION_RETENTION): Promise<TemplateVersionSummary[]> {

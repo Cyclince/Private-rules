@@ -403,6 +403,7 @@ export const publications = sqliteTable(
       .notNull()
       .references(() => templates.id),
     pinnedVersion: integer('pinned_version'),
+    pinnedSnapshotId: text('pinned_snapshot_id').references(() => snapshots.id, { onDelete: 'restrict' }),
     clients: text('clients').notNull(),
     access: text('access').notNull().default('token'),
     output: text('output'),
@@ -443,6 +444,49 @@ export const nodeSnapshots = sqliteTable(
   (table) => [primaryKey({ columns: [table.publicationId, table.slotId] })],
 );
 
+// ---------------------------------------------------------------------------
+// 1.1.0-beta.4 building blocks & timestamp snapshots (P1a)
+// ---------------------------------------------------------------------------
+
+export const nodePools = sqliteTable('node_pools', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  icon: text('icon'),
+  body: text('body').notNull(),
+  origin: text('origin').notNull().default('user'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const builtinEdits = sqliteTable(
+  'builtin_edits',
+  {
+    kind: text('kind').notNull(),
+    key: text('key').notNull(),
+    ops: text('ops').notNull(),
+    baseFingerprint: text('base_fingerprint').notNull(),
+    baseBody: text('base_body').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.kind, table.key] })],
+);
+
+export const snapshots = sqliteTable(
+  'snapshots',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').notNull(),
+    objectId: text('object_id').notNull(),
+    createdAt: text('created_at').notNull(),
+    reason: text('reason').notNull(),
+    summary: text('summary').notNull().default(''),
+    body: text('body').notNull(),
+    pinned: integer('pinned').notNull().default(0),
+  },
+  (table) => [index('idx_snapshots_object_created').on(table.kind, table.objectId, table.createdAt)],
+);
+
 export const schema = {
   categories,
   rules,
@@ -471,4 +515,7 @@ export const schema = {
   publications,
   nodeBindings,
   nodeSnapshots,
+  nodePools,
+  builtinEdits,
+  snapshots,
 };

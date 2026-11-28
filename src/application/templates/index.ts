@@ -7,6 +7,7 @@ import {
 } from '../../data/repositories';
 import { summarizeRulesetBehaviors } from '../../domain/formatters';
 import { id, slugify } from '../../domain/rules/slug';
+import { diffSnapshotObjects, summarizeChangedFields } from '../../domain/snapshots';
 import {
   applyOverlay,
   buildDefaultIconPack,
@@ -57,6 +58,7 @@ import type { Env } from '../../types';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
 import { now } from '../rulesets';
+import { recordSnapshot } from '../snapshots';
 
 export const SUPPORTED_COMPILER_CLIENTS = new Set<TemplateClientId>(SUPPORTED_TEMPLATE_CLIENTS);
 
@@ -366,22 +368,27 @@ export async function createTemplate(
   const timestamp = now();
 
   const repos = createRepositories(env.DB);
-  await repos.templates.createWithVersion({
-    template: {
-      id: templateId,
-      slug,
-      name,
-      description,
-      baseKind,
-      baseSourceUrl: input.baseSourceUrl ?? null,
-      baseBody: JSON.stringify(baseBody),
-      overlay: JSON.stringify(overlay),
-      currentVersion: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    resolvedBody,
-    note: input.note?.trim() || '初始版本',
+  await repos.templates.create({
+    id: templateId,
+    slug,
+    name,
+    description,
+    baseKind,
+    baseSourceUrl: input.baseSourceUrl ?? null,
+    baseBody: JSON.stringify(baseBody),
+    overlay: JSON.stringify(overlay),
+    currentVersion: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+
+  await recordSnapshot(env, {
+    kind: 'template',
+    objectId: templateId,
+    reason: 'save',
+    body: resolvedBody,
+    summary: input.note?.trim() || '初始创建',
+    createdAt: timestamp,
   });
 
   const template = await repos.templates.findById(templateId);
@@ -432,10 +439,15 @@ export async function updateTemplate(
   assertValidModuleCombination(applied.resolved);
   const nextResolvedBody = prepareTemplateBodyForStorage(applied.resolved, { slug: nextSlug });
 
-  const nextVersion = existing.currentVersion + 1;
+  const previousResolvedBody = applyOverlay(existing.baseBody, existing.overlay).resolved;
+  const changedFields = diffSnapshotObjects(previousResolvedBody, nextResolvedBody).changedFields;
+  if (nextName !== existing.name) changedFields.unshift('name');
+  if (nextDescription !== existing.description) changedFields.unshift('description');
+  if (nextSlug !== existing.slug) changedFields.unshift('slug');
+
   const timestamp = now();
 
-  await repos.templates.saveWithNewVersion({
+  await repos.templates.saveSnapshotState({
     id: existing.id,
     slug: nextSlug,
     name: nextName,
@@ -444,11 +456,16 @@ export async function updateTemplate(
     baseSourceUrl: nextBaseSourceUrl,
     baseBody: JSON.stringify(nextBaseBody),
     overlay: JSON.stringify(nextOverlay),
-    version: nextVersion,
-    resolvedBody: nextResolvedBody,
-    note: patch.note?.trim() ?? '',
     updatedAt: timestamp,
-    maxVersions: TEMPLATE_VERSION_RETENTION,
+  });
+
+  await recordSnapshot(env, {
+    kind: 'template',
+    objectId: existing.id,
+    reason: 'save',
+    body: nextResolvedBody,
+    summary: patch.note?.trim() || summarizeChangedFields(changedFields),
+    createdAt: timestamp,
   });
 
   const template = await repos.templates.findById(existing.id);
@@ -458,14 +475,14 @@ export async function updateTemplate(
   const lint = lintTemplate({
     body: nextResolvedBody,
     cards,
-    previousBody: applyOverlay(existing.baseBody, existing.overlay).resolved,
+    previousBody: previousResolvedBody,
     catalogIndex,
   });
 
   return {
     template,
     resolvedBody: nextResolvedBody,
-    version: nextVersion,
+    version: template.currentVersion,
     overlayConflicts: applied.conflicts,
     lint,
   };
@@ -571,22 +588,27 @@ export async function importTemplate(
 
   const storedImportedBody = prepareTemplateBodyForStorage(imported.body, { slug });
 
-  await repos.templates.createWithVersion({
-    template: {
-      id: templateId,
-      slug,
-      name: templateName,
-      description: input.description ?? `导入自 ${input.format}`,
-      baseKind: imported.baseKind,
-      baseSourceUrl: input.sourceUrl?.trim() || null,
-      baseBody: JSON.stringify(storedImportedBody),
-      overlay: '[]',
-      currentVersion: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    resolvedBody: storedImportedBody,
-    note: input.note?.trim() || `导入 ${input.format}`,
+  await repos.templates.create({
+    id: templateId,
+    slug,
+    name: templateName,
+    description: input.description ?? `导入自 ${input.format}`,
+    baseKind: imported.baseKind,
+    baseSourceUrl: input.sourceUrl?.trim() || null,
+    baseBody: JSON.stringify(storedImportedBody),
+    overlay: '[]',
+    currentVersion: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+
+  await recordSnapshot(env, {
+    kind: 'template',
+    objectId: templateId,
+    reason: 'import',
+    body: storedImportedBody,
+    summary: input.note?.trim() || `导入 ${input.format}`,
+    createdAt: timestamp,
   });
 
   const template = await repos.templates.findById(templateId);
@@ -664,12 +686,13 @@ export async function rebaseTemplate(
   }
 
   assertValidModuleCombination(finalResolved);
-  const nextVersion = existing.currentVersion + 1;
+  const previousResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
   const timestamp = now();
   const storedBaseBody = prepareTemplateBodyForStorage(normalizedBaseBody, { slug: existing.slug });
   const storedResolvedBody = prepareTemplateBodyForStorage(finalResolved, { slug: existing.slug });
+  const changedFields = diffSnapshotObjects(previousResolved, storedResolvedBody).changedFields;
 
-  await repos.templates.saveWithNewVersion({
+  await repos.templates.saveSnapshotState({
     id: existing.id,
     slug: existing.slug,
     name: existing.name,
@@ -678,11 +701,16 @@ export async function rebaseTemplate(
     baseSourceUrl: newBaseSourceUrl,
     baseBody: JSON.stringify(storedBaseBody),
     overlay: JSON.stringify(nextOverlay),
-    version: nextVersion,
-    resolvedBody: storedResolvedBody,
-    note: input.note?.trim() || '底稿更新（Rebase）',
     updatedAt: timestamp,
-    maxVersions: TEMPLATE_VERSION_RETENTION,
+  });
+
+  await recordSnapshot(env, {
+    kind: 'template',
+    objectId: existing.id,
+    reason: 'save',
+    body: storedResolvedBody,
+    summary: input.note?.trim() || summarizeChangedFields(changedFields),
+    createdAt: timestamp,
   });
 
   const template = await repos.templates.findById(existing.id);
@@ -692,7 +720,7 @@ export async function rebaseTemplate(
     applied: true,
     template,
     resolvedBody: storedResolvedBody,
-    version: nextVersion,
+    version: template.currentVersion,
     diff: rebaseResult.diff,
     conflicts: finalConflicts,
   };
@@ -735,11 +763,21 @@ export async function restoreTemplateVersion(
   const target = await repos.templates.findVersion(templateId, version);
   if (!target) throw new AppError('NOT_FOUND', `模板版本 v${version} 不存在。`);
 
-  const nextVersion = existing.currentVersion + 1;
+  const currentResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
+  const preRestoreTimestamp = now();
+  await recordSnapshot(env, {
+    kind: 'template',
+    objectId: existing.id,
+    reason: 'save',
+    body: currentResolved,
+    summary: '还原前自动保存',
+    createdAt: preRestoreTimestamp,
+  });
+
   const timestamp = now();
   const restoredBody = structuredClone(target.resolvedBody);
 
-  await repos.templates.saveWithNewVersion({
+  await repos.templates.saveSnapshotState({
     id: existing.id,
     slug: existing.slug,
     name: existing.name,
@@ -748,11 +786,16 @@ export async function restoreTemplateVersion(
     baseSourceUrl: existing.baseSourceUrl ?? null,
     baseBody: JSON.stringify(restoredBody),
     overlay: '[]',
-    version: nextVersion,
-    resolvedBody: restoredBody,
-    note: note?.trim() || `恢复自版本 v${version}`,
     updatedAt: timestamp,
-    maxVersions: TEMPLATE_VERSION_RETENTION,
+  });
+
+  await recordSnapshot(env, {
+    kind: 'template',
+    objectId: existing.id,
+    reason: 'restore',
+    body: restoredBody,
+    summary: note?.trim() || `还原自 ${target.createdAt}`,
+    createdAt: timestamp,
   });
 
   const template = await repos.templates.findById(existing.id);
@@ -761,7 +804,7 @@ export async function restoreTemplateVersion(
   return {
     template,
     resolvedBody: restoredBody,
-    version: nextVersion,
+    version: template.currentVersion,
     restoredFrom: version,
   };
 }

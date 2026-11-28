@@ -21,6 +21,16 @@ type BackupValidationSummary = {
   preservesExistingTemplatesAndCards: boolean;
 };
 
+export function formatBackupFilename(date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const y = date.getFullYear();
+  const m = pad(date.getMonth() + 1);
+  const d = pad(date.getDate());
+  const hh = pad(date.getHours());
+  const mm = pad(date.getMinutes());
+  return `private-rules-backup-${y}-${m}-${d}-${hh}${mm}.json`;
+}
+
 export function BackupTab() {
   const { t, locale } = useI18n();
   const { notify } = useToast();
@@ -44,7 +54,7 @@ export function BackupTab() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `private-rules-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.download = formatBackupFilename();
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();

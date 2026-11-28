@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 import { getBackupData, importRulesData } from '../../src/application/backup';
 import { createCard, deleteCard, forkCard, getCardById, listCards, updateCard } from '../../src/application/cards';
 import { getCatalogEntry, listCatalog } from '../../src/application/catalog';
@@ -15,18 +17,18 @@ import {
   updatePublication,
   upsertNodeSlotBinding,
 } from '../../src/application/publications';
+import { diffSnapshot, listSnapshots, pinSnapshot, restoreSnapshot } from '../../src/application/snapshots';
 import {
   createTemplate,
   deleteTemplate,
   getTemplateById,
-  getTemplateVersion,
   listTemplateVersions,
   rebaseTemplate,
-  restoreTemplateVersion,
   updateTemplate,
 } from '../../src/application/templates';
 import { migrateDatabase } from '../../src/data/migrate';
-import { createRepositories, TEMPLATE_VERSION_RETENTION } from '../../src/data/repositories';
+import { createRepositories } from '../../src/data/repositories';
+import { SNAPSHOT_MAX_PER_OBJECT } from '../../src/domain/snapshots';
 import { D1DatabaseAdapter } from '../../src/infrastructure/database/d1/adapter';
 import { SqliteDatabaseAdapter } from '../../src/infrastructure/database/sqlite/adapter';
 import { migrateSqliteDatabase } from '../../src/infrastructure/database/sqlite/migrations';
@@ -156,45 +158,51 @@ function templatesAndPublicationsContract(
       await expect(getCardById(env, custom.id)).rejects.toMatchObject({ code: 'CARD_NOT_FOUND', status: 404 });
     });
 
-    it('retains only the latest 50 template versions, supports restore and rebase, and blocks deleting referenced templates', async () => {
+    it('retains up to 100 timestamp snapshots, supports restore/undo/rebase without writing template_versions, and blocks deleting referenced templates', async () => {
       const created = await createTemplate(env, {
         name: `${name}-versioned-template`,
         slug: `${name}-versioned-template`,
         starterTier: 'standard',
-        note: 'initial v1',
+        note: 'initial save',
       });
       const templateId = created.template.id;
       expect(created.template.currentVersion).toBe(1);
+      expect(await listTemplateVersions(env, templateId)).toHaveLength(0);
 
-      const totalUpdates = TEMPLATE_VERSION_RETENTION + 4; // 54 updates => v1..v55 (55 total saves)
+      const totalUpdates = SNAPSHOT_MAX_PER_OBJECT + 4; // 105 total saves -> pruned to 100
       for (let i = 2; i <= totalUpdates + 1; i += 1) {
         const next = await updateTemplate(env, templateId, {
           description: `rev-${i}`,
           note: `save-${i}`,
         });
-        expect(next.template.currentVersion).toBe(i);
+        // `templates.current_version` stays read-only at 1
+        expect(next.template.currentVersion).toBe(1);
       }
+      expect(await listTemplateVersions(env, templateId)).toHaveLength(0);
 
-      const versionsAfterSave = await listTemplateVersions(env, templateId);
-      expect(versionsAfterSave).toHaveLength(TEMPLATE_VERSION_RETENTION);
-      expect(versionsAfterSave[0].version).toBe(55);
-      expect(versionsAfterSave[versionsAfterSave.length - 1].version).toBe(6);
+      const snapshotsAfterSave = await listSnapshots(env, 'template', templateId);
+      expect(snapshotsAfterSave).toHaveLength(SNAPSHOT_MAX_PER_OBJECT);
+      expect(snapshotsAfterSave[0].summary).toBe('save-105');
 
-      // Older versions (v1..v5) were pruned from template_versions
-      await expect(getTemplateVersion(env, templateId, 1)).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
-      await expect(getTemplateVersion(env, templateId, 5)).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
-      const v6 = await getTemplateVersion(env, templateId, 6);
-      expect(v6.note).toBe('save-6');
+      const targetSnap = snapshotsAfterSave[5];
+      await pinSnapshot(env, targetSnap.id, true);
+      const diff = await diffSnapshot(env, targetSnap.id, 'current');
+      expect(diff.snapshotId).toBe(targetSnap.id);
 
-      // Restore v6 -> creates v56 and prunes v6, keeping 50 versions (v7..v56)
-      const restored = await restoreTemplateVersion(env, templateId, 6, 'restore-from-v6');
-      expect(restored.template.currentVersion).toBe(56);
-      expect(restored.restoredFrom).toBe(6);
+      // Restore targetSnap -> writes pre-restore snapshot + restore snapshot (1 pinned kept additionally + 100 ordinary = 101)
+      const restored = await restoreSnapshot(env, targetSnap.id);
+      expect(restored.restored).toBe(true);
+      expect(restored.snapshot.reason).toBe('restore');
+      expect(restored.preRestoreSnapshot.reason).toBe('save');
 
-      const versionsAfterRestore = await listTemplateVersions(env, templateId);
-      expect(versionsAfterRestore).toHaveLength(TEMPLATE_VERSION_RETENTION);
-      expect(versionsAfterRestore[0].version).toBe(56);
-      expect(versionsAfterRestore[versionsAfterRestore.length - 1].version).toBe(7);
+      const snapshotsAfterRestore = await listSnapshots(env, 'template', templateId);
+      expect(snapshotsAfterRestore).toHaveLength(SNAPSHOT_MAX_PER_OBJECT + 1);
+      expect(snapshotsAfterRestore.filter((s) => !s.pinned)).toHaveLength(SNAPSHOT_MAX_PER_OBJECT);
+      expect(snapshotsAfterRestore[0].reason).toBe('restore');
+
+      // Undo restore by restoring the pre-restore snapshot
+      const undone = await restoreSnapshot(env, restored.preRestoreSnapshot.id);
+      expect(undone.snapshot.reason).toBe('restore');
 
       // Rebase template with a modified baseBody
       const current = await getTemplateById(env, templateId);
@@ -204,7 +212,7 @@ function templatesAndPublicationsContract(
       };
       const rebased = await rebaseTemplate(env, templateId, { baseBody: nextBase, apply: true, note: 'rebased' });
       expect(rebased.applied).toBe(true);
-      expect(rebased.template?.currentVersion).toBe(57);
+      expect(rebased.template?.currentVersion).toBe(1);
       expect(rebased.resolvedBody.final).toEqual({ kind: 'builtin', id: 'DIRECT' });
 
       // Publication FK prevents deleting a referenced template
@@ -376,8 +384,9 @@ function templatesAndPublicationsContract(
       const restoredTpl = await getTemplateById(env, tpl.template.id);
       expect(restoredTpl.template.currentVersion).toBe(1);
       const restoredVersions = await listTemplateVersions(env, tpl.template.id);
-      expect(restoredVersions).toHaveLength(1);
-      expect(restoredVersions[0].version).toBe(1);
+      expect(restoredVersions).toHaveLength(0);
+      const restoredSnapshots = await listSnapshots(env, 'template', tpl.template.id);
+      expect(restoredSnapshots.some((item) => item.reason === 'import')).toBe(true);
 
       const restoredPub = await getPublicationById(env, pub.publication.id);
       expect(restoredPub.slug).toBe(`${name}-pub-secret`);

@@ -893,7 +893,7 @@ export const zhTW: Messages = {
   'apiKeys.lastUsed': '最近使用',
   'apiKeys.neverUsed': '尚未使用',
   'apiKeys.createdAt': '建立時間',
-  'backup.exportTitle': '匯出設定備份 (v2)',
+  'backup.exportTitle': '匯出設定備份',
   'backup.exportDesc': '匯出設定、規則集（含手工規則與來源設定）、應用元件、模板與釋出設定（不含節點金鑰）。',
   'backup.exportBtn': '匯出 JSON 備份',
   'backup.exportedToast': '備份已匯出',

@@ -7,8 +7,14 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { Miniflare } from 'miniflare';
 import { describe, expect, it, vi } from 'vitest';
 import { ensureDatabaseMigrated, migrateDatabase } from '../../src/data/migrate';
+import { loadCachedIconPackEntries, updateTemplate } from '../../src/application/templates';
+import { BUILTIN_CARDS } from '../../src/builtin/cards';
+import { BUILTIN_CATALOG } from '../../src/builtin/catalog';
+import { compileMihomo } from '../../src/domain/templates/compilers';
+import type { TemplateBody } from '../../src/shared/schemas/template';
 import {
   BASELINE_MIGRATION_NAME,
+  BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
   INITIAL_1_1_0_MIGRATION_NAME,
   MIGRATIONS,
   PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
@@ -56,6 +62,9 @@ const NEW_1_1_0_TABLES = [
   'publications',
   'node_bindings',
   'node_snapshots',
+  'node_pools',
+  'builtin_edits',
+  'snapshots',
 ] as const;
 
 function makeEnv(db: Env['DB'], runtime: 'node' | 'cloudflare'): Env {
@@ -233,6 +242,7 @@ describe('1.1.0 schema and migrations', () => {
         INITIAL_1_1_0_MIGRATION_NAME,
         SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
         PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
+        BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
       ]);
 
       const orm = drizzle(db.native, { schema });
@@ -289,6 +299,7 @@ describe('1.1.0 schema and migrations', () => {
           INITIAL_1_1_0_MIGRATION_NAME,
           SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
           PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
+          BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
         ]);
         expect(firstRun.backupPath).toBe(`${dbPath}.bak-1.0.x`);
 
@@ -369,6 +380,7 @@ describe('1.1.0 schema and migrations', () => {
           expect(d1Names.has(INITIAL_1_1_0_MIGRATION_NAME)).toBe(true);
           expect(d1Names.has(SOURCE_COVERAGE_DEDUP_MIGRATION_NAME)).toBe(true);
           expect(d1Names.has(PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME)).toBe(true);
+          expect(d1Names.has(BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME)).toBe(true);
         }
 
         const afterSubscriptions = await captureSubscriptions(env, expectedPaths);
@@ -516,11 +528,15 @@ describe('1.1.0 schema and migrations', () => {
       );
       expect(colsBefore.has('coverage_dedup')).toBe(false);
 
-      // Startup auto-applies 0002 and 0003 without touching 0000/0001 or treating as 1.0.x legacy
+      // Startup auto-applies 0002, 0003, and 0004 without touching 0000/0001 or treating as 1.0.x legacy
       const firstRun = await migrateSqliteDatabase(db);
       expect(firstRun).toEqual({
         upgradedFromLegacy: false,
-        applied: [SOURCE_COVERAGE_DEDUP_MIGRATION_NAME, PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME],
+        applied: [
+          SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
+          PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
+          BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+        ],
       });
 
       const colsAfter = new Set(
@@ -541,14 +557,22 @@ describe('1.1.0 schema and migrations', () => {
       // Subsequent startup is a no-op
       expect(await migrateSqliteDatabase(db)).toEqual({ upgradedFromLegacy: false, applied: [] });
 
-      // Reentrancy: if 0002 and 0003 are re-executed when the columns already exist, shouldSkipReentrantStatement skips ALTER cleanly
+      // Reentrancy: if 0002, 0003, and 0004 are re-executed when columns/tables already exist, shouldSkipReentrantStatement + IF NOT EXISTS skip cleanly
       db.native
-        .prepare('DELETE FROM _schema_migrations WHERE name IN (?, ?)')
-        .run(SOURCE_COVERAGE_DEDUP_MIGRATION_NAME, PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME);
+        .prepare('DELETE FROM _schema_migrations WHERE name IN (?, ?, ?)')
+        .run(
+          SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
+          PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
+          BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+        );
       const reentrantRun = await migrateSqliteDatabase(db);
       expect(reentrantRun).toEqual({
         upgradedFromLegacy: false,
-        applied: [SOURCE_COVERAGE_DEDUP_MIGRATION_NAME, PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME],
+        applied: [
+          SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
+          PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
+          BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+        ],
       });
       expect(db.native.prepare('SELECT coverage_dedup FROM category_sources WHERE id = ?').get('src_pre0002')).toEqual({
         coverage_dedup: 0,
@@ -577,5 +601,265 @@ describe('1.1.0 schema and migrations', () => {
       db.close();
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  describe.each(['sqlite', 'd1'] as const)('beta.3 -> 0004 migration (%s)', (runtime) => {
+    it('backfills template_versions into snapshots deterministically, stays reentrant, and keeps compiled output byte-identical', async () => {
+      const cleanup: Array<() => Promise<void>> = [];
+      let db: Env['DB'];
+      if (runtime === 'sqlite') {
+        const dir = await mkdtemp(join(tmpdir(), 'private-rules-0004-sqlite-'));
+        const sqlite = new SqliteDatabaseAdapter(join(dir, 'beta3.db'));
+        db = sqlite;
+        cleanup.push(async () => {
+          sqlite.close();
+          await rm(dir, { recursive: true, force: true });
+        });
+      } else {
+        const mf = new Miniflare({
+          modules: true,
+          script: 'export default { fetch() { return new Response("ok") } }',
+          d1Databases: ['DB'],
+        });
+        db = new D1DatabaseAdapter(await mf.getD1Database('DB'));
+        cleanup.push(async () => {
+          await mf.dispose();
+        });
+      }
+
+      try {
+        // Seed a beta.3 database with migrations 0000..0003 applied
+        await db
+          .prepare('CREATE TABLE IF NOT EXISTS _schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
+          .run();
+        const beta3Migrations = MIGRATIONS.filter((entry) => entry.name !== BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME);
+        for (const migration of beta3Migrations) {
+          for (const stmt of migration.sql
+            .split(/\r?\n/)
+            .filter((line) => !line.trim().startsWith('--'))
+            .join('\n')
+            .split(';')
+            .map((s) => s.trim())
+            .filter(Boolean)) {
+            await db.prepare(stmt).run();
+          }
+          await db
+            .prepare('INSERT INTO _schema_migrations (name, applied_at) VALUES (?, ?)')
+            .bind(migration.name, '2026-11-27T00:00:00.000Z')
+            .run();
+        }
+
+        const sampleBody = {
+          slots: [{ id: 'slot-main', name: '主力机场', excludeInfo: true, udp: true }],
+          pools: [
+            {
+              id: 'pool-hk',
+              name: '香港节点',
+              kind: 'region',
+              region: 'HK',
+              type: 'url-test',
+              sources: 'all',
+              hidden: true,
+            },
+          ],
+          complexity: 'advanced',
+          cards: [
+            { cardId: 'auto-select', enabled: true },
+            { cardId: 'proxy-select', enabled: true },
+            { cardId: 'domestic-direct', enabled: true },
+            { cardId: 'final-fallback', enabled: true },
+          ],
+          groupMode: 'select',
+          final: { kind: 'card', cardId: 'final-fallback' },
+          output: 'full',
+          dns: { mode: 'fake-ip' },
+          modules: [],
+        };
+        const v1Body = JSON.stringify({ ...sampleBody, final: { kind: 'builtin', id: 'DIRECT' } });
+        const v2Body = JSON.stringify(sampleBody);
+
+        await db
+          .prepare(
+            `INSERT INTO templates
+              (id, slug, name, description, base_kind, base_source_url, base_body, overlay, current_version, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            'tpl_beta3',
+            'beta3-tpl',
+            'Beta3 Template',
+            '',
+            'builtin',
+            null,
+            v2Body,
+            '[]',
+            2,
+            '2026-11-20T00:00:00.000Z',
+            '2026-11-21T00:00:00.000Z',
+          )
+          .run();
+        await db
+          .prepare(
+            `INSERT INTO template_versions (template_id, version, resolved_body, note, created_at)
+             VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            'tpl_beta3',
+            1,
+            v1Body,
+            '初始版本',
+            '2026-11-20T00:00:00.000Z',
+            'tpl_beta3',
+            2,
+            v2Body,
+            '切换到完整模式',
+            '2026-11-21T00:00:00.000Z',
+          )
+          .run();
+        await db
+          .prepare(
+            `INSERT INTO publications
+              (id, slug, template_id, pinned_version, clients, access, output, experimental_full_config, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            'pub_beta3',
+            'beta3-pub',
+            'tpl_beta3',
+            null,
+            '["mihomo"]',
+            'public',
+            'full',
+            0,
+            '2026-11-21T00:00:00.000Z',
+            '2026-11-21T00:00:00.000Z',
+            'pub_beta3_pinned',
+            'beta3-pinned',
+            'tpl_beta3',
+            1,
+            '["mihomo"]',
+            'public',
+            'full',
+            0,
+            '2026-11-21T00:00:00.000Z',
+            '2026-11-21T00:00:00.000Z',
+          )
+          .run();
+
+        const env = makeEnv(db, runtime === 'sqlite' ? 'node' : 'cloudflare');
+        const app = createApp();
+        const iconPack = await loadCachedIconPackEntries(env);
+        const beforeYaml = compileMihomo({
+          body: JSON.parse(v2Body) as TemplateBody,
+          cards: BUILTIN_CARDS,
+          templateName: 'Beta3 Template',
+          generatedAt: '2026-11-21T00:00:00.000Z',
+          output: 'full',
+          catalogIndex: BUILTIN_CATALOG,
+          baseUrl: 'http://localhost',
+          iconPack,
+        }).content;
+        const beforePinnedYaml = compileMihomo({
+          body: JSON.parse(v1Body) as TemplateBody,
+          cards: BUILTIN_CARDS,
+          templateName: 'Beta3 Template',
+          generatedAt: '2026-11-20T00:00:00.000Z',
+          output: 'full',
+          catalogIndex: BUILTIN_CATALOG,
+          baseUrl: 'http://localhost',
+          iconPack,
+        }).content;
+        expect(beforePinnedYaml).toContain('MATCH,DIRECT');
+
+        // Run 0004 migration
+        const firstRun = await migrateDatabase(db);
+        expect(firstRun).toEqual({
+          upgradedFromLegacy: false,
+          applied: [BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME],
+        });
+
+        // Compiled publication output (unpinned and pinned) is byte-for-byte identical after 0004
+        const afterRes = await app.request('/p/beta3-pub/mihomo.yaml', {}, env);
+        expect(afterRes.status).toBe(200);
+        expect(await afterRes.text()).toBe(beforeYaml);
+
+        const afterPinnedRes = await app.request('/p/beta3-pinned/mihomo.yaml', {}, env);
+        expect(afterPinnedRes.status).toBe(200);
+        expect(await afterPinnedRes.text()).toBe(beforePinnedYaml);
+
+        // pinned_version was backfilled into pinned_snapshot_id
+        expect(
+          await db
+            .prepare('SELECT pinned_version, pinned_snapshot_id FROM publications WHERE id = ?')
+            .bind('pub_beta3_pinned')
+            .first<{ pinned_version: number | null; pinned_snapshot_id: string | null }>(),
+        ).toEqual({ pinned_version: 1, pinned_snapshot_id: 'tv:tpl_beta3:1' });
+
+        // template_versions rows are copied deterministically into snapshots
+        const snaps = await db
+          .prepare(
+            'SELECT id, kind, object_id, created_at, reason, summary, body, pinned FROM snapshots ORDER BY created_at ASC',
+          )
+          .all<{
+            id: string;
+            kind: string;
+            object_id: string;
+            created_at: string;
+            reason: string;
+            summary: string;
+            body: string;
+            pinned: number;
+          }>();
+        expect(snaps.results).toEqual([
+          {
+            id: 'tv:tpl_beta3:1',
+            kind: 'template',
+            object_id: 'tpl_beta3',
+            created_at: '2026-11-20T00:00:00.000Z',
+            reason: 'migrate',
+            summary: '初始版本',
+            body: v1Body,
+            pinned: 0,
+          },
+          {
+            id: 'tv:tpl_beta3:2',
+            kind: 'template',
+            object_id: 'tpl_beta3',
+            created_at: '2026-11-21T00:00:00.000Z',
+            reason: 'migrate',
+            summary: '切换到完整模式',
+            body: v2Body,
+            pinned: 0,
+          },
+        ]);
+
+        // Reentrancy: delete 0004 tracking row and re-run -> zero errors, zero duplicate rows
+        await db
+          .prepare('DELETE FROM _schema_migrations WHERE name = ?')
+          .bind(BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME)
+          .run();
+        const reentrantRun = await migrateDatabase(db);
+        expect(reentrantRun).toEqual({
+          upgradedFromLegacy: false,
+          applied: [BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME],
+        });
+        expect(await db.prepare('SELECT COUNT(*) AS c FROM snapshots').first<{ c: number }>()).toEqual({ c: 2 });
+        // Second call is an immediate no-op
+        expect(await migrateDatabase(db)).toEqual({ upgradedFromLegacy: false, applied: [] });
+
+        // Modifying the template afterwards must NOT alter the pinned publication's output
+        await updateTemplate(env, 'tpl_beta3', {
+          baseBody: { ...sampleBody, final: { kind: 'builtin', id: 'REJECT' } },
+        });
+        const pinnedAfterTplUpdate = await app.request('/p/beta3-pinned/mihomo.yaml', {}, env);
+        expect(pinnedAfterTplUpdate.status).toBe(200);
+        expect(await pinnedAfterTplUpdate.text()).toBe(beforePinnedYaml);
+        const unpinnedAfterTplUpdate = await app.request('/p/beta3-pub/mihomo.yaml', {}, env);
+        expect(unpinnedAfterTplUpdate.status).toBe(200);
+        expect(await unpinnedAfterTplUpdate.text()).toContain('MATCH,REJECT');
+      } finally {
+        for (const fn of cleanup) await fn();
+      }
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { BUILTIN_CARDS } from '../../builtin';
-import { createRepositories, serializeCardBody, TEMPLATE_VERSION_RETENTION } from '../../data/repositories';
+import { createRepositories, serializeCardBody } from '../../data/repositories';
 import {
   getRegionDefinition,
   groupPreviewNodesByRegion,
@@ -8,6 +8,7 @@ import {
   type ParsedNode,
 } from '../../domain/nodes';
 import { id, slugify } from '../../domain/rules/slug';
+import { diffSnapshotObjects, summarizeChangedFields } from '../../domain/snapshots';
 import {
   allocateSubscriptionSlotId,
   applyOverlay,
@@ -40,6 +41,7 @@ import type { Env } from '../../types';
 import { loadCardLookup } from '../cards';
 import { bindingAad, snapshotAad } from '../publications/nodes';
 import { now } from '../rulesets';
+import { recordSnapshot } from '../snapshots';
 import { validateSubscriptionUserAgent, validateWizardSubscriptionUrl } from './quick-create';
 
 export type SimpleTemplateNodeRegionStat = {
@@ -104,6 +106,7 @@ export type SimpleTemplateOutputItem = {
   output: OutputProfile;
   experimentalFullConfig: boolean;
   pinnedVersion: number | null;
+  pinnedSnapshotId: string | null;
   hasBindings: boolean;
   slotsCount: number;
   links: SimpleTemplateOutputLink[];
@@ -275,6 +278,7 @@ async function assembleSimpleTemplateView(
       output: pub.output ?? resolvedBody.output,
       experimentalFullConfig: pub.experimentalFullConfig,
       pinnedVersion: pub.pinnedVersion ?? null,
+      pinnedSnapshotId: pub.pinnedSnapshotId ?? null,
       hasBindings,
       slotsCount: resolvedBody.slots.length,
       links: buildOutputLinks({
@@ -803,9 +807,11 @@ export async function patchSimpleTemplateView(
   }
 
   const nextName = input.name?.trim() || existing.name;
-  const nextVersion = existing.currentVersion + 1;
+  const previousResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
+  const changedFields = diffSnapshotObjects(previousResolved, patched.body).changedFields;
+  if (nextName !== existing.name) changedFields.unshift('name');
 
-  await repos.templates.saveWithNewVersion({
+  await repos.templates.saveSnapshotState({
     id: existing.id,
     slug: existing.slug,
     name: nextName,
@@ -814,11 +820,16 @@ export async function patchSimpleTemplateView(
     baseSourceUrl: existing.baseSourceUrl ?? null,
     baseBody: JSON.stringify(patched.body),
     overlay: '[]',
-    version: nextVersion,
-    resolvedBody: patched.body,
-    note: input.note?.trim() || '更新普通视图配置',
     updatedAt: timestamp,
-    maxVersions: TEMPLATE_VERSION_RETENTION,
+  });
+
+  await recordSnapshot(env, {
+    kind: 'template',
+    objectId: existing.id,
+    reason: 'save',
+    body: patched.body,
+    summary: input.note?.trim() || summarizeChangedFields(changedFields),
+    createdAt: timestamp,
   });
 
   // Apply slot binding deletions & upserts across all publications of this template
@@ -851,5 +862,5 @@ export async function patchSimpleTemplateView(
   if (!updated) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
 
   const view = await assembleSimpleTemplateView(env, updated, patched.body, options);
-  return { view, version: nextVersion };
+  return { view, version: updated.currentVersion };
 }

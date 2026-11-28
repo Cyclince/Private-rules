@@ -956,7 +956,10 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
 
           await page.getByTestId('editor-panel-tab-versions').click();
           await expect(page.getByTestId('editor-versions-panel')).toBeVisible();
-          await expect(page.getByTestId('version-item-v1')).toBeVisible();
+          const snapsRes = await page.request.get(`/api/snapshots?kind=template&objectId=${templateId}`);
+          expect(snapsRes.status()).toBe(200);
+          const snapsData = (await snapsRes.json()) as { snapshots: Array<{ id: string }> };
+          expect(snapsData.snapshots.length).toBeGreaterThanOrEqual(1);
           await expectNoHorizontalOverflow(page, `A7-${viewport.name}-inspect`);
 
           // Turn advanced mode off cleanly

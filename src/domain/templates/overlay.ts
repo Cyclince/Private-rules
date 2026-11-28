@@ -642,7 +642,7 @@ export function applyOverlay(baseBody: TemplateBody, overlay: readonly TemplateO
   };
 }
 
-function computeRebaseDiff(before: TemplateBody, after: TemplateBody): RebaseDiff {
+export function computeRebaseDiff(before: TemplateBody, after: TemplateBody): RebaseDiff {
   const beforeCardIds = before.cards.map((c) => c.cardId);
   const afterCardIds = after.cards.map((c) => c.cardId);
   const beforeCardMap = new Map(before.cards.map((c) => [c.cardId, c]));

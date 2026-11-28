@@ -16,6 +16,7 @@ import { linksRoutes } from './routes/links';
 import { publicationRoutes } from './routes/publications';
 import { rulesetRoutes } from './routes/rulesets';
 import { settingsRoutes } from './routes/settings';
+import { snapshotRoutes } from './routes/snapshots';
 import { sourceRoutes } from './routes/sources';
 import { subscriptionRoutes } from './routes/subscriptions';
 import { syncRoutes } from './routes/sync';
@@ -47,6 +48,7 @@ export function createApp() {
     .route('/', catalogRoutes)
     .route('/', cardRoutes)
     .route('/', templateRoutes)
+    .route('/', snapshotRoutes)
     .route('/', publicationRoutes)
     .route('/', linksRoutes)
     .route('/', settingsRoutes)

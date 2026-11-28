@@ -102,7 +102,10 @@ export function TemplateAdvancedOutputPanel({ templateId, readOnly }: TemplateAd
           json: {
             slug: payload.slug,
             templateId: payload.templateId || templateId,
-            ...(payload.pinnedVersion !== null ? { pinnedVersion: payload.pinnedVersion } : {}),
+            ...(payload.pinnedSnapshotId ? { pinnedSnapshotId: payload.pinnedSnapshotId } : {}),
+            ...(payload.pinnedVersion !== undefined && payload.pinnedVersion !== null
+              ? { pinnedVersion: payload.pinnedVersion }
+              : {}),
             clients: payload.clients,
             access: payload.access,
             ...(payload.output ? { output: payload.output } : {}),
@@ -130,7 +133,8 @@ export function TemplateAdvancedOutputPanel({ templateId, readOnly }: TemplateAd
           json: {
             slug: payload.slug,
             templateId: payload.templateId,
-            pinnedVersion: payload.pinnedVersion,
+            ...(payload.pinnedSnapshotId !== undefined ? { pinnedSnapshotId: payload.pinnedSnapshotId } : {}),
+            ...(payload.pinnedVersion !== undefined ? { pinnedVersion: payload.pinnedVersion } : {}),
             clients: payload.clients,
             access: payload.access,
             output: payload.output,

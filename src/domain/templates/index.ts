@@ -39,6 +39,7 @@ export {
 } from './model';
 export {
   applyOverlay,
+  computeRebaseDiff,
   rebaseOverlay,
   resolveOverlayConflicts,
   type ConflictAction,

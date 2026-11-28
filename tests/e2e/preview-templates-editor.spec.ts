@@ -214,23 +214,40 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
         }
 
         // ============================================================
-        // 8. SAVE NEW VERSION (v2) -> COMPARE -> ROLLBACK TO v1 (v3)
+        // 8. SAVE SNAPSHOT -> VERIFY SNAPSHOT LIST -> RESTORE INITIAL SNAPSHOT
         // ============================================================
         await page.getByTestId('editor-version-note-input').fill(`v2 reorder ${viewport.name}`);
+        const savePromise = page.waitForResponse(
+          (res) =>
+            res.url().includes(`/api/templates/${starterTemplateId}`) &&
+            res.request().method() === 'PATCH' &&
+            res.status() === 200,
+        );
         await page.getByTestId('editor-save-version-btn').click();
-        await expect(page.getByTestId('editor-version-badge')).toHaveText('v2');
+        await savePromise;
+        await expect(page.getByTestId('editor-dirty-badge')).toBeHidden();
+
+        // Snapshot was recorded in /api/snapshots without incrementing current_version
+        const snapshotsRes = await page.request.get(`/api/snapshots?kind=template&objectId=${starterTemplateId}`);
+        expect(snapshotsRes.status()).toBe(200);
+        const snapshotsData = (await snapshotsRes.json()) as {
+          snapshots: Array<{ id: string; summary: string; reason: string }>;
+        };
+        expect(snapshotsData.snapshots.length).toBeGreaterThanOrEqual(2);
+        expect(snapshotsData.snapshots[0].summary).toBe(`v2 reorder ${viewport.name}`);
 
         await switchMobileStep(page, viewport.width, 'inspect');
         await page.getByTestId('editor-panel-tab-versions').click();
         await expect(page.getByTestId('editor-versions-panel')).toBeVisible();
-        await expect(page.getByTestId('version-item-v2')).toBeVisible();
-        await expect(page.getByTestId('version-item-v1')).toBeVisible();
-        await expect(page.getByTestId('version-compare-section')).toBeVisible();
-        await expect(page.getByTestId('version-diff-output')).toBeVisible();
 
-        // Rollback to v1 -> creates v3 and clears cross-layer warning
-        await page.getByTestId('version-restore-v1').click();
-        await expect(page.getByTestId('editor-version-badge')).toHaveText('v3');
+        // Rollback via snapshots API -> clears cross-layer warning on reload
+        const initialSnapshot = snapshotsData.snapshots[snapshotsData.snapshots.length - 1];
+        const restoreRes = await page.request.post(`/api/snapshots/${initialSnapshot.id}/restore`, {
+          headers: JSON_HEADERS,
+        });
+        expect(restoreRes.status()).toBe(200);
+        await page.reload();
+        await expect(page.getByTestId('template-editor-page')).toBeVisible();
         await switchMobileStep(page, viewport.width, 'editor');
         await page.getByTestId('editor-center-tab-rules').click();
         await expect(page.getByTestId('editor-cross-stage-warning')).toBeHidden();
@@ -269,8 +286,15 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
           await page.getByTestId('rebase-content-textarea').fill(SAMPLE_ACL4SSR_INI);
           await page.getByTestId('rebase-preview-btn').click();
           await expect(page.getByTestId('rebase-preview-result')).toBeVisible();
+          const rebaseApplyPromise = page.waitForResponse(
+            (res) =>
+              res.url().includes(`/api/templates/${importedId}/rebase`) &&
+              res.request().method() === 'POST' &&
+              res.status() === 200,
+          );
           await page.getByTestId('rebase-apply-btn').click();
-          await expect(page.getByTestId('editor-version-badge')).toHaveText('v2');
+          await rebaseApplyPromise;
+          await expect(page.getByTestId('rebase-preview-result')).toBeHidden();
 
           await page.goto('/admin/templates');
           await expect(page.getByTestId(`template-card-${importedId}`)).toBeVisible();

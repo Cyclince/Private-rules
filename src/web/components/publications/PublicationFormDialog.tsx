@@ -49,12 +49,20 @@ type PublicationDialogFormValues = z.infer<typeof publicationDialogSchema>;
 export type PublicationSubmitPayload = {
   slug: string;
   templateId: string;
-  pinnedVersion: number | null;
+  pinnedSnapshotId?: string | null;
+  pinnedVersion?: number | null;
   clients: TemplateClientId[];
   access: PublicationAccess;
   output: OutputProfile | null;
   experimentalFullConfig: boolean;
 };
+
+function initialPinnedSelectValue(mode: 'create' | 'edit', initial?: PublicationWithLinks | null): string {
+  if (mode !== 'edit' || !initial) return '';
+  if (initial.pinnedSnapshotId) return `keep:snap:${initial.pinnedSnapshotId}`;
+  if (initial.pinnedVersion) return String(initial.pinnedVersion);
+  return '';
+}
 
 type PublicationFormDialogProps = {
   open: boolean;
@@ -122,7 +130,7 @@ export function PublicationFormDialog({
       form.reset({
         slug: initial.slug,
         templateId: initial.templateId,
-        pinnedVersion: initial.pinnedVersion ? String(initial.pinnedVersion) : '',
+        pinnedVersion: initialPinnedSelectValue(mode, initial),
         clients: initial.clients.length > 0 ? [...initial.clients] : ['mihomo'],
         access: initial.access,
         output: initial.output ?? '',
@@ -166,11 +174,38 @@ export function PublicationFormDialog({
   };
 
   const handleValidSubmit = form.handleSubmit(async (values) => {
-    const parsedVersion = values.pinnedVersion ? Number(values.pinnedVersion) : null;
+    const templateId = values.templateId.trim();
+    const val = values.pinnedVersion;
+    const keepVal = initialPinnedSelectValue(mode, initial);
+    const isKeepingExistingPin = Boolean(
+      mode === 'edit' && initial && templateId === initial.templateId && keepVal && val === keepVal,
+    );
+
+    let pinnedSnapshotId: string | null | undefined;
+    let pinnedVersion: number | null | undefined;
+
+    if (isKeepingExistingPin) {
+      pinnedSnapshotId = undefined;
+      pinnedVersion = undefined;
+    } else if (!val) {
+      if (mode === 'edit' && (initial?.pinnedSnapshotId || initial?.pinnedVersion)) {
+        pinnedSnapshotId = null;
+        pinnedVersion = null;
+      } else {
+        pinnedSnapshotId = undefined;
+        pinnedVersion = undefined;
+      }
+    } else {
+      const parsedVersion = Number(val);
+      pinnedSnapshotId = undefined;
+      pinnedVersion = parsedVersion && Number.isInteger(parsedVersion) && parsedVersion > 0 ? parsedVersion : null;
+    }
+
     await onSubmit({
       slug: values.slug.trim(),
-      templateId: values.templateId.trim(),
-      pinnedVersion: parsedVersion && Number.isInteger(parsedVersion) && parsedVersion > 0 ? parsedVersion : null,
+      templateId,
+      pinnedSnapshotId,
+      pinnedVersion,
       clients: values.clients,
       access: values.access,
       output: values.output ? (values.output as OutputProfile) : null,
@@ -267,6 +302,20 @@ export function PublicationFormDialog({
                   {t('publications.versionLatest')}
                   {selectedTemplate ? ` (v${selectedTemplate.currentVersion})` : ''}
                 </option>
+                {mode === 'edit' && initial?.pinnedSnapshotId && watchedTemplateId === initial.templateId ? (
+                  <option value={`keep:snap:${initial.pinnedSnapshotId}`}>
+                    {t('publications.versionPinned')} ({initial.pinnedSnapshotId.slice(0, 12)})
+                  </option>
+                ) : null}
+                {mode === 'edit' &&
+                !initial?.pinnedSnapshotId &&
+                initial?.pinnedVersion &&
+                watchedTemplateId === initial.templateId &&
+                !versions.some((ver) => ver.version === initial.pinnedVersion) ? (
+                  <option value={String(initial.pinnedVersion)}>
+                    {t('publications.versionPinned')} v{initial.pinnedVersion}
+                  </option>
+                ) : null}
                 {versions.map((ver) => (
                   <option key={ver.version} value={String(ver.version)}>
                     {t('publications.versionPinned')} v{ver.version}

@@ -252,7 +252,7 @@ test.describe('M2b Consolidated Scenes Library, Community Rules Picker, and Adva
         await expect(page.getByTestId('pub-form-experimental-warning')).toHaveCount(0);
 
         await page.getByTestId('pub-form-slug').fill(pubSlug);
-        await page.getByTestId('pub-form-version').selectOption('1');
+        await page.getByTestId('pub-form-version').selectOption('');
         await page.getByTestId('pub-form-client-stash').click();
         await page.getByTestId('pub-form-client-surge').click();
         await page.getByTestId('pub-form-client-sing-box').click();

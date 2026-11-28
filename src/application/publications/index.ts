@@ -25,6 +25,7 @@ import type { Env } from '../../types';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
 import { now } from '../rulesets';
+import { normalizeTemplateSnapshotBody } from '../snapshots';
 import {
   collectReferencedRulesetIds,
   loadCachedIconPackEntries,
@@ -97,6 +98,7 @@ export type CreatePublicationInput = {
   slug: string;
   templateId: string;
   pinnedVersion?: number;
+  pinnedSnapshotId?: string;
   clients: TemplateClientId[];
   access: PublicationAccess;
   output?: OutputProfile;
@@ -109,6 +111,7 @@ export type UpdatePublicationInput = {
   slug?: string;
   templateId?: string;
   pinnedVersion?: number | null;
+  pinnedSnapshotId?: string | null;
   clients?: TemplateClientId[];
   access?: PublicationAccess;
   output?: OutputProfile | null;
@@ -127,6 +130,7 @@ export type PublicationCacheIdentity = {
   tokenHash: string;
   templateId: string;
   templateVersion: number;
+  pinnedSnapshotId?: string;
   client: TemplateClientId;
   output: OutputProfile;
   experimentalFullConfig?: boolean;
@@ -144,6 +148,7 @@ export type ResolvedPublicationDelivery =
       publication: Publication;
       template: TemplateRecord;
       templateVersion: number;
+      generatedAt?: string;
       resolvedBody: TemplateBody;
       output: OutputProfile;
       client: TemplateClientId;
@@ -229,18 +234,74 @@ async function maskBindingRow(env: Env, row: NodeBindingRow): Promise<MaskedNode
   };
 }
 
+async function resolvePinnedSnapshotIdForWrite(
+  env: Env,
+  templateId: string,
+  input: { pinnedSnapshotId?: string | null; pinnedVersion?: number | null },
+): Promise<string | null> {
+  const repos = createRepositories(env.DB);
+  if (input.pinnedSnapshotId !== undefined) {
+    if (input.pinnedSnapshotId === null) return null;
+    const snap = await repos.snapshots.findById(input.pinnedSnapshotId);
+    if (!snap || snap.kind !== 'template' || snap.objectId !== templateId) {
+      throw new AppError('VALIDATION_FAILED', '指定的模板快照不存在或不属于当前模板。');
+    }
+    return snap.id;
+  }
+
+  if (input.pinnedVersion !== undefined) {
+    if (input.pinnedVersion === null) return null;
+    const legacySnapshotId = `tv:${templateId}:${input.pinnedVersion}`;
+    const snap = await repos.snapshots.findById(legacySnapshotId);
+    if (!snap || snap.kind !== 'template' || snap.objectId !== templateId) {
+      throw new AppError('VALIDATION_FAILED', `指定的模板版本 v${input.pinnedVersion} 对应的快照不存在。`);
+    }
+    return snap.id;
+  }
+
+  return null;
+}
+
 async function loadResolvedBodyForPublication(
   env: Env,
   template: TemplateRecord,
-  pinnedVersion?: number,
-): Promise<{ version: number; resolvedBody: TemplateBody }> {
-  const targetVersion = pinnedVersion ?? template.currentVersion;
-  const versionRow = await createRepositories(env.DB).templates.findVersion(template.id, targetVersion);
-  if (versionRow) {
-    return { version: versionRow.version, resolvedBody: versionRow.resolvedBody };
+  publication: Pick<Publication, 'pinnedSnapshotId' | 'pinnedVersion'>,
+): Promise<{ version: number; generatedAt?: string; resolvedBody: TemplateBody }> {
+  const repos = createRepositories(env.DB);
+  if (publication.pinnedSnapshotId) {
+    const snap = await repos.snapshots.findById(publication.pinnedSnapshotId);
+    if (!snap || snap.kind !== 'template' || snap.objectId !== template.id) {
+      throw new AppError(
+        'INTERNAL',
+        `发布固定的模板快照 ${publication.pinnedSnapshotId} 不存在或已失效，拒绝回退到实时模板。`,
+        { templateId: template.id, pinnedSnapshotId: publication.pinnedSnapshotId },
+      );
+    }
+    return {
+      version: template.currentVersion,
+      generatedAt: snap.createdAt,
+      resolvedBody: normalizeTemplateSnapshotBody(snap.body, template.slug),
+    };
   }
+
+  if (publication.pinnedVersion !== undefined) {
+    const versionRow = await repos.templates.findVersion(template.id, publication.pinnedVersion);
+    if (!versionRow) {
+      throw new AppError('INTERNAL', `发布固定的模板版本 v${publication.pinnedVersion} 不存在，拒绝回退到实时模板。`, {
+        templateId: template.id,
+        pinnedVersion: publication.pinnedVersion,
+      });
+    }
+    return {
+      version: versionRow.version,
+      generatedAt: versionRow.createdAt,
+      resolvedBody: versionRow.resolvedBody,
+    };
+  }
+
   return {
-    version: targetVersion,
+    version: template.currentVersion,
+    generatedAt: template.updatedAt,
     resolvedBody: applyOverlay(template.baseBody, template.overlay).resolved,
   };
 }
@@ -252,7 +313,7 @@ async function buildPublicationDetail(
 ): Promise<PublicationDetail> {
   const repos = createRepositories(env.DB);
   const [{ version, resolvedBody }, bindingRows] = await Promise.all([
-    loadResolvedBodyForPublication(env, template, publication.pinnedVersion),
+    loadResolvedBodyForPublication(env, template, publication),
     repos.nodeBindings.listByPublication(publication.id),
   ]);
   const bindings = await Promise.all(bindingRows.map((row) => maskBindingRow(env, row)));
@@ -342,12 +403,13 @@ export async function createPublication(
     throw new AppError('CONFLICT', `发布标识 ${normalizedSlug} 已存在。`);
   }
 
-  if (input.pinnedVersion !== undefined) {
-    const versionRow = await repos.templates.findVersion(template.id, input.pinnedVersion);
-    if (!versionRow) {
-      throw new AppError('VALIDATION_FAILED', `指定的模板版本 v${input.pinnedVersion} 不存在。`);
-    }
-  }
+  const pinnedSnapshotId =
+    input.pinnedSnapshotId !== undefined || input.pinnedVersion !== undefined
+      ? await resolvePinnedSnapshotIdForWrite(env, template.id, {
+          pinnedSnapshotId: input.pinnedSnapshotId,
+          pinnedVersion: input.pinnedVersion,
+        })
+      : null;
 
   const pubId = id('pub');
   const timestamp = now();
@@ -357,7 +419,8 @@ export async function createPublication(
     id: pubId,
     slug: normalizedSlug,
     templateId: template.id,
-    pinnedVersion: input.pinnedVersion ?? null,
+    pinnedVersion: null,
+    pinnedSnapshotId,
     clients: JSON.stringify(uniqueClients),
     access: input.access,
     output: input.output ?? null,
@@ -367,7 +430,9 @@ export async function createPublication(
   });
 
   if (input.inheritSlotBindings !== false && input.access !== 'public') {
-    const { resolvedBody } = await loadResolvedBodyForPublication(env, template, input.pinnedVersion);
+    const { resolvedBody } = await loadResolvedBodyForPublication(env, template, {
+      pinnedSnapshotId: pinnedSnapshotId ?? undefined,
+    });
     const activeSlotIds = new Set(resolvedBody.slots.map((slot) => slot.id));
     const siblings = (await repos.publications.listAll()).filter(
       (pub) => pub.templateId === template.id && pub.id !== pubId,
@@ -436,7 +501,7 @@ export async function createPublication(
   if (!created) throw new AppError('INTERNAL', '创建发布配置失败。');
 
   const [{ resolvedBody }, cards, catalogIndex] = await Promise.all([
-    loadResolvedBodyForPublication(env, template, created.pinnedVersion),
+    loadResolvedBodyForPublication(env, template, created),
     loadCardLookup(env),
     loadCatalogIndexMap(env),
   ]);
@@ -473,11 +538,16 @@ export async function updatePublication(
     }
   }
 
-  const nextPinnedVersion = patch.pinnedVersion === undefined ? (existing.pinnedVersion ?? null) : patch.pinnedVersion;
-  if (nextPinnedVersion !== null) {
-    const versionRow = await repos.templates.findVersion(template.id, nextPinnedVersion);
-    if (!versionRow) {
-      throw new AppError('VALIDATION_FAILED', `指定的模板版本 v${nextPinnedVersion} 不存在。`);
+  let nextPinnedSnapshotId: string | null = existing.pinnedSnapshotId ?? null;
+  if (patch.pinnedSnapshotId !== undefined || patch.pinnedVersion !== undefined) {
+    nextPinnedSnapshotId = await resolvePinnedSnapshotIdForWrite(env, template.id, {
+      pinnedSnapshotId: patch.pinnedSnapshotId,
+      pinnedVersion: patch.pinnedVersion,
+    });
+  } else if (nextPinnedSnapshotId !== null && nextTemplateId !== existing.templateId) {
+    const snap = await repos.snapshots.findById(nextPinnedSnapshotId);
+    if (!snap || snap.kind !== 'template' || snap.objectId !== template.id) {
+      throw new AppError('VALIDATION_FAILED', '原固定的模板快照不属于目标模板，请先取消固定或重新选择快照。');
     }
   }
 
@@ -497,10 +567,16 @@ export async function updatePublication(
     patch.experimentalFullConfig === undefined ? existing.experimentalFullConfig : patch.experimentalFullConfig;
   const timestamp = now();
 
+  const shouldClearLegacyPinnedVersion =
+    nextPinnedSnapshotId === null &&
+    existing.pinnedVersion !== undefined &&
+    (patch.pinnedSnapshotId === null || patch.pinnedVersion === null);
+
   await repos.publications.update(existing.id, {
     slug: nextSlug,
     templateId: template.id,
-    pinnedVersion: nextPinnedVersion,
+    ...(shouldClearLegacyPinnedVersion ? { pinnedVersion: null } : {}),
+    pinnedSnapshotId: nextPinnedSnapshotId,
     clients: JSON.stringify(nextClients),
     access: nextAccess,
     output: nextOutput,
@@ -512,7 +588,7 @@ export async function updatePublication(
   if (!updated) throw new AppError('PUBLICATION_NOT_FOUND', '发布配置不存在。');
 
   const [{ resolvedBody }, cards, catalogIndex] = await Promise.all([
-    loadResolvedBodyForPublication(env, template, updated.pinnedVersion),
+    loadResolvedBodyForPublication(env, template, updated),
     loadCardLookup(env),
     loadCatalogIndexMap(env),
   ]);
@@ -560,7 +636,7 @@ export async function upsertNodeSlotBinding(
   const template = await repos.templates.findById(publication.templateId);
   if (!template) throw new AppError('TEMPLATE_NOT_FOUND', '关联模板不存在。');
 
-  const { resolvedBody } = await loadResolvedBodyForPublication(env, template, publication.pinnedVersion);
+  const { resolvedBody } = await loadResolvedBodyForPublication(env, template, publication);
   const slotExists = resolvedBody.slots.some((slot) => slot.id === slotId);
   if (!slotExists) {
     throw new AppError('VALIDATION_FAILED', `模板中不存在节点槽位 ${slotId}。`);
@@ -662,12 +738,13 @@ export async function resolvePublicationDelivery(
     return { status: 'not_found', message: '关联模板不存在。' };
   }
 
-  const [{ version: templateVersion, resolvedBody }, bindingRows, cards, customCardTimestamps] = await Promise.all([
-    loadResolvedBodyForPublication(env, template, publication.pinnedVersion),
-    repos.nodeBindings.listByPublication(publication.id),
-    loadCardLookup(env),
-    repos.cards.listUpdatedTimestamps(),
-  ]);
+  const [{ version: templateVersion, generatedAt, resolvedBody }, bindingRows, cards, customCardTimestamps] =
+    await Promise.all([
+      loadResolvedBodyForPublication(env, template, publication),
+      repos.nodeBindings.listByPublication(publication.id),
+      loadCardLookup(env),
+      repos.cards.listUpdatedTimestamps(),
+    ]);
 
   // Defense-in-depth: never serve a public publication that has node bindings (design §14).
   if (params.access === 'public' && bindingRows.length > 0) {
@@ -703,7 +780,7 @@ export async function resolvePublicationDelivery(
   const depsMaterial = [
     params.baseUrl,
     publication.updatedAt ?? '',
-    template.updatedAt ?? '',
+    generatedAt ?? template.updatedAt ?? '',
     settings.githubMirrorUrl ?? '',
     settings.customIconPackUrls.join(','),
     settings.iconPackLastUpdatedAt ?? '',
@@ -737,6 +814,7 @@ export async function resolvePublicationDelivery(
     publication,
     template,
     templateVersion,
+    ...(generatedAt ? { generatedAt } : {}),
     resolvedBody,
     output,
     client,
@@ -750,6 +828,7 @@ export async function resolvePublicationDelivery(
       tokenHash,
       templateId: template.id,
       templateVersion,
+      ...(publication.pinnedSnapshotId ? { pinnedSnapshotId: publication.pinnedSnapshotId } : {}),
       client,
       output,
       experimentalFullConfig: publication.experimentalFullConfig,
@@ -821,7 +900,7 @@ export async function compilePublicationDelivery(
     body: delivery.resolvedBody,
     cards,
     templateName: delivery.template.name,
-    generatedAt: delivery.template.updatedAt,
+    generatedAt: delivery.generatedAt ?? delivery.template.updatedAt,
     output: delivery.output,
     catalogIndex,
     rulesetBehaviors: rulesetCtx.rulesetBehaviors,

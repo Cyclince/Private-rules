@@ -66,7 +66,7 @@
 | index        | (`kind`, `object_id`, `created_at`) |                                                                     |
 
 - 迁移时把 `template_versions` 的每一行复制为 `snapshots(kind='template', reason='migrate')`，`created_at` 沿用原值。`template_versions` 表和 `templates.current_version` 列**保留不删**（回退兼容），beta.4 起只读不写。
-- **保留策略**（纯函数 `planSnapshotPrune(list, now)`，每次写快照后执行）：最近 30 天全部保留；更早的每个自然日只留最后一个；单对象最多 100 个；`pinned=1` 的永不清理。
+- **保留策略**（纯函数 `planSnapshotPrune(list, now, protectedIds)`，每次写快照后执行）：最近 30 天全部保留；更早的每个自然日只留最后一个；普通（未置顶且未被发布引用）快照单对象最多保留 100 个，受保护快照（`pinned=1` 或被 `publications.pinned_snapshot_id` 引用）**额外永久保留、不占用这 100 个普通快照额度**。
 - **还原**：把快照内容写回对象，并**新写一个 `reason='restore'` 的快照**，所以还原本身可撤销。
 
 ## 2. 改动（ops）的语义

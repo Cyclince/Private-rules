@@ -161,12 +161,12 @@ function runLegacyPoolMigrationSuite(
       expect('regionGroups' in parsedBeforeWrite).toBe(true);
       expect('pools' in parsedBeforeWrite).toBe(false);
 
-      // 3. Updating/writing back persists ONLY pools + complexity (never regionGroups)
+      // 3. Updating/writing back persists ONLY pools + complexity (never regionGroups) and writes snapshots (not template_versions)
       const updated = await updateTemplate(env, templateId, {
-        name: 'Migrated Template v2',
+        name: 'Migrated Template',
         overlay: [{ op: 'setComplexity', complexity: 'pro' }],
       });
-      expect(updated.template.currentVersion).toBe(2);
+      expect(updated.template.currentVersion).toBe(1);
       expect(updated.resolvedBody.complexity).toBe('pro');
 
       const rawRowAfterWrite = await database
@@ -178,14 +178,21 @@ function runLegacyPoolMigrationSuite(
       expect('regionGroups' in parsedBaseAfterWrite).toBe(false);
       expect(parsedBaseAfterWrite.complexity).toBe('simple');
 
-      const rawV2Row = await database
-        .prepare('SELECT resolved_body FROM template_versions WHERE template_id = ? AND version = 2')
+      const v2Count = await database
+        .prepare('SELECT COUNT(*) AS c FROM template_versions WHERE template_id = ? AND version = 2')
         .bind(templateId)
-        .first<{ resolved_body: string }>();
-      const parsedV2 = JSON.parse(rawV2Row!.resolved_body) as Record<string, unknown>;
-      expect(Array.isArray(parsedV2.pools)).toBe(true);
-      expect('regionGroups' in parsedV2).toBe(false);
-      expect(parsedV2.complexity).toBe('pro');
+        .first<{ c: number }>();
+      expect(v2Count).toEqual({ c: 0 });
+
+      const latestSnapshot = await database
+        .prepare('SELECT body, reason FROM snapshots WHERE kind = ? AND object_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')
+        .bind('template', templateId)
+        .first<{ body: string; reason: string }>();
+      expect(latestSnapshot?.reason).toBe('save');
+      const parsedSnap = JSON.parse(latestSnapshot!.body) as Record<string, unknown>;
+      expect(Array.isArray(parsedSnap.pools)).toBe(true);
+      expect('regionGroups' in parsedSnap).toBe(false);
+      expect(parsedSnap.complexity).toBe('pro');
     });
   });
 }

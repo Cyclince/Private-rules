@@ -12,6 +12,7 @@ import { RulesRepository } from './rules';
 import { RuleSetsRepository } from './rulesets';
 import { SessionsRepository } from './sessions';
 import { SettingsRepository } from './settings';
+import { SnapshotsRepository } from './snapshots';
 import { SourcesRepository } from './sources';
 import { TemplatesRepository } from './templates';
 
@@ -28,6 +29,7 @@ export type Repositories = {
   catalog: CatalogRepository;
   cards: CardsRepository;
   templates: TemplatesRepository;
+  snapshots: SnapshotsRepository;
   publications: PublicationsRepository;
   nodeBindings: NodeBindingsRepository;
   nodeSnapshots: NodeSnapshotsRepository;
@@ -48,7 +50,8 @@ export function createRepositories(database: DatabasePort): Repositories {
     catalog: new CatalogRepository(db, database),
     cards: new CardsRepository(db),
     templates: new TemplatesRepository(db, database),
-    publications: new PublicationsRepository(db),
+    snapshots: new SnapshotsRepository(db, database),
+    publications: new PublicationsRepository(db, database),
     nodeBindings: new NodeBindingsRepository(db, database),
     nodeSnapshots: new NodeSnapshotsRepository(db, database),
   };
@@ -66,5 +69,6 @@ export * from './rules';
 export * from './rulesets';
 export * from './sessions';
 export * from './settings';
+export * from './snapshots';
 export * from './sources';
 export * from './templates';

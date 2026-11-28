@@ -43,6 +43,7 @@ import type { Env } from '../../types';
 import type { DatabaseStatement } from '../ports/database';
 import { bindingAad, sanitizeNodeFetchErrorMessage } from '../publications/nodes';
 import { now } from '../rulesets';
+import { pruneSnapshotsForObject } from '../snapshots';
 
 const DEFAULT_PREVIEW_USER_AGENT = 'clash.meta/1.19.0';
 const UA_REQUIRED_HTTP_STATUSES = new Set([401, 403, 406, 451]);
@@ -480,7 +481,7 @@ export async function quickCreateTemplate(
     });
   }
 
-  // Assemble single atomic transaction batch across app_cards, templates, template_versions, publications, node_bindings
+  // Assemble single atomic transaction batch across app_cards, templates, snapshots, publications, node_bindings
   const statements: DatabaseStatement[] = [];
 
   for (const card of generatedCards) {
@@ -516,22 +517,29 @@ export async function quickCreateTemplate(
   );
 
   statements.push(
-    env.DB.prepare(
-      `INSERT INTO template_versions (template_id, version, resolved_body, note, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).bind(templateId, 1, resolvedBodyJson, 'quick-create', timestamp),
+    repos.snapshots.buildInsertStatement({
+      id: id('snap'),
+      kind: 'template',
+      objectId: templateId,
+      createdAt: timestamp,
+      reason: 'save',
+      summary: '快速创建模板',
+      body: resolvedBodyJson,
+      pinned: 0,
+    }),
   );
 
   for (const pub of preparedPublications) {
     statements.push(
       env.DB.prepare(
         `INSERT INTO publications
-          (id, slug, template_id, pinned_version, clients, access, output, experimental_full_config, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, slug, template_id, pinned_version, pinned_snapshot_id, clients, access, output, experimental_full_config, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         pub.id,
         pub.slug,
         templateId,
+        null,
         null,
         JSON.stringify([pub.client]),
         'token',
@@ -566,6 +574,7 @@ export async function quickCreateTemplate(
   }
 
   await env.DB.batch(statements);
+  await pruneSnapshotsForObject(env, 'template', templateId, timestamp);
 
   const template: TemplateRecord = {
     id: templateId,

@@ -1038,7 +1038,7 @@ export const en: Messages = {
   'apiKeys.createdAt': 'Created',
 
   // Backup & Restore
-  'backup.exportTitle': 'Export Configuration Backup (v2)',
+  'backup.exportTitle': 'Export Configuration Backup',
   'backup.exportDesc':
     'Exports settings, rule sets (manual rules & sources), app cards, templates, and publications (excludes node secrets).',
   'backup.exportBtn': 'Export JSON Backup',

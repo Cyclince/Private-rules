@@ -5,8 +5,9 @@ import {
   serializeRuleOptions,
   serializeSettingsEntries,
 } from '../../data/repositories';
-import { appCards, publications, templates } from '../../data/schema';
+import { appCards, builtinEdits, nodePools, publications, templates } from '../../data/schema';
 import { id, slugify } from '../../domain/rules/slug';
+import { diffSnapshotObjects } from '../../domain/snapshots';
 import { applyOverlay } from '../../domain/templates/overlay';
 import { serializeTemplateBodyForStorage } from '../../domain/templates/pools';
 import { AppError } from '../../shared/errors';
@@ -15,8 +16,11 @@ import {
   backupSchema,
   describeIssues,
   type Backup,
+  type BackupBuiltinEdit,
   type BackupCard,
+  type BackupNodePool,
   type BackupPublication,
+  type BackupSnapshot,
   type BackupTemplate,
 } from '../../shared/schemas/backup';
 import { templateBodySchema, templateOverlaySchema, type TemplateOverlayOp } from '../../shared/schemas/template';
@@ -38,7 +42,14 @@ export type ExportedBackup = {
   cards: BackupCard[];
   templates: BackupTemplate[];
   publications: BackupPublication[];
+  nodePools: BackupNodePool[];
+  builtinEdits: BackupBuiltinEdit[];
+  snapshots?: BackupSnapshot[];
   updatedAt: string;
+};
+
+export type ExportBackupOptions = {
+  includeSnapshots?: boolean;
 };
 
 function parseJsonObject(raw: string): Record<string, unknown> {
@@ -47,6 +58,14 @@ function parseJsonObject(raw: string): Record<string, unknown> {
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
   } catch {
     return {};
+  }
+}
+
+function parseJsonUnknown(raw: string, fallback: unknown = {}): unknown {
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return fallback;
   }
 }
 
@@ -71,17 +90,32 @@ function parseClientsArray(raw: string): TemplateClientId[] {
 
 /**
  * Exports a version-2 backup containing settings, rule sets (manual rules with
- * options + source definitions), app cards, current templates (no version
- * history), and publications (never `node_bindings` or `node_snapshots`).
+ * options + source definitions), app cards, current templates, publications,
+ * node pools, builtin edits, and optionally snapshots when `includeSnapshots`
+ * is true (never `node_bindings` or `node_snapshots`).
  */
-export async function getBackupData(env: Env): Promise<ExportedBackup> {
+export async function getBackupData(env: Env, options: ExportBackupOptions = {}): Promise<ExportedBackup> {
+  const includeSnapshots = Boolean(options.includeSnapshots);
   const repos = createRepositories(env.DB);
-  const [data, cardRows, templateRows, publicationRows] = await Promise.all([
+  const [data, cardRows, templateRows, publicationRows, poolRows, editRows] = await Promise.all([
     getRulesData(env),
     repos.db.select().from(appCards).orderBy(asc(appCards.createdAt)),
     repos.db.select().from(templates).orderBy(asc(templates.createdAt)),
     repos.db.select().from(publications).orderBy(asc(publications.createdAt)),
+    repos.db.select().from(nodePools).orderBy(asc(nodePools.createdAt)),
+    repos.db.select().from(builtinEdits).orderBy(asc(builtinEdits.kind), asc(builtinEdits.key)),
   ]);
+
+  const referencedSnapshotIds = [
+    ...new Set(
+      publicationRows.map((row) => row.pinnedSnapshotId).filter((snapId): snapId is string => Boolean(snapId)),
+    ),
+  ];
+  const snapshotRows = includeSnapshots
+    ? await repos.snapshots.listAll()
+    : referencedSnapshotIds.length > 0
+      ? (await repos.snapshots.findByIds(referencedSnapshotIds)).filter((row) => row.kind === 'template')
+      : undefined;
 
   const categories: BackupRuleCategory[] = data.categories.map((category) => {
     const {
@@ -149,12 +183,47 @@ export async function getBackupData(env: Env): Promise<ExportedBackup> {
     slug: row.slug,
     templateId: row.templateId,
     pinnedVersion: row.pinnedVersion ?? undefined,
+    ...(row.pinnedSnapshotId ? { pinnedSnapshotId: row.pinnedSnapshotId } : {}),
     clients: parseClientsArray(row.clients),
     access: row.access as BackupPublication['access'],
     output: row.output === 'full' || row.output === 'minimal' ? row.output : undefined,
     ...(row.experimentalFullConfig ? { experimentalFullConfig: true } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  }));
+
+  const exportedNodePools: BackupNodePool[] = poolRows.map((row) => ({
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    icon: row.icon ?? null,
+    body: parseJsonObject(row.body),
+    origin: 'user',
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }));
+
+  const exportedBuiltinEdits: BackupBuiltinEdit[] = editRows.map((row) => {
+    const parsedOps = parseJsonUnknown(row.ops, []);
+    return {
+      kind: row.kind as BackupBuiltinEdit['kind'],
+      key: row.key,
+      ops: Array.isArray(parsedOps) ? parsedOps : [],
+      baseFingerprint: row.baseFingerprint,
+      baseBody: parseJsonUnknown(row.baseBody, {}),
+      updatedAt: row.updatedAt,
+    };
+  });
+
+  const exportedSnapshots: BackupSnapshot[] | undefined = snapshotRows?.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    objectId: row.objectId,
+    createdAt: row.createdAt,
+    reason: row.reason,
+    summary: row.summary,
+    body: row.body,
+    pinned: row.pinned,
   }));
 
   return {
@@ -164,6 +233,9 @@ export async function getBackupData(env: Env): Promise<ExportedBackup> {
     cards,
     templates: exportedTemplates,
     publications: exportedPublications,
+    nodePools: exportedNodePools,
+    builtinEdits: exportedBuiltinEdits,
+    ...(exportedSnapshots !== undefined ? { snapshots: exportedSnapshots } : {}),
     updatedAt: data.updatedAt,
   };
 }
@@ -177,6 +249,9 @@ export type BackupValidationSummary = {
   cards?: number;
   templates?: number;
   publications?: number;
+  nodePools?: number;
+  builtinEdits?: number;
+  snapshots?: number;
   preservesExistingTemplatesAndCards: boolean;
 };
 
@@ -200,22 +275,297 @@ export function validateBackupPayload(input: unknown): { parsed: Backup; summary
       ...(data.cards !== undefined ? { cards: data.cards.length } : {}),
       ...(data.templates !== undefined ? { templates: data.templates.length } : {}),
       ...(data.publications !== undefined ? { publications: data.publications.length } : {}),
+      ...(data.nodePools !== undefined ? { nodePools: data.nodePools.length } : {}),
+      ...(data.builtinEdits !== undefined ? { builtinEdits: data.builtinEdits.length } : {}),
+      ...(data.snapshots !== undefined ? { snapshots: data.snapshots.length } : {}),
       preservesExistingTemplatesAndCards,
     },
   };
 }
 
+export type ImportBackupOptions = {
+  preserveSettingsBackupSnapshots?: boolean;
+  beforeRestoreSummary?: string;
+};
+
+type PreparedTemplateForImport = {
+  templateId: string;
+  slug: string;
+  name: string;
+  description: string;
+  baseKind: BackupTemplate['baseKind'];
+  baseSourceUrl: string | null;
+  storedBaseBodyJson: string;
+  storedResolvedBodyJson: string;
+  parsedResolvedBody: unknown;
+  overlayJson: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type PreparedSnapshotForImport = {
+  id: string;
+  kind: BackupSnapshot['kind'];
+  objectId: string;
+  createdAt: string;
+  reason: BackupSnapshot['reason'];
+  summary: string;
+  bodyJson: string;
+  parsedBody: unknown;
+  pinned: 0 | 1;
+};
+
 /**
  * Restores a backup atomically in a single DB batch (zero pollution on
- * validation or constraint error). Importing a 1.0.x backup (without `cards`,
- * `templates`, or `publications`) only overwrites rule sets and settings while
- * preserving existing app cards, templates, and publications (design §4.1, §17.1).
+ * validation or constraint error) and returns overview + the created
+ * `before-restore-backup` snapshot ID.
  */
-export async function importRulesData(env: Env, input: unknown): Promise<RulesData> {
-  const { parsed: data } = validateBackupPayload(input);
+export async function importBackupWithMetadata(
+  env: Env,
+  input: unknown,
+  options: ImportBackupOptions = {},
+): Promise<{ overview: RulesData; beforeRestoreSnapshotId: string }> {
+  const { parsed: data, summary } = validateBackupPayload(input);
   const timestamp = now();
   const repos = createRepositories(env.DB);
+  const [preImportRawBackup, existingTemplates, existingPublications] = await Promise.all([
+    getBackupData(env, { includeSnapshots: false }),
+    repos.templates.listAll(),
+    repos.publications.listAll(),
+  ]);
+  const preImportBackup: ExportedBackup = {
+    ...preImportRawBackup,
+    ...(preImportRawBackup.snapshots
+      ? { snapshots: preImportRawBackup.snapshots.filter((snap) => snap.kind === 'template') }
+      : {}),
+  };
   const settings = resolveSettingsPatch(await repos.settings.getAll(), data.settings);
+
+  // 1. Precompute imported templates & snapshots so ALL pin references can be
+  //    validated atomically BEFORE creating or executing any write statements.
+  const preparedTemplates: PreparedTemplateForImport[] = [];
+  const preparedTemplateById = new Map<string, PreparedTemplateForImport>();
+
+  if (data.templates !== undefined) {
+    for (const template of data.templates) {
+      const templateId = template.id || id('tpl');
+      const createdAt = template.createdAt ?? timestamp;
+      const updatedAt = template.updatedAt ?? timestamp;
+      const baseBody =
+        template.output && !('output' in template.baseBody)
+          ? { ...template.baseBody, output: template.output }
+          : template.baseBody;
+      const parsedBody = templateBodySchema.safeParse(baseBody);
+      const resolvedBody = parsedBody.success ? applyOverlay(parsedBody.data, template.overlay).resolved : baseBody;
+      const storedBaseBodyJson = parsedBody.success
+        ? serializeTemplateBodyForStorage(parsedBody.data, { slug: template.slug })
+        : JSON.stringify(baseBody);
+      const storedResolvedBodyJson = parsedBody.success
+        ? serializeTemplateBodyForStorage(resolvedBody as ReturnType<typeof templateBodySchema.parse>, {
+            slug: template.slug,
+          })
+        : JSON.stringify(resolvedBody);
+
+      const entry: PreparedTemplateForImport = {
+        templateId,
+        slug: template.slug,
+        name: template.name,
+        description: template.description ?? '',
+        baseKind: template.baseKind,
+        baseSourceUrl: template.baseSourceUrl ?? null,
+        storedBaseBodyJson,
+        storedResolvedBodyJson,
+        parsedResolvedBody: parseJsonUnknown(storedResolvedBodyJson, resolvedBody),
+        overlayJson: JSON.stringify(template.overlay),
+        createdAt,
+        updatedAt,
+      };
+      preparedTemplates.push(entry);
+      preparedTemplateById.set(templateId, entry);
+    }
+  } else {
+    for (const tpl of existingTemplates) {
+      const resolved = applyOverlay(tpl.baseBody, tpl.overlay).resolved;
+      const storedResolvedBodyJson = serializeTemplateBodyForStorage(resolved, { slug: tpl.slug });
+      preparedTemplateById.set(tpl.id, {
+        templateId: tpl.id,
+        slug: tpl.slug,
+        name: tpl.name,
+        description: tpl.description,
+        baseKind: tpl.baseKind,
+        baseSourceUrl: tpl.baseSourceUrl ?? null,
+        storedBaseBodyJson: JSON.stringify(tpl.baseBody),
+        storedResolvedBodyJson,
+        parsedResolvedBody: resolved,
+        overlayJson: JSON.stringify(tpl.overlay),
+        createdAt: tpl.createdAt ?? timestamp,
+        updatedAt: tpl.updatedAt ?? timestamp,
+      });
+    }
+  }
+
+  const preparedSnapshots: PreparedSnapshotForImport[] = [];
+  const postImportSnapshotsById = new Map<string, PreparedSnapshotForImport>();
+  if (data.snapshots !== undefined) {
+    for (const snap of data.snapshots) {
+      const snapId = snap.id || id('snap');
+      const bodyJson = typeof snap.body === 'string' ? snap.body : JSON.stringify(snap.body ?? {});
+      const parsedBody = typeof snap.body === 'string' ? parseJsonUnknown(snap.body, {}) : snap.body;
+      const entry: PreparedSnapshotForImport = {
+        id: snapId,
+        kind: snap.kind,
+        objectId: snap.objectId,
+        createdAt: snap.createdAt,
+        reason: snap.reason,
+        summary: snap.summary,
+        bodyJson,
+        parsedBody,
+        pinned: snap.pinned ? 1 : 0,
+      };
+      preparedSnapshots.push(entry);
+      postImportSnapshotsById.set(snapId, entry);
+    }
+  } else {
+    const existingSnapshots = await repos.snapshots.listAll();
+    for (const snap of existingSnapshots) {
+      postImportSnapshotsById.set(snap.id, {
+        id: snap.id,
+        kind: snap.kind,
+        objectId: snap.objectId,
+        createdAt: snap.createdAt,
+        reason: snap.reason,
+        summary: snap.summary,
+        bodyJson: JSON.stringify(snap.body ?? {}),
+        parsedBody: snap.body,
+        pinned: snap.pinned ? 1 : 0,
+      });
+    }
+  }
+
+  // Decide which imported templates need a synthetic `'import'` snapshot representing their current resolved state
+  // (created if `data.snapshots` lacks any snapshot matching that template's current body, or if needed for beta.3 `pinnedVersion === 1`).
+  const importSnapshotByTemplateId = new Map<string, PreparedSnapshotForImport>();
+  if (data.templates !== undefined) {
+    const importedSnapsForTemplate = new Map<string, PreparedSnapshotForImport[]>();
+    for (const snap of data.snapshots !== undefined ? preparedSnapshots : []) {
+      if (snap.kind !== 'template') continue;
+      const bucket = importedSnapsForTemplate.get(snap.objectId) ?? [];
+      bucket.push(snap);
+      importedSnapsForTemplate.set(snap.objectId, bucket);
+    }
+    for (const tpl of preparedTemplates) {
+      const candidates = importedSnapsForTemplate.get(tpl.templateId) ?? [];
+      const hasCurrentMatch = candidates.some((snap) => {
+        if (!snap.parsedBody || typeof snap.parsedBody !== 'object' || Array.isArray(snap.parsedBody)) return false;
+        if (!tpl.parsedResolvedBody || typeof tpl.parsedResolvedBody !== 'object') return false;
+        return !diffSnapshotObjects(snap.parsedBody, tpl.parsedResolvedBody).hasChanges;
+      });
+      if (!hasCurrentMatch) {
+        const importSnap: PreparedSnapshotForImport = {
+          id: id('snap'),
+          kind: 'template',
+          objectId: tpl.templateId,
+          createdAt: tpl.createdAt,
+          reason: 'import',
+          summary: '备份导入',
+          bodyJson: tpl.storedResolvedBodyJson,
+          parsedBody: tpl.parsedResolvedBody,
+          pinned: 0,
+        };
+        importSnapshotByTemplateId.set(tpl.templateId, importSnap);
+        postImportSnapshotsById.set(importSnap.id, importSnap);
+      }
+    }
+  }
+
+  // Validate ALL publication template and pin references before modifying the database.
+  const pinProblems: string[] = [];
+  const resolvedPublicationPins: Array<{
+    pubId: string;
+    pinnedSnapshotId: string | null;
+    pinnedVersion: number | null;
+    source: BackupPublication;
+  }> = [];
+
+  if (data.publications !== undefined) {
+    for (const publication of data.publications) {
+      const pubId = publication.id || id('pub');
+      if (!preparedTemplateById.has(publication.templateId)) {
+        pinProblems.push(`发布 ${publication.slug} 引用的模板 ${publication.templateId} 不存在`);
+        continue;
+      }
+
+      if (publication.pinnedSnapshotId) {
+        const snap = postImportSnapshotsById.get(publication.pinnedSnapshotId);
+        if (!snap || snap.kind !== 'template' || snap.objectId !== publication.templateId) {
+          pinProblems.push(
+            `发布 ${publication.slug} 固定的快照 ${publication.pinnedSnapshotId} 不存在、类型错误或不属于目标模板`,
+          );
+          continue;
+        }
+        resolvedPublicationPins.push({
+          pubId,
+          pinnedSnapshotId: snap.id,
+          pinnedVersion: null,
+          source: publication,
+        });
+      } else if (publication.pinnedVersion !== undefined) {
+        const tvId = `tv:${publication.templateId}:${publication.pinnedVersion}`;
+        const tvSnap = postImportSnapshotsById.get(tvId);
+        if (tvSnap && tvSnap.kind === 'template' && tvSnap.objectId === publication.templateId) {
+          resolvedPublicationPins.push({
+            pubId,
+            pinnedSnapshotId: tvSnap.id,
+            pinnedVersion: null,
+            source: publication,
+          });
+        } else if (publication.pinnedVersion === 1 && data.templates !== undefined) {
+          // Beta.3 single-version template compatibility: convert `pinnedVersion = 1` to explicit immutable snapshot.
+          let targetSnap = importSnapshotByTemplateId.get(publication.templateId);
+          if (!targetSnap) {
+            const matchingImported = [...postImportSnapshotsById.values()].find(
+              (s) => s.kind === 'template' && s.objectId === publication.templateId,
+            );
+            targetSnap = matchingImported;
+          }
+          if (!targetSnap) {
+            pinProblems.push(`发布 ${publication.slug} 的旧版本 v1 无法定位到对应模板快照`);
+            continue;
+          }
+          resolvedPublicationPins.push({
+            pubId,
+            pinnedSnapshotId: targetSnap.id,
+            pinnedVersion: null,
+            source: publication,
+          });
+        } else {
+          pinProblems.push(
+            `发布 ${publication.slug} 固定的历史版本 v${publication.pinnedVersion} 在当前备份中缺少对应快照，无法还原`,
+          );
+        }
+      } else {
+        resolvedPublicationPins.push({
+          pubId,
+          pinnedSnapshotId: null,
+          pinnedVersion: null,
+          source: publication,
+        });
+      }
+    }
+  } else if (data.snapshots !== undefined && data.templates === undefined) {
+    // Existing publications stay intact; ensure replaced snapshots don't break their `pinnedSnapshotId` FK.
+    for (const existingPub of existingPublications) {
+      if (existingPub.pinnedSnapshotId && !postImportSnapshotsById.has(existingPub.pinnedSnapshotId)) {
+        pinProblems.push(
+          `现有发布 ${existingPub.slug} 引用的快照 ${existingPub.pinnedSnapshotId} 不在新导入的快照集合中`,
+        );
+      }
+    }
+  }
+
+  if (pinProblems.length > 0) {
+    throw new BackupValidationError(pinProblems);
+  }
 
   const statements = [
     ...serializeSettingsEntries(settings).map((entry) =>
@@ -225,6 +575,18 @@ export async function importRulesData(env: Env, input: unknown): Promise<RulesDa
     env.DB.prepare('DELETE FROM category_sources'),
     env.DB.prepare('DELETE FROM categories'),
   ];
+
+  // Clear dependent tables BEFORE `snapshots` / `templates` so `ON DELETE RESTRICT` FKs never block batch deletes.
+  if (data.templates !== undefined || data.publications !== undefined) {
+    statements.push(env.DB.prepare('DELETE FROM publications'));
+  }
+  if (data.snapshots !== undefined) {
+    statements.push(
+      options.preserveSettingsBackupSnapshots
+        ? env.DB.prepare("DELETE FROM snapshots WHERE NOT (kind = 'settings' AND object_id = 'backup')")
+        : env.DB.prepare('DELETE FROM snapshots'),
+    );
+  }
 
   for (const [index, category] of data.categories.entries()) {
     const categoryId = category.id || id('cat');
@@ -315,7 +677,7 @@ export async function importRulesData(env: Env, input: unknown): Promise<RulesDa
     }
   }
 
-  // Restore 1.1.0 cards / templates / publications ONLY when present in backup
+  // Restore 1.1.0 cards / templates ONLY when present in backup
   if (data.cards !== undefined) {
     statements.push(env.DB.prepare('DELETE FROM app_cards'));
     for (const card of data.cards) {
@@ -338,77 +700,171 @@ export async function importRulesData(env: Env, input: unknown): Promise<RulesDa
     }
   }
 
-  if (data.templates !== undefined || data.publications !== undefined) {
-    // Publications reference templates via FK; clear publications first whenever either section is replaced.
-    statements.push(env.DB.prepare('DELETE FROM publications'));
-
-    if (data.templates !== undefined) {
-      statements.push(env.DB.prepare('DELETE FROM template_versions'));
-      statements.push(env.DB.prepare('DELETE FROM templates'));
-      for (const template of data.templates) {
-        const templateId = template.id || id('tpl');
-        const createdAt = template.createdAt ?? timestamp;
-        const updatedAt = template.updatedAt ?? timestamp;
-        const baseBody =
-          template.output && !('output' in template.baseBody)
-            ? { ...template.baseBody, output: template.output }
-            : template.baseBody;
-        const parsedBody = templateBodySchema.safeParse(baseBody);
-        const resolvedBody = parsedBody.success ? applyOverlay(parsedBody.data, template.overlay).resolved : baseBody;
-        const storedBaseBodyJson = parsedBody.success
-          ? serializeTemplateBodyForStorage(parsedBody.data, { slug: template.slug })
-          : JSON.stringify(baseBody);
-        const storedResolvedBodyJson = parsedBody.success
-          ? serializeTemplateBodyForStorage(resolvedBody as ReturnType<typeof templateBodySchema.parse>, {
-              slug: template.slug,
-            })
-          : JSON.stringify(resolvedBody);
-        statements.push(
-          env.DB.prepare(
-            'INSERT INTO templates (id, slug, name, description, base_kind, base_source_url, base_body, overlay, current_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
-          ).bind(
-            templateId,
-            template.slug,
-            template.name,
-            template.description ?? '',
-            template.baseKind,
-            template.baseSourceUrl ?? null,
-            storedBaseBodyJson,
-            JSON.stringify(template.overlay),
-            createdAt,
-            updatedAt,
-          ),
-        );
-        statements.push(
-          env.DB.prepare(
-            'INSERT INTO template_versions (template_id, version, resolved_body, note, created_at) VALUES (?, 1, ?, ?, ?)',
-          ).bind(templateId, storedResolvedBodyJson, '备份导入', createdAt),
-        );
-      }
+  if (data.templates !== undefined) {
+    statements.push(env.DB.prepare('DELETE FROM templates'));
+    for (const template of preparedTemplates) {
+      statements.push(
+        env.DB.prepare(
+          'INSERT INTO templates (id, slug, name, description, base_kind, base_source_url, base_body, overlay, current_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
+        ).bind(
+          template.templateId,
+          template.slug,
+          template.name,
+          template.description,
+          template.baseKind,
+          template.baseSourceUrl,
+          template.storedBaseBodyJson,
+          template.overlayJson,
+          template.createdAt,
+          template.updatedAt,
+        ),
+      );
     }
+  }
 
-    if (data.publications !== undefined) {
-      for (const publication of data.publications) {
-        statements.push(
-          env.DB.prepare(
-            'INSERT INTO publications (id, slug, template_id, pinned_version, clients, access, output, experimental_full_config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          ).bind(
-            publication.id || id('pub'),
-            publication.slug,
-            publication.templateId,
-            publication.pinnedVersion ?? null,
-            JSON.stringify(publication.clients),
-            publication.access,
-            publication.output ?? null,
-            publication.experimentalFullConfig ? 1 : 0,
-            publication.createdAt ?? timestamp,
-            publication.updatedAt ?? timestamp,
-          ),
-        );
+  // Insert snapshots + synthetic `'import'` template snapshots AFTER `DELETE FROM snapshots` and BEFORE `publications`!
+  if (data.snapshots !== undefined) {
+    for (const snap of preparedSnapshots) {
+      if (options.preserveSettingsBackupSnapshots && snap.kind === 'settings' && snap.objectId === 'backup') {
+        continue;
       }
+      statements.push(
+        repos.snapshots.buildInsertStatement({
+          id: snap.id,
+          kind: snap.kind,
+          objectId: snap.objectId,
+          createdAt: snap.createdAt,
+          reason: snap.reason,
+          summary: snap.summary,
+          body: snap.bodyJson,
+          pinned: snap.pinned,
+        }),
+      );
+    }
+  }
+  for (const importSnap of importSnapshotByTemplateId.values()) {
+    statements.push(
+      repos.snapshots.buildInsertStatement({
+        id: importSnap.id,
+        kind: importSnap.kind,
+        objectId: importSnap.objectId,
+        createdAt: importSnap.createdAt,
+        reason: importSnap.reason,
+        summary: importSnap.summary,
+        body: importSnap.bodyJson,
+        pinned: importSnap.pinned,
+      }),
+    );
+  }
+
+  if (data.publications !== undefined) {
+    for (const entry of resolvedPublicationPins) {
+      const publication = entry.source;
+      statements.push(
+        env.DB.prepare(
+          'INSERT INTO publications (id, slug, template_id, pinned_version, pinned_snapshot_id, clients, access, output, experimental_full_config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).bind(
+          entry.pubId,
+          publication.slug,
+          publication.templateId,
+          entry.pinnedVersion,
+          entry.pinnedSnapshotId,
+          JSON.stringify(publication.clients),
+          publication.access,
+          publication.output ?? null,
+          publication.experimentalFullConfig ? 1 : 0,
+          publication.createdAt ?? timestamp,
+          publication.updatedAt ?? timestamp,
+        ),
+      );
+    }
+  }
+
+  // Restore nodePools & builtinEdits when provided, or treat missing as empty on full v2 restores.
+  if (data.nodePools !== undefined || !summary.preservesExistingTemplatesAndCards) {
+    statements.push(env.DB.prepare('DELETE FROM node_pools'));
+    for (const pool of data.nodePools ?? []) {
+      statements.push(
+        env.DB.prepare(
+          'INSERT INTO node_pools (id, slug, name, icon, body, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        ).bind(
+          pool.id || id('pool'),
+          pool.slug,
+          pool.name,
+          pool.icon ?? null,
+          JSON.stringify(pool.body),
+          pool.origin ?? 'user',
+          pool.createdAt ?? timestamp,
+          pool.updatedAt ?? timestamp,
+        ),
+      );
+    }
+  }
+
+  if (data.builtinEdits !== undefined || !summary.preservesExistingTemplatesAndCards) {
+    statements.push(env.DB.prepare('DELETE FROM builtin_edits'));
+    for (const edit of data.builtinEdits ?? []) {
+      statements.push(
+        env.DB.prepare(
+          'INSERT INTO builtin_edits (kind, key, ops, base_fingerprint, base_body, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        ).bind(
+          edit.kind,
+          edit.key,
+          JSON.stringify(edit.ops),
+          edit.baseFingerprint,
+          JSON.stringify(edit.baseBody),
+          edit.updatedAt ?? timestamp,
+        ),
+      );
+    }
+  }
+
+  // Always record a `before-restore-backup` snapshot capturing the state prior to restore.
+  const beforeRestoreSnapshotId = id('snap');
+  statements.push(
+    repos.snapshots.buildInsertStatement({
+      id: beforeRestoreSnapshotId,
+      kind: 'settings',
+      objectId: 'backup',
+      createdAt: timestamp,
+      reason: 'before-restore-backup',
+      summary: options.beforeRestoreSummary ?? '恢复备份前自动保存',
+      body: JSON.stringify(preImportBackup),
+      pinned: 0,
+    }),
+  );
+  if (data.templates !== undefined) {
+    for (const existingTpl of existingTemplates) {
+      const resolved = applyOverlay(existingTpl.baseBody, existingTpl.overlay).resolved;
+      statements.push(
+        repos.snapshots.buildInsertStatement({
+          id: id('snap'),
+          kind: 'template',
+          objectId: existingTpl.id,
+          createdAt: timestamp,
+          reason: 'before-restore-backup',
+          summary: '恢复备份前自动保存',
+          body: serializeTemplateBodyForStorage(resolved, { slug: existingTpl.slug }),
+          pinned: 0,
+        }),
+      );
     }
   }
 
   await env.DB.batch(statements);
-  return getRulesOverview(env);
+  return {
+    overview: await getRulesOverview(env),
+    beforeRestoreSnapshotId,
+  };
+}
+
+/**
+ * Restores a backup atomically in a single DB batch (zero pollution on
+ * validation or constraint error). Importing a 1.0.x backup (without `cards`,
+ * `templates`, or `publications`) only overwrites rule sets and settings while
+ * preserving existing app cards, templates, and publications (design §4.1, §17.1).
+ */
+export async function importRulesData(env: Env, input: unknown): Promise<RulesData> {
+  const { overview } = await importBackupWithMetadata(env, input);
+  return overview;
 }

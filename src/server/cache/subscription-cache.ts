@@ -272,7 +272,14 @@ export async function purgeSubscriptionCacheForSlugs(env: Env, slugs: Iterable<s
 export async function purgeAllSubscriptionCaches(env: Env): Promise<void> {
   const cache = resolveCacheStore(env);
   if (!cache) return;
-  const slugs = await listRulesetSlugs(env);
-  await purgeSubscriptionCacheForSlugs(env, slugs);
+  const dbSlugs = await listRulesetSlugs(env);
+  const trackedMap = getTrackedSubscriptionMap(cache);
+  const trackedSlugs = [...trackedMap.values()].map((entry) => entry.slugLower);
+  const trackedUrls = [...trackedMap.keys()];
+  trackedMap.clear();
+  await Promise.all([
+    purgeSubscriptionCacheForSlugs(env, [...dbSlugs, ...trackedSlugs]),
+    ...trackedUrls.map((url) => cache.delete(new Request(url)).catch(() => false)),
+  ]);
   await purgeAllPublicationCaches(env);
 }

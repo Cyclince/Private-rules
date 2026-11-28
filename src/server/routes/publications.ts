@@ -94,6 +94,7 @@ const updatePublicationBodySchema = z.object({
     .optional(),
   templateId: z.string().trim().min(1).optional(),
   pinnedVersion: z.number().int().positive().nullable().optional(),
+  pinnedSnapshotId: z.string().trim().min(1).nullable().optional(),
   clients: z.array(templateClientIdSchema).min(1).optional(),
   access: publicationAccessSchema.optional(),
   output: outputProfileSchema.nullable().optional(),

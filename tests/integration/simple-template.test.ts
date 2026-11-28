@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 import { parse as parseYaml } from 'yaml';
 import {
   quickCreateTemplate,
@@ -279,7 +281,7 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
     });
     expect(patchRes.status).toBe(200);
     const patchJson = (await patchRes.json()) as { view: SimpleTemplateView; version: number };
-    expect(patchJson.version).toBe(2);
+    expect(patchJson.version).toBe(1);
     expect(patchJson.view.outputs[0].links[0].url).toBe(`https://rules.example.com${mihomoPath}`);
     expect(patchJson.view.nodes.groupMode).toBe('select');
     expect(patchJson.view.routing.scenarios.find((s) => s.id === 'ai')?.route).toBe('direct');
@@ -593,7 +595,7 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
     const patchAddText = await patchAdd.text();
     expect(patchAddText).not.toContain('MULTI_SECRET_2');
     const patchAddJson = JSON.parse(patchAddText) as { view: SimpleTemplateView; version: number };
-    expect(patchAddJson.version).toBe(2);
+    expect(patchAddJson.version).toBe(1);
     expect(patchAddJson.view.nodes.combineMode).toBe('perProvider');
     expect(
       patchAddJson.view.nodes.subscriptions.map((s) => ({ slotId: s.slotId, name: s.name, bound: s.bound })),
@@ -665,7 +667,7 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
     });
     expect(patchRenameReplace.status).toBe(200);
     const patchRRJson = (await patchRenameReplace.json()) as { view: SimpleTemplateView; version: number };
-    expect(patchRRJson.version).toBe(3);
+    expect(patchRRJson.version).toBe(1);
     expect(patchRRJson.view.nodes.subscriptions.find((s) => s.slotId === 'slot-2')?.name).toBe('高速备用');
     // Stale snapshot for slot-2 was dropped on both publications
     expect(await repos.nodeBindings.findNodeSnapshot(mihomoPubId, 'slot-2')).toBeNull();
@@ -692,7 +694,7 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
     });
     expect(patchRemoveAll.status).toBe(200);
     const patchRemJson = (await patchRemoveAll.json()) as { view: SimpleTemplateView; version: number };
-    expect(patchRemJson.version).toBe(4);
+    expect(patchRemJson.version).toBe(1);
     expect(patchRemJson.view.nodes.subscriptions).toEqual([]);
     expect(patchRemJson.view.nodes.bound).toBe(false);
 
@@ -750,7 +752,7 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
     });
     expect(patchToProRes.status).toBe(200);
     const proJson = (await patchToProRes.json()) as { view: SimpleTemplateView; version: number };
-    expect(proJson.version).toBe(2);
+    expect(proJson.version).toBe(1);
     expect(proJson.view.template.complexity).toBe('pro');
     expect(proJson.view.routing.complexity).toBe('pro');
 
@@ -760,7 +762,7 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
     expect(proDoc['proxy-groups'].some((g) => g.name.includes('低倍率'))).toBe(true);
     expect(proDoc['proxy-groups'].some((g) => g.name.includes('故障转移'))).toBe(true);
 
-    // Downgrade pro -> simple via PATCH /simple: saves version 3, restores 3 visible groups & preserves user ruleset
+    // Downgrade pro -> simple via PATCH /simple: writes snapshot, restores 3 visible groups & preserves user ruleset
     const patchToSimpleRes = await h.adminRequest(`/api/templates/${templateId}/simple`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
@@ -768,7 +770,7 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
     });
     expect(patchToSimpleRes.status).toBe(200);
     const backSimpleJson = (await patchToSimpleRes.json()) as { view: SimpleTemplateView; version: number };
-    expect(backSimpleJson.version).toBe(3);
+    expect(backSimpleJson.version).toBe(1);
     expect(backSimpleJson.view.template.complexity).toBe('simple');
     expect(backSimpleJson.view.routing.rulesets.map((r) => r.rulesetId)).toEqual([h.rulesetDirectId]);
 

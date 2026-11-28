@@ -897,7 +897,7 @@ export const zhCNPages = {
   'apiKeys.createdAt': '创建时间',
 
   // Backup & Restore
-  'backup.exportTitle': '导出配置备份 (v2)',
+  'backup.exportTitle': '导出配置备份',
   'backup.exportDesc': '导出设置、规则集（含手工规则与来源配置）、应用组件、模板与发布配置（不含节点密钥）。',
   'backup.exportBtn': '导出 JSON 备份',
   'backup.exportedToast': '备份已导出',
