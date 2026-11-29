@@ -14,7 +14,7 @@ import {
   type ProTestResult,
   type ProTestStep,
   type ProTestStepReason,
-} from './pro-test-model';
+} from '../../../../domain/templates/route-sim';
 
 /**
  * B4-W9c: the 「测试」 tab of the professional editor (design §5.2).

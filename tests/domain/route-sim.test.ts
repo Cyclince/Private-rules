@@ -9,7 +9,7 @@ import {
   runProTest,
   type ProTestOptions,
   type ProTestResult,
-} from '../../src/web/components/templates/pro/pro-test-model';
+} from '../../src/domain/templates/route-sim';
 import { buildStructureGraph } from '../../src/web/components/templates/pro/structure-model';
 
 /**
@@ -101,8 +101,6 @@ const RULE_PROVIDERS_BLOCK = `rule-providers:
     behavior: domain
     format: mrs
     url: https://example.com/rules.mrs`;
-
-const BASE = `${DNS_BLOCK}\n${PROXIES_BLOCK}\n${GROUPS_BLOCK}\n${RULE_PROVIDERS_BLOCK}`;
 
 function buildYaml(rules: string[], blocks = { dns: DNS_BLOCK, groups: GROUPS_BLOCK }): string {
   return `${blocks.dns}\n${PROXIES_BLOCK}\n${blocks.groups}\n${RULE_PROVIDERS_BLOCK}\nrules:\n${rules

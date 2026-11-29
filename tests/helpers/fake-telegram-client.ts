@@ -3,6 +3,7 @@ import type { TelegramClient, TelegramReplyMarkup } from '../../src/application/
 export class FakeTelegramClient implements TelegramClient {
   sent: Array<{ chatId: string; text: string; replyMarkup?: TelegramReplyMarkup; disableNotification?: boolean }> = [];
   photos: Array<{ chatId: string; photo: string; caption?: string; replyMarkup?: TelegramReplyMarkup }> = [];
+  photoUploads: Array<{ chatId: string; photo: Uint8Array; caption?: string; replyMarkup?: TelegramReplyMarkup }> = [];
   edited: Array<{ chatId: string; messageId: number; text: string; replyMarkup?: TelegramReplyMarkup }> = [];
   editedCaptions: Array<{ chatId: string; messageId: number; caption: string; replyMarkup?: TelegramReplyMarkup }> = [];
   deleted: Array<{ chatId: string; messageId: number }> = [];
@@ -13,19 +14,50 @@ export class FakeTelegramClient implements TelegramClient {
   getMeError?: Error;
   getMeCalls = 0;
 
-  async sendMessage(chatId: string, text: string, options: { replyMarkup?: TelegramReplyMarkup; disableNotification?: boolean } = {}) {
-    this.sent.push({ chatId, text, replyMarkup: options.replyMarkup, disableNotification: options.disableNotification });
+  async sendMessage(
+    chatId: string,
+    text: string,
+    options: { replyMarkup?: TelegramReplyMarkup; disableNotification?: boolean } = {},
+  ) {
+    this.sent.push({
+      chatId,
+      text,
+      replyMarkup: options.replyMarkup,
+      disableNotification: options.disableNotification,
+    });
     return { message_id: this.sent.length };
   }
-  async sendPhoto(chatId: string, photo: string, options: { caption?: string; replyMarkup?: TelegramReplyMarkup } = {}) {
+  async sendPhoto(
+    chatId: string,
+    photo: string,
+    options: { caption?: string; replyMarkup?: TelegramReplyMarkup } = {},
+  ) {
     this.photos.push({ chatId, photo, caption: options.caption, replyMarkup: options.replyMarkup });
     return { message_id: this.photos.length };
   }
-  async editMessageText(chatId: string, messageId: number, text: string, options: { replyMarkup?: TelegramReplyMarkup } = {}) {
+  async sendPhotoBytes(
+    chatId: string,
+    photo: Uint8Array,
+    options: { caption?: string; replyMarkup?: TelegramReplyMarkup } = {},
+  ) {
+    this.photoUploads.push({ chatId, photo, caption: options.caption, replyMarkup: options.replyMarkup });
+    return { message_id: this.photos.length + this.photoUploads.length };
+  }
+  async editMessageText(
+    chatId: string,
+    messageId: number,
+    text: string,
+    options: { replyMarkup?: TelegramReplyMarkup } = {},
+  ) {
     this.edited.push({ chatId, messageId, text, replyMarkup: options.replyMarkup });
     return true;
   }
-  async editMessageCaption(chatId: string, messageId: number, caption: string, options: { replyMarkup?: TelegramReplyMarkup } = {}) {
+  async editMessageCaption(
+    chatId: string,
+    messageId: number,
+    caption: string,
+    options: { replyMarkup?: TelegramReplyMarkup } = {},
+  ) {
     this.editedCaptions.push({ chatId, messageId, caption, replyMarkup: options.replyMarkup });
     return true;
   }

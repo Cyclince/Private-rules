@@ -1,14 +1,100 @@
-import { parseCidrRange } from '../../../../domain/rules/conflicts';
-import type { PolicyRef } from '../../../../shared/schemas/card';
-import type {
-  ProDnsConfig,
-  ProRuleEntry,
-  ProStructure,
-  ProStructureGroup,
-  ProStructurePool,
-  ProStructureRuleProvider,
-  ProStructureSlot,
-} from './pro-editor-model';
+import { parseCidrRange } from '../rules/conflicts';
+import type { PolicyRef } from '../../shared/schemas/card';
+
+/** One rule line from `rules:` (already parsed once by W9a; the structure diagram reuses it). */
+export type ProRuleEntry = {
+  /** 1-based line in the `rules:` block. */
+  line: number;
+  /** Upper-case rule head, e.g. `RULE-SET`, `MATCH`, `DOMAIN-SUFFIX`. */
+  type: string;
+  /** Second token (rule-set name, domain, IP, …). */
+  value: string;
+  /** Policy group / builtin policy this rule routes to. */
+  target: string;
+  /** `rule-providers` key when `type === 'RULE-SET'`. */
+  provider?: string;
+  /** Raw rule line, shown in the diagram's readable list view. */
+  raw: string;
+};
+
+/** Parsed group definition with the raw "has members" flag the importer cannot keep. */
+export type ProStructureGroup = {
+  /** App-card id from the existing importer (synthetic rule targets included). */
+  cardId: string;
+  name: string;
+  /** 1-based line of the group key, or `null` when the importer synthesized it from a rule. */
+  line: number | null;
+  type: string;
+  hidden: boolean;
+  /** `true` when the group is declared in `proxy-groups` (not synthesized from a rule). */
+  declared: boolean;
+  /** `false` when `proxy-groups` declares the group without proxies / use / include-all. */
+  hasMembers: boolean;
+  /** Candidate references, straight from the importer's parsed card. */
+  candidates: PolicyRef[];
+  matchers: number;
+};
+
+export type ProStructurePool = {
+  id: string;
+  name: string;
+  line: number | null;
+  type: string;
+  slotId?: string;
+};
+
+export type ProStructureSlot = { id: string; name: string; line: number | null };
+
+export type ProStructureRuleProvider = {
+  name: string;
+  line: number;
+  behavior?: string;
+  format?: string;
+  /** Inline `payload:` entries — the only rule sets that can be checked offline (B4-W9c). */
+  payload?: string[];
+  /** `true` when the provider is downloaded from a URL (or mrs), so it needs data at runtime. */
+  remote?: boolean;
+};
+
+/** One `nameserver-policy` key, in file order (first matching key wins in mihomo). */
+export type ProDnsPolicyEntry = { key: string; servers: string[] };
+
+/**
+ * The DNS block as written in the raw YAML (B4-W9c).
+ *
+ * The template `DnsProfile` the importer produces drops `nameserver-policy` /
+ * `proxy-server-nameserver`, so the domain test reads them straight from the parsed document
+ * instead of asking the backend for anything.
+ */
+export type ProDnsConfig = {
+  /** `false` when the config has no `dns:` section at all. */
+  present: boolean;
+  enabled: boolean;
+  /** Raw `enhanced-mode` (`fake-ip`, `redir-host`, anything else). */
+  enhancedMode: string | null;
+  nameserver: string[];
+  nameserverPolicy: ProDnsPolicyEntry[];
+  fakeIpFilter: string[];
+  proxyServerNameserver: string[];
+  respectRules: boolean;
+};
+
+/**
+ * Compact structure payload derived from the same single parse that already feeds the
+ * 「积木」/「问题」 tabs (B4-W9b design §5.1). The lazily loaded diagram turns it into a
+ * four-layer graph; nothing here re-reads the YAML text.
+ */
+export type ProStructure = {
+  rules: ProRuleEntry[];
+  groups: ProStructureGroup[];
+  pools: ProStructurePool[];
+  slots: ProStructureSlot[];
+  ruleProviders: ProStructureRuleProvider[];
+  /** Number of static `proxies` entries (ignored by templates, shown as one node). */
+  staticProxyCount: number;
+  /** DNS block for the domain test (design §5.2). */
+  dns: ProDnsConfig;
+};
 
 /**
  * B4-W9c: pure "domain test" simulation for the professional editor (design §5.2).

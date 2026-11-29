@@ -36,7 +36,7 @@ import {
   type ProBlockKind,
   type ProIssue,
 } from './pro-editor-model';
-import type { ProTestHighlight } from './pro-test-model';
+import type { ProTestHighlight } from '../../../../domain/templates/route-sim';
 
 /**
  * B4-W9a two-pane professional editor (design §5.0, first step).

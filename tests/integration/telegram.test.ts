@@ -12,7 +12,15 @@ import { FakeTelegramClient } from '../helpers/fake-telegram-client';
 import { notifyScheduledSync } from '../../src/integrations/telegram/services/notifications';
 import { ensureTelegramRegistration } from '../../src/integrations/telegram/registration';
 import { TelegramRepository } from '../../src/application/telegram/repository';
-import { cleanupTelegramMessages, TELEGRAM_EPHEMERAL_TTL_SECONDS } from '../../src/integrations/telegram/services/message-cleanup';
+import {
+  cleanupTelegramMessages,
+  TELEGRAM_EPHEMERAL_TTL_SECONDS,
+} from '../../src/integrations/telegram/services/message-cleanup';
+import { quickCreateTemplate } from '../../src/application/templates/quick-create';
+import { createRepositories } from '../../src/data/repositories';
+import { bindingAad } from '../../src/application/publications';
+import { encryptNodeSecret } from '../../src/infrastructure/crypto/node-secrets';
+import { resolveSessionSecret } from '../../src/lib/runtime-secrets';
 
 function initData(token: string, userId: number, authDate: number, suffix = '') {
   const params = new URLSearchParams({
@@ -20,7 +28,10 @@ function initData(token: string, userId: number, authDate: number, suffix = '') 
     query_id: `query-${userId}${suffix}`,
     user: JSON.stringify({ id: userId, first_name: 'Test', username: `user${userId}` }),
   });
-  const dataCheckString = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `${key}=${value}`).join('\n');
+  const dataCheckString = [...params.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}=${value}`)
+    .join('\n');
   const secret = createHmac('sha256', 'WebAppData').update(token).digest();
   params.set('hash', createHmac('sha256', secret).update(dataCheckString).digest('hex'));
   return params.toString();
@@ -32,6 +43,10 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
   let env: Env;
   let fake: FakeTelegramClient;
   let categoryId: string;
+  let templateId: string;
+  let publicationId: string;
+  let slotId: string;
+  const airportUrl = 'https://airport.example.test/sub?token=AIRPORT_SECRET';
   const tasks: Promise<unknown>[] = [];
   const app = createApp();
   const botToken = '123456:test-token';
@@ -51,15 +66,48 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
       RUNTIME: 'node',
       TELEGRAM_CLIENT: fake,
       TELEGRAM: {
-        enabled: true, botToken, webhookSecret: 'webhook-secret', webhookUrl: 'https://rules.example.com/api/telegram/webhook',
-        miniAppUrl: 'https://rules.example.com', userId: '1001', notificationChatId: '1001',
-        updateMaxAgeSeconds: 300, sessionTtlSeconds: 1800, sessionMaxLifetimeSeconds: 604800, rateLimitPerMinute: 30,
-        syncNotificationEnabled: true, production: false,
+        enabled: true,
+        botToken,
+        webhookSecret: 'webhook-secret',
+        webhookUrl: 'https://rules.example.com/api/telegram/webhook',
+        miniAppUrl: 'https://rules.example.com',
+        userId: '1001',
+        notificationChatId: '1001',
+        updateMaxAgeSeconds: 300,
+        sessionTtlSeconds: 1800,
+        sessionMaxLifetimeSeconds: 604800,
+        rateLimitPerMinute: 30,
+        syncNotificationEnabled: true,
+        production: false,
       },
-      BACKGROUND_TASKS: { schedule(task) { tasks.push(task); } },
+      BACKGROUND_TASKS: {
+        schedule(task) {
+          tasks.push(task);
+        },
+      },
     };
     const created = await createCategory(env, { name: 'AI', tokenLinksEnabled: true, publicLinksEnabled: false });
     categoryId = created.categories.find((item) => item.name === 'AI')!.id;
+    const quick = await quickCreateTemplate(
+      env,
+      { name: 'Bot 模板', complexity: 'simple', clients: ['mihomo'], groupMode: 'auto', scenarios: [], rulesets: [] },
+      { baseUrl: 'https://rules.example.com', ruleToken: 'rule-token' },
+    );
+    templateId = quick.template.id;
+    publicationId = quick.publications[0].id;
+    slotId = quick.template.baseBody.slots[0]?.id ?? 'node-1';
+    const secret = await resolveSessionSecret(env);
+    const encrypted = await encryptNodeSecret(airportUrl, secret, bindingAad(publicationId, slotId));
+    const repos = createRepositories(env.DB);
+    await repos.nodeBindings.upsert(
+      { publicationId, slotId, subscriptionUrlEnc: encrypted, userAgent: null },
+      new Date().toISOString(),
+    );
+    await repos.nodeBindings.recordFetchMetadata(publicationId, slotId, {
+      lastFetchedAt: new Date().toISOString(),
+      lastStatus: 'ok',
+      lastNodeCount: 12,
+    });
   });
 
   afterAll(async () => {
@@ -72,18 +120,71 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
       await Promise.all(tasks.splice(0));
     }
   };
+  let updateSeq = 7000;
 
-  const webhook = (body: string, secret = 'webhook-secret', contentType = 'application/json') => app.request('/api/telegram/webhook', {
-    method: 'POST',
-    headers: { 'content-type': contentType, 'x-telegram-bot-api-secret-token': secret },
-    body,
-  }, env);
+  const sendCommand = async (text: string, chatId = 1001, userId = 1001) => {
+    const response = await webhook(
+      JSON.stringify({
+        update_id: updateSeq++,
+        message: {
+          message_id: updateSeq,
+          date: Math.floor(Date.now() / 1000),
+          text,
+          chat: { id: chatId },
+          from: { id: userId, first_name: 'Admin' },
+        },
+      }),
+    );
+    await drainTasks();
+    return response;
+  };
+
+  const clickButton = async (data: string, chatId = 1001, userId = 1001) => {
+    const response = await webhook(
+      JSON.stringify({
+        update_id: updateSeq++,
+        callback_query: {
+          id: `callback-${updateSeq}`,
+          data,
+          from: { id: userId, first_name: 'Admin' },
+          message: { message_id: updateSeq, date: Math.floor(Date.now() / 1000), chat: { id: chatId } },
+        },
+      }),
+    );
+    await drainTasks();
+    return response;
+  };
+
+  const lastKeyboard = () => fake.edited.at(-1)?.replyMarkup?.inlineKeyboard.flat() ?? [];
+
+  const webhook = (body: string, secret = 'webhook-secret', contentType = 'application/json') =>
+    app.request(
+      '/api/telegram/webhook',
+      {
+        method: 'POST',
+        headers: { 'content-type': contentType, 'x-telegram-bot-api-secret-token': secret },
+        body,
+      },
+      env,
+    );
 
   it('registers commands, Mini App, and webhook automatically', async () => {
     await ensureTelegramRegistration(env.TELEGRAM!, fake);
-    expect(fake.commands.map((item) => item.command)).toEqual(['start', 'help', 'status', 'rules', 'sources', 'sync']);
+    expect(fake.commands.map((item) => item.command)).toEqual([
+      'start',
+      'links',
+      'airports',
+      'route',
+      'rules',
+      'templates',
+      'sources',
+      'sync',
+      'status',
+      'settings',
+      'help',
+    ]);
     expect(fake.menuButton?.text).toBe('面板');
-    expect(fake.menuButton?.webAppUrl).toBe('https://rules.example.com/admin?view=dashboard');
+    expect(fake.menuButton?.webAppUrl).toBe('https://rules.example.com/admin/subscriptions');
     expect(fake.webhook).toEqual({
       url: 'https://rules.example.com/api/telegram/webhook',
       secretToken: 'webhook-secret',
@@ -101,10 +202,18 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
 
   it('ignores expired and unknown updates without calling Telegram', async () => {
     const sent = fake.sent.length;
-    const expired = await webhook(JSON.stringify({
-      update_id: 4998,
-      message: { message_id: 1, date: Math.floor(Date.now() / 1000) - 301, text: '/start', chat: { id: 1001 }, from: { id: 1001, first_name: 'Viewer' } },
-    }));
+    const expired = await webhook(
+      JSON.stringify({
+        update_id: 4998,
+        message: {
+          message_id: 1,
+          date: Math.floor(Date.now() / 1000) - 301,
+          text: '/start',
+          chat: { id: 1001 },
+          from: { id: 1001, first_name: 'Viewer' },
+        },
+      }),
+    );
     expect(await expired.json()).toMatchObject({ ok: true, ignored: 'expired' });
     expect((await webhook(JSON.stringify({ update_id: 4999 }))).status).toBe(200);
     await Promise.all(tasks.splice(0));
@@ -114,7 +223,13 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
   it('accepts /start once, schedules background handling, and deduplicates update_id', async () => {
     const update = {
       update_id: 5001,
-      message: { message_id: 1, date: Math.floor(Date.now() / 1000), text: '/start', chat: { id: 1001 }, from: { id: 1001, first_name: 'Viewer' } },
+      message: {
+        message_id: 1,
+        date: Math.floor(Date.now() / 1000),
+        text: '/start',
+        chat: { id: 1001 },
+        from: { id: 1001, first_name: 'Viewer' },
+      },
     };
     expect((await webhook(JSON.stringify(update))).status).toBe(200);
     await Promise.all(tasks.splice(0));
@@ -124,9 +239,9 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
     expect(fake.photos.at(-1)?.caption).toContain('Private Rules Bot');
     const homeRows = fake.photos.at(-1)?.replyMarkup?.inlineKeyboard ?? [];
     expect(homeRows.map((row) => row.map((button) => button.text))).toEqual([
-      ['📊 规则汇总'],
-      ['🔗 订阅信息', '🧩 上游状态'],
-      ['🔍 搜索规则', '🔄 同步信息'],
+      ['🔗 发布中心', '✈️ 机场订阅'],
+      ['🔄 同步信息', '🔍 搜索规则'],
+      ['📱 打开面板'],
     ]);
     expect(fake.photos.at(-1)?.caption).toContain('所有规则');
     expect(fake.photos.at(-1)?.caption).toContain('启用规则');
@@ -142,7 +257,9 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
     const callback = {
       update_id: 5002,
       callback_query: {
-        id: 'callback-1', data: 'sync:m', from: { id: 1001, first_name: 'Admin' },
+        id: 'callback-1',
+        data: 'sync:m',
+        from: { id: 1001, first_name: 'Admin' },
         message: { message_id: 2, date: Math.floor(Date.now() / 1000), chat: { id: 1001 } },
       },
     };
@@ -151,18 +268,27 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
     expect(fake.answered.some((item) => item.callbackQueryId === 'callback-1')).toBe(true);
     expect(fake.edited.at(-1)?.text).toContain('同步信息');
     expect(fake.edited.at(-1)?.text).toContain('可直接在 Bot 中执行手动同步');
-    expect(fake.edited.at(-1)?.replyMarkup?.inlineKeyboard.flat().map((button) => button.text)).toContain('立即同步全部');
+    expect(
+      fake.edited
+        .at(-1)
+        ?.replyMarkup?.inlineKeyboard.flat()
+        .map((button) => button.text),
+    ).toContain('立即同步全部');
   });
 
   it('accepts fresh callback clicks from an old keyboard message', async () => {
     const editedBefore = fake.edited.length;
-    const response = await webhook(JSON.stringify({
-      update_id: 50020,
-      callback_query: {
-        id: 'callback-old-keyboard', data: 'cat:l:0', from: { id: 1001, first_name: 'Admin' },
-        message: { message_id: 20, date: Math.floor(Date.now() / 1000) - 86_400, chat: { id: 1001 } },
-      },
-    }));
+    const response = await webhook(
+      JSON.stringify({
+        update_id: 50020,
+        callback_query: {
+          id: 'callback-old-keyboard',
+          data: 'cat:l:0',
+          from: { id: 1001, first_name: 'Admin' },
+          message: { message_id: 20, date: Math.floor(Date.now() / 1000) - 86_400, chat: { id: 1001 } },
+        },
+      }),
+    );
     expect(await response.json()).not.toMatchObject({ ignored: 'expired' });
     await Promise.all(tasks.splice(0));
     expect(fake.edited).toHaveLength(editedBefore + 1);
@@ -172,13 +298,23 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
   it('edits the photo home message caption instead of creating a new message', async () => {
     const sentBefore = fake.sent.length;
     const captionsBefore = fake.editedCaptions.length;
-    await webhook(JSON.stringify({
-      update_id: 500201,
-      callback_query: {
-        id: 'callback-photo-home', data: 'cat:l:0', from: { id: 1001, first_name: 'Admin' },
-        message: { message_id: 1, date: Math.floor(Date.now() / 1000), caption: 'Private Rules Bot', photo: [{}], chat: { id: 1001 } },
-      },
-    }));
+    await webhook(
+      JSON.stringify({
+        update_id: 500201,
+        callback_query: {
+          id: 'callback-photo-home',
+          data: 'cat:l:0',
+          from: { id: 1001, first_name: 'Admin' },
+          message: {
+            message_id: 1,
+            date: Math.floor(Date.now() / 1000),
+            caption: 'Private Rules Bot',
+            photo: [{}],
+            chat: { id: 1001 },
+          },
+        },
+      }),
+    );
     await Promise.all(tasks.splice(0));
     expect(fake.editedCaptions).toHaveLength(captionsBefore + 1);
     expect(fake.editedCaptions.at(-1)).toMatchObject({ messageId: 1, caption: expect.stringContaining('规则分类') });
@@ -189,7 +325,10 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
     const repository = new TelegramRepository(database);
     const timestamp = Date.now();
     await repository.enqueueMessageDeletion('1001', 9001, TELEGRAM_EPHEMERAL_TTL_SECONDS, timestamp);
-    expect(await cleanupTelegramMessages(env, timestamp + (TELEGRAM_EPHEMERAL_TTL_SECONDS - 1) * 1000)).toEqual({ deleted: 0, failed: 0 });
+    expect(await cleanupTelegramMessages(env, timestamp + (TELEGRAM_EPHEMERAL_TTL_SECONDS - 1) * 1000)).toEqual({
+      deleted: 0,
+      failed: 0,
+    });
     const cleanup = await cleanupTelegramMessages(env, timestamp + TELEGRAM_EPHEMERAL_TTL_SECONDS * 1000);
     expect(cleanup.failed).toBe(0);
     expect(cleanup.deleted).toBeGreaterThanOrEqual(1);
@@ -198,30 +337,58 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
 
   it('edits the existing message when returning home and reports manual sync completion', async () => {
     const editedBefore = fake.edited.length;
-    await webhook(JSON.stringify({
-      update_id: 50021,
-      callback_query: { id: 'callback-home', data: 'home', from: { id: 1001, first_name: 'Admin' }, message: { message_id: 21, date: Math.floor(Date.now() / 1000), chat: { id: 1001 } } },
-    }));
+    await webhook(
+      JSON.stringify({
+        update_id: 50021,
+        callback_query: {
+          id: 'callback-home',
+          data: 'home',
+          from: { id: 1001, first_name: 'Admin' },
+          message: { message_id: 21, date: Math.floor(Date.now() / 1000), chat: { id: 1001 } },
+        },
+      }),
+    );
     await Promise.all(tasks.splice(0));
     expect(fake.edited).toHaveLength(editedBefore + 1);
     expect(fake.edited.at(-1)?.messageId).toBe(21);
     expect(fake.edited.at(-1)?.text).toContain('Private Rules Bot');
 
-    await webhook(JSON.stringify({
-      update_id: 50022,
-      callback_query: { id: 'callback-sync-all', data: 'sync:a', from: { id: 1001, first_name: 'Admin' }, message: { message_id: 22, date: Math.floor(Date.now() / 1000), chat: { id: 1001 } } },
-    }));
+    await webhook(
+      JSON.stringify({
+        update_id: 50022,
+        callback_query: {
+          id: 'callback-sync-all',
+          data: 'sync:a',
+          from: { id: 1001, first_name: 'Admin' },
+          message: { message_id: 22, date: Math.floor(Date.now() / 1000), chat: { id: 1001 } },
+        },
+      }),
+    );
     await drainTasks();
+    expect(fake.edited.at(-1)?.text).toContain('立即同步全部来源');
+    const confirm = fake.edited
+      .at(-1)
+      ?.replyMarkup?.inlineKeyboard.flat()
+      .find((button) => 'callbackData' in button && button.callbackData.startsWith('cf:sy:'));
+    expect(confirm).toBeTruthy();
+    await clickButton('callbackData' in confirm! ? confirm.callbackData : '');
     expect(fake.sent.some((item) => item.text.includes('同步任务已启动'))).toBe(true);
     expect(fake.sent.at(-1)?.text).toContain('同步完成');
     expect(fake.sent.at(-1)?.text).toContain('没有需要同步的来源');
   });
 
   it('uses Telegram copy buttons for subscription URLs', async () => {
-    await webhook(JSON.stringify({
-      update_id: 50023,
-      callback_query: { id: 'callback-subscription', data: `sub:v:${categoryId}`, from: { id: 1001, first_name: 'Admin' }, message: { message_id: 23, date: Math.floor(Date.now() / 1000), chat: { id: 1001 } } },
-    }));
+    await webhook(
+      JSON.stringify({
+        update_id: 50023,
+        callback_query: {
+          id: 'callback-subscription',
+          data: `sub:v:${categoryId}`,
+          from: { id: 1001, first_name: 'Admin' },
+          message: { message_id: 23, date: Math.floor(Date.now() / 1000), chat: { id: 1001 } },
+        },
+      }),
+    );
     await Promise.all(tasks.splice(0));
     const buttons = fake.edited.at(-1)?.replyMarkup?.inlineKeyboard.flat() ?? [];
     expect(buttons.some((button) => 'copyText' in button && button.copyText.startsWith('https://'))).toBe(true);
@@ -230,42 +397,62 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
 
   it('handles every documented command with persistent search/cancel behavior', async () => {
     const cases = [
-      ['/help', '仅限配置用户'],
+      ['/help', '仅限已绑定用户'],
       ['/status', '服务状态'],
       ['/categories', '规则分类'],
       ['/rules', '请输入域名'],
       ['/cancel', '已取消'],
-      ['/subscriptions', '订阅管理'],
+      ['/subscriptions', '发布中心'],
       ['/sources', '上游来源'],
       ['/panel', '打开私有规则面板'],
     ] as const;
     let updateId = 5100;
     for (const [command, expected] of cases) {
-      await webhook(JSON.stringify({
-        update_id: updateId++,
-        message: { message_id: updateId, date: Math.floor(Date.now() / 1000), text: command, chat: { id: 1001 }, from: { id: 1001, first_name: 'Admin' } },
-      }));
+      await webhook(
+        JSON.stringify({
+          update_id: updateId++,
+          message: {
+            message_id: updateId,
+            date: Math.floor(Date.now() / 1000),
+            text: command,
+            chat: { id: 1001 },
+            from: { id: 1001, first_name: 'Admin' },
+          },
+        }),
+      );
       await Promise.all(tasks.splice(0));
       expect(fake.sent.at(-1)?.text).toContain(expected);
     }
     for (const command of ['/addsource', '/addrule']) {
-      await webhook(JSON.stringify({
-        update_id: updateId++,
-        message: { message_id: updateId, date: Math.floor(Date.now() / 1000), text: command, chat: { id: 1001 }, from: { id: 1001, first_name: 'Admin' } },
-      }));
+      await webhook(
+        JSON.stringify({
+          update_id: updateId++,
+          message: {
+            message_id: updateId,
+            date: Math.floor(Date.now() / 1000),
+            text: command,
+            chat: { id: 1001 },
+            from: { id: 1001, first_name: 'Admin' },
+          },
+        }),
+      );
       await Promise.all(tasks.splice(0));
       expect(fake.sent.at(-1)?.text).toContain('未知命令');
     }
   });
 
   it('rejects invalid callback data and always answers callback queries', async () => {
-    await webhook(JSON.stringify({
-      update_id: 5200,
-      callback_query: {
-        id: 'callback-invalid', data: '{"secret":"value"}', from: { id: 1001, first_name: 'Viewer' },
-        message: { message_id: 22, date: Math.floor(Date.now() / 1000), chat: { id: 1001 } },
-      },
-    }));
+    await webhook(
+      JSON.stringify({
+        update_id: 5200,
+        callback_query: {
+          id: 'callback-invalid',
+          data: '{"secret":"value"}',
+          from: { id: 1001, first_name: 'Viewer' },
+          message: { message_id: 22, date: Math.floor(Date.now() / 1000), chat: { id: 1001 } },
+        },
+      }),
+    );
     await Promise.all(tasks.splice(0));
     expect(fake.answered.filter((item) => item.callbackQueryId === 'callback-invalid').length).toBeGreaterThan(0);
     expect(fake.answered.at(-1)).toMatchObject({ showAlert: true });
@@ -274,13 +461,29 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
   it('sends sanitized scheduled sync notifications through the injected client', async () => {
     env.TELEGRAM!.notificationChatId = '1002';
     await new TelegramRepository(database).saveNotificationPreferences('1002', { mode: 'immediate' });
-    await notifyScheduledSync(env, [{
-      sourceId: 'source', categoryId: 'category', name: 'Remote', ok: false, count: 0,
-      error: 'HTTP 403', syncedAt: '2026-08-11T01:00:02.500Z',
-    }, {
-      sourceId: 'source-ok', categoryId: 'category', name: 'GeoSite', ok: true, count: 12,
-      syncedAt: '2026-08-11T01:00:02.500Z',
-    }], { startedAt: Date.parse('2026-08-11T01:00:00Z'), completedAt: Date.parse('2026-08-11T01:00:02.500Z') });
+    await notifyScheduledSync(
+      env,
+      [
+        {
+          sourceId: 'source',
+          categoryId: 'category',
+          name: 'Remote',
+          ok: false,
+          count: 0,
+          error: 'HTTP 403',
+          syncedAt: '2026-08-11T01:00:02.500Z',
+        },
+        {
+          sourceId: 'source-ok',
+          categoryId: 'category',
+          name: 'GeoSite',
+          ok: true,
+          count: 12,
+          syncedAt: '2026-08-11T01:00:02.500Z',
+        },
+      ],
+      { startedAt: Date.parse('2026-08-11T01:00:00Z'), completedAt: Date.parse('2026-08-11T01:00:02.500Z') },
+    );
     expect(fake.sent.at(-1)).toMatchObject({ chatId: '1002' });
     expect(fake.sent.at(-1)?.text).toContain('HTTP 403');
     expect(fake.sent.at(-1)?.text).toContain('累计耗时：2.5 秒');
@@ -290,19 +493,45 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
   });
 
   it('separates delivery mode from mute state and checks the live Bot service', async () => {
-    const login = await app.request('/api/auth/login', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'password' }),
-    }, env);
+    const login = await app.request(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password: 'password' }),
+      },
+      env,
+    );
     const cookie = login.headers.get('set-cookie')?.split(';')[0] ?? '';
-    const saved = await app.request('/api/telegram/notifications', {
-      method: 'PUT', headers: { cookie, origin: 'https://rules.example.com', 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'digest', muted: true, digestTime: '09:00' }),
-    }, env);
+    const saved = await app.request(
+      '/api/telegram/notifications',
+      {
+        method: 'PUT',
+        headers: { cookie, origin: 'https://rules.example.com', 'content-type': 'application/json' },
+        body: JSON.stringify({ mode: 'digest', muted: true, digestTime: '09:00' }),
+      },
+      env,
+    );
     expect(await saved.json()).toMatchObject({ preferences: { mode: 'digest', muted: true } });
     await new TelegramRepository(database).saveNotificationPreferences('1001', { mode: 'immediate', muted: true });
-    await notifyScheduledSync(env, [{ sourceId: 'silent', categoryId: 'category', name: 'Silent source', ok: true, count: 3, syncedAt: new Date().toISOString() }]);
-    expect(fake.sent.filter((item) => item.chatId === '1001').at(-1)).toMatchObject({ chatId: '1001', disableNotification: true });
+    await notifyScheduledSync(env, [
+      {
+        sourceId: 'silent',
+        categoryId: 'category',
+        name: 'Silent source',
+        ok: true,
+        count: 3,
+        syncedAt: new Date().toISOString(),
+      },
+    ]);
+    expect(fake.sent.filter((item) => item.chatId === '1001').at(-1)).toMatchObject({
+      chatId: '1001',
+      disableNotification: true,
+    });
     const checked = await app.request('/api/service-status', { headers: { cookie } }, env);
-    expect(await checked.json()).toMatchObject({ services: { telegram: { status: 'online', username: 'private_rules_bot' } } });
+    expect(await checked.json()).toMatchObject({
+      services: { telegram: { status: 'online', username: 'private_rules_bot' } },
+    });
     expect(fake.getMeCalls).toBeGreaterThan(0);
   });
 
@@ -317,11 +546,22 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
   });
 
   it('rejects every other user and rejects group chats', async () => {
-    for (const [updateId, userId, chatId] of [[5003, 9999, 9999], [5004, 1001, -100123]]) {
-      await webhook(JSON.stringify({
-        update_id: updateId,
-        message: { message_id: updateId, date: Math.floor(Date.now() / 1000), text: '/help', chat: { id: chatId }, from: { id: userId, first_name: 'Nope' } },
-      }));
+    for (const [updateId, userId, chatId] of [
+      [5003, 9999, 9999],
+      [5004, 1001, -100123],
+    ]) {
+      await webhook(
+        JSON.stringify({
+          update_id: updateId,
+          message: {
+            message_id: updateId,
+            date: Math.floor(Date.now() / 1000),
+            text: '/help',
+            chat: { id: chatId },
+            from: { id: userId, first_name: 'Nope' },
+          },
+        }),
+      );
       await Promise.all(tasks.splice(0));
       expect(fake.sent.at(-1)?.text).toContain(`Telegram User ID：<code>${userId}</code>`);
       if (userId !== 1001) expect(fake.sent.at(-1)?.text).not.toContain('1001');
@@ -330,20 +570,58 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
 
   it('validates initData, creates/revokes a private session, and rejects replay', async () => {
     const valid = initData(botToken, 1001, Math.floor(Date.now() / 1000));
-    const login = await app.request('/api/telegram/session', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ initData: valid }),
-    }, env);
+    const login = await app.request(
+      '/api/telegram/session',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ initData: valid }),
+      },
+      env,
+    );
     expect(login.status).toBe(201);
     const cookie = login.headers.get('set-cookie')?.split(';')[0] ?? '';
     expect(cookie).toContain('private_rules_telegram_session=');
     const me = await app.request('/api/telegram/session/me', { headers: { cookie } }, env);
     expect(await me.json()).toMatchObject({ telegramUserId: '1001' });
-    expect((await app.request('/api/sync', { method: 'POST', headers: { cookie, origin: 'https://rules.example.com', 'content-type': 'application/json' } }, env)).status).toBe(200);
-    expect((await app.request('/api/telegram/session/logout', { method: 'POST', headers: { cookie, origin: 'https://rules.example.com', 'content-type': 'application/json' } }, env)).status).toBe(200);
+    expect(
+      (
+        await app.request(
+          '/api/sync',
+          {
+            method: 'POST',
+            headers: { cookie, origin: 'https://rules.example.com', 'content-type': 'application/json' },
+          },
+          env,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request(
+          '/api/telegram/session/logout',
+          {
+            method: 'POST',
+            headers: { cookie, origin: 'https://rules.example.com', 'content-type': 'application/json' },
+          },
+          env,
+        )
+      ).status,
+    ).toBe(200);
     expect((await app.request('/api/telegram/session/me', { headers: { cookie } }, env)).status).toBe(401);
-    expect((await app.request('/api/telegram/session', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ initData: valid }),
-    }, env)).status).toBe(401);
+    expect(
+      (
+        await app.request(
+          '/api/telegram/session',
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ initData: valid }),
+          },
+          env,
+        )
+      ).status,
+    ).toBe(401);
   });
 
   it('rejects bad signatures, expired auth_date, and missing users', async () => {
@@ -355,9 +633,15 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
       initData(botToken, 1001, Math.floor(Date.now() / 1000) - 1000, '-expired'),
       new URLSearchParams({ auth_date: String(Math.floor(Date.now() / 1000)), hash: '0'.repeat(64) }).toString(),
     ]) {
-      const response = await app.request('/api/telegram/session', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ initData: value }),
-      }, env);
+      const response = await app.request(
+        '/api/telegram/session',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ initData: value }),
+        },
+        env,
+      );
       expect(response.status).toBe(401);
     }
   });
@@ -380,17 +664,23 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
       return match ? Number(match[1]) : null;
     };
 
-    const login = await app.request('/api/telegram/session', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ initData: initData(botToken, 1001, Math.floor(Date.now() / 1000), '-slide-1') }),
-    }, env);
+    const login = await app.request(
+      '/api/telegram/session',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ initData: initData(botToken, 1001, Math.floor(Date.now() / 1000), '-slide-1') }),
+      },
+      env,
+    );
     expect(login.status).toBe(201);
     const cookie = login.headers.get('set-cookie')?.split(';')[0] ?? '';
     expect(cookie).toContain('private_rules_telegram_session=');
 
     const latestRow = await database
-      .prepare('SELECT id, created_at, expires_at, last_used_at FROM telegram_sessions ORDER BY created_at DESC LIMIT 1')
+      .prepare(
+        'SELECT id, created_at, expires_at, last_used_at FROM telegram_sessions ORDER BY created_at DESC LIMIT 1',
+      )
       .first<{ id: string; created_at: string; expires_at: string; last_used_at: string | null }>();
     expect(latestRow).not.toBeNull();
     const sessionId = latestRow!.id;
@@ -405,7 +695,10 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
 
     // 2. Remaining < half TTL: expires_at extends by sessionTtlSeconds and response carries refreshed Set-Cookie.
     const lowExpiresAt = new Date(Date.now() + 600 * 1000).toISOString();
-    await database.prepare('UPDATE telegram_sessions SET expires_at = ? WHERE id = ?').bind(lowExpiresAt, sessionId).run();
+    await database
+      .prepare('UPDATE telegram_sessions SET expires_at = ? WHERE id = ?')
+      .bind(lowExpiresAt, sessionId)
+      .run();
     const beforeExtendMs = Date.now();
     const extendedMe = await app.request('/api/telegram/session/me', { headers: { cookie } }, env);
     expect(extendedMe.status).toBe(200);
@@ -463,7 +756,10 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
 
     // 4. Expired session: returns 401, no Set-Cookie, and is never resurrected even via extendSession directly.
     const pastExpiresAt = new Date(Date.now() - 60 * 1000).toISOString();
-    await database.prepare('UPDATE telegram_sessions SET expires_at = ? WHERE id = ?').bind(pastExpiresAt, sessionId).run();
+    await database
+      .prepare('UPDATE telegram_sessions SET expires_at = ? WHERE id = ?')
+      .bind(pastExpiresAt, sessionId)
+      .run();
     const expiredMe = await app.request('/api/telegram/session/me', { headers: { cookie } }, env);
     expect(expiredMe.status).toBe(401);
     expect(expiredMe.headers.get('set-cookie')).toBeNull();
@@ -471,11 +767,15 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
     expect((await readSessionRow(sessionId))?.expires_at).toBe(pastExpiresAt);
 
     // 5. Revoked session: returns 401 and does not renew even when remaining < half TTL.
-    const login2 = await app.request('/api/telegram/session', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ initData: initData(botToken, 1001, Math.floor(Date.now() / 1000), '-slide-2') }),
-    }, env);
+    const login2 = await app.request(
+      '/api/telegram/session',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ initData: initData(botToken, 1001, Math.floor(Date.now() / 1000), '-slide-2') }),
+      },
+      env,
+    );
     expect(login2.status).toBe(201);
     const cookie2 = login2.headers.get('set-cookie')?.split(';')[0] ?? '';
     const session2Row = await database
@@ -489,10 +789,14 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
       .bind(revocableExpiresAt, session2Id)
       .run();
 
-    const logout2 = await app.request('/api/telegram/session/logout', {
-      method: 'POST',
-      headers: { cookie: cookie2, origin: 'https://rules.example.com', 'content-type': 'application/json' },
-    }, env);
+    const logout2 = await app.request(
+      '/api/telegram/session/logout',
+      {
+        method: 'POST',
+        headers: { cookie: cookie2, origin: 'https://rules.example.com', 'content-type': 'application/json' },
+      },
+      env,
+    );
     expect(logout2.status).toBe(200);
 
     const revokedMe = await app.request('/api/telegram/session/me', { headers: { cookie: cookie2 } }, env);
@@ -502,5 +806,217 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
     const afterRevoke = await readSessionRow(session2Id);
     expect(afterRevoke?.revoked_at).not.toBeNull();
     expect(afterRevoke?.expires_at).toBe(revocableExpiresAt);
+  });
+
+  it('shows the publish center in private chat and sends token links only behind copy/QR actions', async () => {
+    await sendCommand('/links');
+    const text = fake.sent.at(-1)?.text ?? '';
+    expect(text).toContain('发布中心');
+    expect(text).toContain('规则集 · AI');
+    expect(text).toContain('完整配置 · Bot 模板');
+    expect(text).not.toContain('https://');
+    expect(text).not.toContain('airport.example.test');
+    const buttons = fake.sent.at(-1)?.replyMarkup?.inlineKeyboard.flat() ?? [];
+    const copy = buttons.find(
+      (button) => 'callbackData' in button && button.callbackData === `ln:c:c:${publicationId}:mihomo`,
+    );
+    expect(copy).toBeTruthy();
+    expect(
+      buttons.some((button) => 'callbackData' in button && button.callbackData === `ln:q:c:${publicationId}:mihomo`),
+    ).toBe(true);
+
+    await clickButton(`ln:c:c:${publicationId}:mihomo`);
+    const copied = fake.sent.at(-1)?.text ?? '';
+    expect(copied).toContain('<pre><code>https://rules.example.com/t/rule-token/');
+    expect(copied).not.toContain('airport.example.test');
+    expect(copied).not.toContain('AIRPORT_SECRET');
+
+    const uploadsBefore = fake.photoUploads.length;
+    await clickButton(`ln:q:c:${publicationId}:mihomo`);
+    expect(fake.photoUploads).toHaveLength(uploadsBefore + 1);
+    const png = fake.photoUploads.at(-1)!.photo;
+    expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(fake.photoUploads.at(-1)?.caption).not.toContain('airport.example.test');
+  });
+
+  it('refuses /links in groups with a plain "请私聊使用" and never leaks a URL', async () => {
+    await sendCommand('/links', -100123, 1001);
+    const text = fake.sent.at(-1)?.text ?? '';
+    expect(text).toContain('请私聊使用');
+    expect(text).not.toContain('https://');
+    expect(text).not.toContain('rule-token');
+    expect(fake.sent.at(-1)?.replyMarkup).toBeUndefined();
+  });
+
+  it('rejects unbound users for the private-only publish center', async () => {
+    await sendCommand('/links', 9999, 9999);
+    const text = fake.sent.at(-1)?.text ?? '';
+    expect(text).toContain('Telegram User ID：<code>9999</code>');
+    expect(text).not.toContain('https://');
+  });
+
+  it('lists airport subscriptions with node counts and requires a one-shot confirmation before syncing', async () => {
+    await sendCommand('/airports');
+    const text = fake.sent.at(-1)?.text ?? '';
+    expect(text).toContain('机场订阅');
+    expect(text).toContain('节点：12');
+    expect(text).toContain('正常');
+    expect(
+      fake.sent
+        .at(-1)
+        ?.replyMarkup?.inlineKeyboard.flat()
+        .map((button) => button.text),
+    ).toContain('立即同步');
+
+    await clickButton(`ap:s:${publicationId}:${slotId}`);
+    expect(fake.edited.at(-1)?.text).toContain('立即同步这条机场订阅');
+    const confirm = fake.edited
+      .at(-1)
+      ?.replyMarkup?.inlineKeyboard.flat()
+      .find((button) => 'callbackData' in button && button.callbackData.startsWith('cf:ap:'));
+    expect(confirm).toBeTruthy();
+
+    await clickButton('cf:ap:forged-nonce');
+    expect(fake.answered.at(-1)).toMatchObject({ showAlert: true });
+
+    const repository = new TelegramRepository(database);
+    const nonce = await repository.createConfirmation({
+      telegramUserId: '1001',
+      chatId: '1001',
+      action: 'sync-airport',
+      targetId: `${publicationId}:${slotId}`,
+    });
+    await database
+      .prepare('UPDATE telegram_confirmations SET expires_at = ? WHERE nonce = ?')
+      .bind(new Date(Date.now() - 1000).toISOString(), nonce)
+      .run();
+    expect(await repository.consumeConfirmation(nonce, '1001', '1001', 'sync-airport')).toBeNull();
+    const replayNonce = await repository.createConfirmation({
+      telegramUserId: '1001',
+      chatId: '1001',
+      action: 'sync-airport',
+      targetId: `${publicationId}:${slotId}`,
+    });
+    expect(await repository.consumeConfirmation(replayNonce, '1001', '1001', 'sync-airport')).toBe(
+      `${publicationId}:${slotId}`,
+    );
+    expect(await repository.consumeConfirmation(replayNonce, '1001', '1001', 'sync-airport')).toBeNull();
+    expect(await repository.consumeConfirmation(replayNonce, '9999', '1001', 'sync-airport')).toBeNull();
+  });
+
+  it('switches the three-state ruleset access only after confirmation and writes an audit log', async () => {
+    await clickButton(`ra:c:${categoryId}`);
+    expect(fake.edited.at(-1)?.text).toContain('切换访问状态');
+    await clickButton(`ra:s:${categoryId}:public`);
+    const confirmationText = fake.edited.at(-1)?.text ?? '';
+    expect(confirmationText).toContain('确认切换访问状态');
+    expect(confirmationText).toContain('公开');
+    const confirm = lastKeyboard().find(
+      (button) => 'callbackData' in button && button.callbackData.startsWith('cf:ra:'),
+    );
+    expect(confirm).toBeTruthy();
+    const nonce = 'callbackData' in confirm! ? confirm.callbackData.split(':').at(-1)! : '';
+
+    await clickButton(`cf:ra:${nonce}`);
+    expect(fake.edited.at(-1)?.text).toContain('访问状态：<b>公开</b>');
+    const row = await database
+      .prepare('SELECT public_links_enabled, token_links_enabled FROM categories WHERE id = ?')
+      .bind(categoryId)
+      .first<{ public_links_enabled: number; token_links_enabled: number }>();
+    expect(row).toEqual({ public_links_enabled: 1, token_links_enabled: 0 });
+    const logs = await new TelegramRepository(database).listAuditLogs(20);
+    expect(
+      logs.some((log) => log.action === 'ruleset-access' && log.result === 'success' && log.target_id === categoryId),
+    ).toBe(true);
+
+    const answeredBefore = fake.answered.length;
+    await clickButton(`cf:ra:${nonce}`);
+    expect(fake.answered.length).toBeGreaterThan(answeredBefore);
+    expect(fake.answered.at(-1)).toMatchObject({ showAlert: true, text: expect.stringContaining('已过期') });
+    const afterReplay = await database
+      .prepare('SELECT public_links_enabled, token_links_enabled FROM categories WHERE id = ?')
+      .bind(categoryId)
+      .first<{ public_links_enabled: number; token_links_enabled: number }>();
+    expect(afterReplay).toEqual({ public_links_enabled: 1, token_links_enabled: 0 });
+
+    // Restore the default private flags for the remaining tests.
+    await clickButton(`ra:s:${categoryId}:private`);
+    const privateConfirm = lastKeyboard().find(
+      (button) => 'callbackData' in button && button.callbackData.startsWith('cf:ra:'),
+    );
+    await clickButton('callbackData' in privateConfirm! ? privateConfirm.callbackData : '');
+  });
+
+  it('answers /route from the bound default template and flags data-dependent rules', async () => {
+    const template = await createRepositories(env.DB).templates.findById(templateId);
+    await database
+      .prepare('UPDATE templates SET base_body = ?, updated_at = ? WHERE id = ?')
+      .bind(JSON.stringify({ ...template!.baseBody, legacyGeodata: true }), new Date().toISOString(), templateId)
+      .run();
+    await new TelegramRepository(database).saveUserPreferences('1001', { defaultTemplateId: templateId });
+    await sendCommand('/route netflix.com');
+    const text = fake.sent.at(-1)?.text ?? '';
+    expect(text).toContain('路由结论');
+    expect(text).toContain('Bot 模板');
+    expect(text).toContain('→');
+    expect(text).toContain('需在客户端确认');
+    expect(text).toMatch(/GEOSITE|GeoSite/);
+    expect(text).not.toContain('airport.example.test');
+    expect(
+      fake.sent
+        .at(-1)
+        ?.replyMarkup?.inlineKeyboard.flat()
+        .map((button) => button.text),
+    ).toContain('在面板中查看详情');
+  });
+
+  it('lists template tiers and sends only an output summary on 试算', async () => {
+    await sendCommand('/templates');
+    const text = fake.sent.at(-1)?.text ?? '';
+    expect(text).toContain('配置模板');
+    expect(text).toContain('档位：简易');
+    expect(text).toContain('输出客户端：mihomo');
+    await clickButton(`tpl:x:${templateId}`);
+    const summary = fake.sent.at(-1)?.text ?? '';
+    expect(summary).toContain('试算');
+    expect(summary).toContain('规则：');
+    expect(summary).not.toContain('airport.example.test');
+    expect(summary).not.toContain('rule-token');
+    expect(summary).not.toContain('proxies:');
+  });
+
+  it('saves notification, digest, mute, default app and default template from /settings', async () => {
+    await sendCommand('/settings');
+    const text = fake.sent.at(-1)?.text ?? '';
+    expect(text).toContain('通知方式');
+    expect(text).toContain('默认应用');
+    expect(text).toContain('默认模板');
+    await clickButton('st:a:0');
+    expect(fake.edited.at(-1)?.text).toContain('选择默认应用');
+    await clickButton('st:sa:clash-verge-rev');
+    expect(fake.edited.at(-1)?.text).toContain('Clash Verge Rev');
+    await sendCommand('/links');
+    expect(fake.sent.at(-1)?.text).toContain('应用：<b>Clash Verge Rev</b>');
+    await clickButton('st:tp:0');
+    expect(fake.edited.at(-1)?.text).toContain('选择默认模板');
+    await clickButton(`st:st:${templateId}`);
+    expect(fake.edited.at(-1)?.text).toContain('Bot 模板');
+    await clickButton('st:d');
+    expect(fake.edited.at(-1)?.text).toContain('09:00');
+    await sendCommand('21:30');
+    expect(fake.sent.at(-1)?.text).toContain('21:30');
+    const repository = new TelegramRepository(database);
+    const before = (await repository.getNotificationPreferences('1001')).muted;
+    await clickButton('st:u');
+    expect((await repository.getNotificationPreferences('1001')).muted).toBe(!before);
+  });
+
+  it('keeps old aliases but points to the new command names', async () => {
+    await sendCommand('/categories');
+    expect(fake.sent.at(-1)?.text).toContain('分类已并入 /rules');
+    await sendCommand('/subscriptions');
+    expect(fake.sent.at(-1)?.text).toContain('订阅中心已改名为 /links');
+    await sendCommand('/panel');
+    expect(fake.sent.at(-1)?.text).toContain('打开私有规则面板');
   });
 });

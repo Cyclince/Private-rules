@@ -11,15 +11,18 @@ export function ensureTelegramRegistration(config: TelegramConfig, client?: Tele
 
   const registration = Promise.all([
     client.setMyCommands([...TELEGRAM_COMMANDS]),
-    client.setChatMenuButton({ text: '面板', webAppUrl: `${config.miniAppUrl}/admin?view=dashboard` }),
+    // §C.4: the Mini App opens on the phone publish center, not the old dashboard.
+    client.setChatMenuButton({ text: '面板', webAppUrl: `${config.miniAppUrl}/admin/subscriptions` }),
     client.setWebhook(config.webhookUrl, {
       secretToken: config.webhookSecret,
       allowedUpdates: ['message', 'callback_query'],
     }),
-  ]).then(() => undefined).catch((cause) => {
-    registrations.delete(client);
-    throw cause;
-  });
+  ])
+    .then(() => undefined)
+    .catch((cause) => {
+      registrations.delete(client);
+      throw cause;
+    });
   registrations.set(client, registration);
   return registration;
 }
