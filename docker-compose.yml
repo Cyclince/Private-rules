@@ -8,6 +8,7 @@ services:
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
       RULE_TOKEN: ${RULE_TOKEN:?Set RULE_TOKEN in .env}
+      SESSION_SECRET: ${SESSION_SECRET:-}
       TRUST_PROXY: "true"
       BASE_URL: ${BASE_URL:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
