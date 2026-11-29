@@ -58,6 +58,9 @@ export type TelegramNotificationsPayload = {
     syncFailed?: boolean;
     syncCompleted?: boolean;
     securityAlerts?: boolean;
+    subscriptionTraffic?: boolean;
+    subscriptionExpiry?: boolean;
+    subscriptionSync?: boolean;
   };
 };
 

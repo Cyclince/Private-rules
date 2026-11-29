@@ -16,6 +16,13 @@ import { APPS, getApp, ruleLinkForApp, templateClientForApp, type AppDefinition 
 import { TEMPLATE_CLIENTS, isTemplateClientSupported, type TemplateClientId } from '../../shared/clients';
 import { accessStateToFlags, rulesetAccessState, type RulesetAccessState } from '../../shared/ruleset-access';
 import { renderQrPng } from '../../domain/qr/png';
+import {
+  formatByteSize,
+  remainingDays,
+  usagePercent,
+  usedBytes,
+  type SubscriptionUsage,
+} from '../../domain/nodes/subscription-usage';
 import { analyzeProConfig } from '../../web/components/templates/pro/pro-editor-model';
 import { runProTest } from '../../domain/templates/route-sim';
 import { createRepositories } from '../../data/repositories';
@@ -891,6 +898,35 @@ export class TelegramBotApplication {
     return '待检查';
   }
 
+  /** One line for the provider's traffic header; empty string when nothing was reported. */
+  private usageLabel(usage?: SubscriptionUsage | null) {
+    if (!usage) return '';
+    const percent = usagePercent(usage);
+    const used = formatByteSize(usedBytes(usage));
+    const total = formatByteSize(usage.totalBytes);
+    if (percent !== null && used && total) return `流量：${percent}%（${used} / ${total}）`;
+    if (percent !== null) return `流量：${percent}%`;
+    return used ? `流量：已用 ${used}` : '';
+  }
+
+  /** One line for the expiry date; empty string when the provider omitted it. */
+  private expiryLabel(expireAt?: string | null) {
+    if (!expireAt) return '';
+    const days = remainingDays(expireAt, Date.now());
+    if (days === null) return '';
+    const date = escapeHtml(
+      new Date(expireAt).toLocaleDateString('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }),
+    );
+    if (days <= 0) return `到期：已到期（${date}）`;
+    if (days <= 1) return `到期：1 天内（${date}）`;
+    return `到期：${date}（剩 ${days} 天）`;
+  }
+
   private async showAirports(chatId: string, user: TelegramUser, page: number, callback?: TelegramCallbackPayload) {
     const publications = await listPublications(this.env, { limit: 200 });
     const entries = publications.publications.flatMap((publication) =>
@@ -904,6 +940,7 @@ export class TelegramBotApplication {
         lastStatus: binding.lastStatus,
         lastFetchedAt: binding.lastFetchedAt,
         needsRebind: binding.needsRebind,
+        usage: binding.usage,
       })),
     );
     const safePage = Math.max(0, Math.min(page, Math.max(0, Math.ceil(entries.length / PAGE_SIZE) - 1)));
@@ -911,13 +948,24 @@ export class TelegramBotApplication {
     const text = `<b>✈️ 机场订阅</b>\n\n${user.displayName ? `已绑定：${escapeHtml(user.displayName)}\n\n` : ''}${
       slice.length
         ? slice
-            .map(
-              (entry, index) =>
-                `${safePage * PAGE_SIZE + index + 1}. <b>${escapeHtml(entry.label)}</b>\n节点：${entry.nodeCount ?? '未拉取'}\n状态：${entry.needsRebind ? '需要重新绑定' : this.statusLabel(entry.lastStatus)}\n上次同步：${entry.lastFetchedAt ? escapeHtml(new Date(entry.lastFetchedAt).toLocaleString('zh-CN', { hour12: false })) : '暂无'}`,
-            )
+            .map((entry, index) => {
+              const usageLine = this.usageLabel(entry.usage);
+              const expiryLine = this.expiryLabel(entry.usage?.expireAt);
+              const lines = [
+                `${safePage * PAGE_SIZE + index + 1}. <b>${escapeHtml(entry.label)}</b>`,
+                `节点：${entry.nodeCount ?? '未拉取'}`,
+              ];
+              if (usageLine) lines.push(usageLine);
+              if (expiryLine) lines.push(expiryLine);
+              lines.push(`状态：${entry.needsRebind ? '需要重新绑定' : this.statusLabel(entry.lastStatus)}`);
+              lines.push(
+                `上次同步：${entry.lastFetchedAt ? escapeHtml(new Date(entry.lastFetchedAt).toLocaleString('zh-CN', { hour12: false })) : '暂无'}`,
+              );
+              return lines.join('\n');
+            })
             .join('\n\n')
         : '还没有绑定机场订阅。请先在手机面板的模板「节点」页添加机场地址。'
-    }\n\n流量与到期日只在机场返回这些数据时显示；目前上游未提供。`;
+    }\n\n流量与到期日来自机场返回的数据；未提供时不显示。`;
     const keyboard: TelegramReplyMarkup['inlineKeyboard'] = slice.map((entry) => [
       { text: '立即同步', callbackData: `ap:s:${entry.publicationId}:${entry.slotId}` },
     ]);
@@ -1152,6 +1200,9 @@ export class TelegramBotApplication {
       `同步失败通知：${preferences.syncFailed ? '开' : '关'}`,
       `同步完成通知：${preferences.syncCompleted ? '开' : '关'}`,
       `安全告警：${preferences.securityAlerts ? '开' : '关'}`,
+      `机场流量提醒（80% / 95%）：${preferences.subscriptionTraffic ? '开' : '关'}`,
+      `机场到期提醒（7 天 / 1 天）：${preferences.subscriptionExpiry ? '开' : '关'}`,
+      `机场同步异常提醒：${preferences.subscriptionSync ? '开' : '关'}`,
       `通知方式：${mode}`,
       `汇总时间：${escapeHtml(preferences.digestTime)}（北京时间）`,
       `静音：${preferences.muted ? '开' : '关'}`,
@@ -1169,6 +1220,11 @@ export class TelegramBotApplication {
       [
         { text: `安全告警 ${preferences.securityAlerts ? '✅' : '⛔'}`, callbackData: 'st:s' },
         { text: `通知方式：${mode}`, callbackData: 'st:m' },
+      ],
+      [
+        { text: `流量提醒 ${preferences.subscriptionTraffic ? '✅' : '⛔'}`, callbackData: 'st:tf' },
+        { text: `到期提醒 ${preferences.subscriptionExpiry ? '✅' : '⛔'}`, callbackData: 'st:te' },
+        { text: `同步异常 ${preferences.subscriptionSync ? '✅' : '⛔'}`, callbackData: 'st:ty' },
       ],
       [
         { text: `静音：${preferences.muted ? '开' : '关'}`, callbackData: 'st:u' },
@@ -1313,6 +1369,25 @@ export class TelegramBotApplication {
           : data === 'st:c'
             ? { syncCompleted: !preferences.syncCompleted }
             : { securityAlerts: !preferences.securityAlerts };
+      await this.repository.saveNotificationPreferences(chatId, patch);
+      await this.repository.audit({
+        telegramUserId: user.telegramUserId,
+        chatId,
+        action: 'settings-notification',
+        targetType: 'telegram',
+        result: 'success',
+        summary: Object.keys(patch)[0],
+      });
+      return this.showSettings(chatId, user, callback);
+    }
+    if (data === 'st:tf' || data === 'st:te' || data === 'st:ty') {
+      const preferences = await this.repository.getNotificationPreferences(chatId);
+      const patch =
+        data === 'st:tf'
+          ? { subscriptionTraffic: !preferences.subscriptionTraffic }
+          : data === 'st:te'
+            ? { subscriptionExpiry: !preferences.subscriptionExpiry }
+            : { subscriptionSync: !preferences.subscriptionSync };
       await this.repository.saveNotificationPreferences(chatId, patch);
       await this.repository.audit({
         telegramUserId: user.telegramUserId,

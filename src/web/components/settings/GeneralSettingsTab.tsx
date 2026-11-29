@@ -136,6 +136,9 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
       syncFailed: true,
       syncCompleted: false,
       securityAlerts: true,
+      subscriptionTraffic: true,
+      subscriptionExpiry: true,
+      subscriptionSync: true,
     },
   });
 
@@ -179,6 +182,9 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
       syncFailed: p.syncFailed !== false,
       syncCompleted: Boolean(p.syncCompleted),
       securityAlerts: p.securityAlerts !== false,
+      subscriptionTraffic: p.subscriptionTraffic !== false,
+      subscriptionExpiry: p.subscriptionExpiry !== false,
+      subscriptionSync: p.subscriptionSync !== false,
     });
   }, [tgNotifyQuery.data, tgForm]);
 
@@ -901,6 +907,9 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
                         ['syncFailed', 'settings.tgSyncFailed'],
                         ['syncCompleted', 'settings.tgSyncCompleted'],
                         ['securityAlerts', 'settings.tgSecurityAlerts'],
+                        ['subscriptionTraffic', 'settings.tgSubscriptionTraffic'],
+                        ['subscriptionExpiry', 'settings.tgSubscriptionExpiry'],
+                        ['subscriptionSync', 'settings.tgSubscriptionSync'],
                       ] as const
                     ).map(([fieldName, labelKey]) => (
                       <div key={fieldName} className="flex items-center justify-between gap-2">

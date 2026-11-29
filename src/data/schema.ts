@@ -255,6 +255,9 @@ export const telegramNotifications = sqliteTable('telegram_notifications', {
   digestTime: text('digest_time').notNull().default('09:00'),
   lastDigestDate: text('last_digest_date'),
   muted: integer('muted').notNull().default(0),
+  subscriptionTraffic: integer('subscription_traffic').notNull().default(1),
+  subscriptionExpiry: integer('subscription_expiry').notNull().default(1),
+  subscriptionSync: integer('subscription_sync').notNull().default(1),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
@@ -472,6 +475,42 @@ export const builtinEdits = sqliteTable(
   (table) => [primaryKey({ columns: [table.kind, table.key] })],
 );
 
+// ---------------------------------------------------------------------------
+// 1.1.0-beta.4 airport subscription traffic & expiry cache (W13b)
+// Re-fetchable cache only: no subscription URLs, no node secrets.
+// ---------------------------------------------------------------------------
+
+export const nodeSubscriptionUsage = sqliteTable(
+  'node_subscription_usage',
+  {
+    publicationId: text('publication_id')
+      .notNull()
+      .references(() => publications.id, { onDelete: 'cascade' }),
+    slotId: text('slot_id').notNull(),
+    uploadBytes: integer('upload_bytes'),
+    downloadBytes: integer('download_bytes'),
+    totalBytes: integer('total_bytes'),
+    expireAt: text('expire_at'),
+    periodKey: text('period_key').notNull(),
+    observedAt: text('observed_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.publicationId, table.slotId] })],
+);
+
+export const nodeSubscriptionAlerts = sqliteTable(
+  'node_subscription_alerts',
+  {
+    publicationId: text('publication_id')
+      .notNull()
+      .references(() => publications.id, { onDelete: 'cascade' }),
+    slotId: text('slot_id').notNull(),
+    kind: text('kind').notNull(),
+    periodKey: text('period_key').notNull(),
+    sentAt: text('sent_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.publicationId, table.slotId, table.kind, table.periodKey] })],
+);
+
 export const snapshots = sqliteTable(
   'snapshots',
   {
@@ -515,6 +554,8 @@ export const schema = {
   publications,
   nodeBindings,
   nodeSnapshots,
+  nodeSubscriptionUsage,
+  nodeSubscriptionAlerts,
   nodePools,
   builtinEdits,
   snapshots,

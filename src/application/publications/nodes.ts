@@ -1,11 +1,19 @@
 import { createRepositories, type NodeBindingRow, type NodeSnapshotRow } from '../../data/repositories';
 import {
+  SUBSCRIPTION_ALERT_KINDS,
+  deriveUsagePeriodKey,
+  evaluateUsageAlerts,
+  fallbackPeriodKey,
   groupPreviewNodesByRegion,
+  isNodeCountDrop,
   parseNodeSubscription,
+  parseSubscriptionUserInfo,
   toNodePreview,
   type NodeParseReport,
   type NodePreviewItem,
   type ParsedNode,
+  type SubscriptionAlertKind,
+  type SubscriptionUsage,
 } from '../../domain/nodes';
 import { decryptNodeSecret, encryptNodeSecret, maskSubscriptionUrl } from '../../infrastructure/crypto/node-secrets';
 import {
@@ -15,6 +23,10 @@ import {
   type DnsResolver,
 } from '../../infrastructure/http/fetch';
 import { createLogger, redactString } from '../../infrastructure/logging/logger';
+import {
+  dispatchSubscriptionAlerts,
+  listSubscriptionAlertChats,
+} from '../../integrations/telegram/services/subscription-alerts';
 import { resolveSessionSecret } from '../../lib/runtime-secrets';
 import { TEMPLATE_CLIENTS } from '../../shared/clients';
 import { AppError } from '../../shared/errors';
@@ -223,7 +235,7 @@ async function fetchAndParseBinding(
   binding: NodeBindingRow,
   explicitSecret: string,
   options: ResolveSlotNodesOptions,
-): Promise<{ nodes: ParsedNode[]; report: NodeParseReport }> {
+): Promise<{ nodes: ParsedNode[]; report: NodeParseReport; usage: SubscriptionUsage | null }> {
   const subscriptionUrl = await decryptNodeSecret(
     binding.subscriptionUrlEnc,
     explicitSecret,
@@ -248,7 +260,10 @@ async function fetchAndParseBinding(
       });
     }
 
-    return parseNodeSubscription(response.text, { maxEntries: options.maxEntries });
+    const parsed = parseNodeSubscription(response.text, { maxEntries: options.maxEntries });
+    // Best-effort traffic / expiry header (design §C.2). A malformed header never blocks nodes.
+    const usage = parseSubscriptionUserInfo(response.headers.get('subscription-userinfo'));
+    return { ...parsed, usage };
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : '拉取节点订阅失败。';
     const sanitized = sanitizeNodeFetchErrorMessage(rawMessage, subscriptionUrl);
@@ -274,6 +289,164 @@ function deriveFailureStatus(error: unknown): string {
     if (typeof status === 'number') return `http_${status}`;
   }
   return 'error';
+}
+
+type UsagePublication = { id: string; slug: string; templateId: string };
+
+function usageFromRow(
+  row: {
+    uploadBytes: number | null;
+    downloadBytes: number | null;
+    totalBytes: number | null;
+    expireAt: string | null;
+  } | null,
+): SubscriptionUsage | null {
+  if (!row) return null;
+  return {
+    uploadBytes: row.uploadBytes,
+    downloadBytes: row.downloadBytes,
+    totalBytes: row.totalBytes,
+    expireAt: row.expireAt,
+  };
+}
+
+/** Human label for messages: template name + slot name, falling back to the slug. */
+async function resolveSlotLabel(env: Env, publication: UsagePublication, slotId: string): Promise<string> {
+  try {
+    const repos = createRepositories(env.DB);
+    const template = await repos.templates.findById(publication.templateId);
+    if (!template) return publication.slug;
+    const slot = template.baseBody.slots.find((entry) => entry.id === slotId);
+    return slot?.name ? `${template.name} · ${slot.name}` : template.name;
+  } catch {
+    return publication.slug;
+  }
+}
+
+/**
+ * Stores the latest `subscription-userinfo` observation (a re-fetchable cache) and
+ * sends traffic / expiry / node-drop alerts at most once per billing period.
+ * Never throws: a cache or notification failure must not break node retrieval.
+ */
+async function recordSubscriptionUsageAndAlerts(
+  env: Env,
+  context: {
+    publication: UsagePublication;
+    slotId: string;
+    previousNodeCount: number | null;
+    nodeCount: number;
+  },
+  usage: SubscriptionUsage | null,
+  observedAt: string,
+): Promise<void> {
+  try {
+    const repos = createRepositories(env.DB);
+    const previous = await repos.subscriptionUsage.findBySlot(context.publication.id, context.slotId);
+    let periodKey = previous?.periodKey || fallbackPeriodKey(Date.parse(observedAt));
+    if (usage) {
+      periodKey = deriveUsagePeriodKey(previous, usage, observedAt);
+      await repos.subscriptionUsage.record({
+        publicationId: context.publication.id,
+        slotId: context.slotId,
+        uploadBytes: usage.uploadBytes,
+        downloadBytes: usage.downloadBytes,
+        totalBytes: usage.totalBytes,
+        expireAt: usage.expireAt,
+        periodKey,
+        observedAt,
+      });
+    }
+
+    const nodeDrop = isNodeCountDrop(context.previousNodeCount, context.nodeCount);
+    // A node-count drop is worth an alert even when the airport sends no usage header.
+    if (!usage && !nodeDrop) return;
+    if ((await listSubscriptionAlertChats(env)).length === 0) return;
+    const handled = await repos.subscriptionUsage.listAlertKinds(context.publication.id, context.slotId, periodKey);
+    const alreadyHandled = new Set(
+      [...handled].filter((kind): kind is SubscriptionAlertKind =>
+        (SUBSCRIPTION_ALERT_KINDS as readonly string[]).includes(kind),
+      ),
+    );
+    const evaluation = evaluateUsageAlerts({
+      usage,
+      nowMs: Date.parse(observedAt),
+      alreadyHandled,
+      nodeDrop,
+    });
+    if (evaluation.reached.length === 0) return;
+
+    const claimed = await repos.subscriptionUsage.claimAlerts({
+      publicationId: context.publication.id,
+      slotId: context.slotId,
+      periodKey,
+      kinds: evaluation.reached,
+      sentAt: observedAt,
+    });
+    const claimedSet = new Set(claimed);
+    const alerts = evaluation.send.filter((kind) => claimedSet.has(kind));
+    if (alerts.length === 0) return;
+
+    await dispatchSubscriptionAlerts(env, {
+      publicationId: context.publication.id,
+      slotId: context.slotId,
+      label: await resolveSlotLabel(env, context.publication, context.slotId),
+      usage,
+      alerts,
+      previousNodeCount: context.previousNodeCount,
+      nodeCount: context.nodeCount,
+      observedAt,
+    });
+  } catch (error) {
+    nodeLogger.warn('failed to record airport subscription usage', {
+      publicationId: context.publication.id,
+      slotId: context.slotId,
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
+  }
+}
+
+/**
+ * Notifies about a failed subscription fetch at most once per billing period.
+ * The reason is already sanitized by the caller (no URL or token).
+ */
+async function notifySubscriptionFetchFailure(
+  env: Env,
+  publication: UsagePublication,
+  slotId: string,
+  reason: string,
+  observedAt: string,
+): Promise<void> {
+  try {
+    if ((await listSubscriptionAlertChats(env)).length === 0) return;
+    const repos = createRepositories(env.DB);
+    const previous = await repos.subscriptionUsage.findBySlot(publication.id, slotId);
+    const periodKey = previous?.periodKey || fallbackPeriodKey(Date.parse(observedAt));
+    const handled = await repos.subscriptionUsage.listAlertKinds(publication.id, slotId, periodKey);
+    if (handled.has('sync_failed')) return;
+    const claimed = await repos.subscriptionUsage.claimAlerts({
+      publicationId: publication.id,
+      slotId,
+      periodKey,
+      kinds: ['sync_failed'],
+      sentAt: observedAt,
+    });
+    if (!claimed.includes('sync_failed')) return;
+    await dispatchSubscriptionAlerts(env, {
+      publicationId: publication.id,
+      slotId,
+      label: await resolveSlotLabel(env, publication, slotId),
+      usage: usageFromRow(previous),
+      alerts: ['sync_failed'],
+      reason,
+      observedAt,
+    });
+  } catch (error) {
+    nodeLogger.warn('failed to notify airport subscription failure', {
+      publicationId: publication.id,
+      slotId,
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
+  }
 }
 
 async function executeResolveFullSlotNodes(
@@ -339,6 +512,17 @@ async function executeResolveFullSlotNodes(
       lastStatus: 'ok',
       lastNodeCount: parsed.nodes.length,
     });
+    await recordSubscriptionUsageAndAlerts(
+      env,
+      {
+        publication,
+        slotId,
+        previousNodeCount: binding.lastNodeCount ?? null,
+        nodeCount: parsed.nodes.length,
+      },
+      parsed.usage,
+      attemptIso,
+    );
 
     nodeLogger.info('refreshed encrypted node snapshot', {
       publicationId: publication.id,
@@ -369,6 +553,7 @@ async function executeResolveFullSlotNodes(
         lastStatus: 'stale',
         lastNodeCount: fullPayload.nodes.length,
       });
+      await notifySubscriptionFetchFailure(env, publication, slotId, reason, attemptIso);
       nodeLogger.warn('node snapshot refresh failed; serving stale snapshot', {
         publicationId: publication.id,
         slotId,
@@ -394,6 +579,7 @@ async function executeResolveFullSlotNodes(
       lastStatus: deriveFailureStatus(error),
       lastNodeCount: binding.lastNodeCount ?? null,
     });
+    await notifySubscriptionFetchFailure(env, publication, slotId, reason, attemptIso);
     nodeLogger.warn('node snapshot fetch failed without fallback', {
       publicationId: publication.id,
       slotId,
@@ -484,6 +670,17 @@ async function executeFetchPreviewSlotNodes(
       lastStatus: 'ok',
       lastNodeCount: previewNodes.length,
     });
+    await recordSubscriptionUsageAndAlerts(
+      env,
+      {
+        publication,
+        slotId,
+        previousNodeCount: binding.lastNodeCount ?? null,
+        nodeCount: previewNodes.length,
+      },
+      parsed.usage,
+      attemptIso,
+    );
 
     nodeLogger.info('fetched node name preview', {
       publicationId: publication.id,
@@ -510,6 +707,7 @@ async function executeFetchPreviewSlotNodes(
         lastStatus: 'stale',
         lastNodeCount: cachedCount,
       });
+      await notifySubscriptionFetchFailure(env, publication, slotId, reason, attemptIso);
       nodeLogger.warn('node preview fetch failed; serving stale snapshot', {
         publicationId: publication.id,
         slotId,
@@ -531,6 +729,7 @@ async function executeFetchPreviewSlotNodes(
       lastStatus: deriveFailureStatus(error),
       lastNodeCount: binding.lastNodeCount ?? null,
     });
+    await notifySubscriptionFetchFailure(env, publication, slotId, reason, attemptIso);
     nodeLogger.warn('failed to fetch node name preview', {
       publicationId: publication.id,
       slotId,

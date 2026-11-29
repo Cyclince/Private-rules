@@ -8,6 +8,7 @@ export const INITIAL_1_1_0_MIGRATION_NAME = '0001_1_1_0_schema.sql';
 export const SOURCE_COVERAGE_DEDUP_MIGRATION_NAME = '0002_source_coverage_dedup.sql';
 export const PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME = '0003_publication_experimental_full_config.sql';
 export const BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME = '0004_blocks_and_snapshots.sql';
+export const SUBSCRIPTION_USAGE_MIGRATION_NAME = '0005_subscription_usage.sql';
 
 /**
  * Core tables present since 1.0.0 (`0001_init.sql`). A 1.0.x database missing
@@ -841,6 +842,41 @@ WHERE pinned_snapshot_id IS NULL
   );
 `;
 
+const SUBSCRIPTION_USAGE_SQL = `-- Airport subscription traffic & expiry cache (beta.4 W13b, design §C.2/C.3).
+-- Safe to re-run: tables use IF NOT EXISTS, column additions are guarded by
+-- shouldSkipReentrantStatement, and no raw subscription URL is ever stored here.
+-- Only the existing binding identifiers (publication_id, slot_id) link the rows.
+
+CREATE TABLE IF NOT EXISTS node_subscription_usage (
+  publication_id TEXT NOT NULL,
+  slot_id TEXT NOT NULL,
+  upload_bytes INTEGER,
+  download_bytes INTEGER,
+  total_bytes INTEGER,
+  expire_at TEXT,
+  period_key TEXT NOT NULL,
+  observed_at TEXT NOT NULL,
+  PRIMARY KEY (publication_id, slot_id),
+  FOREIGN KEY (publication_id) REFERENCES publications(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS node_subscription_alerts (
+  publication_id TEXT NOT NULL,
+  slot_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  period_key TEXT NOT NULL,
+  sent_at TEXT NOT NULL,
+  PRIMARY KEY (publication_id, slot_id, kind, period_key),
+  FOREIGN KEY (publication_id) REFERENCES publications(id) ON DELETE CASCADE
+);
+
+ALTER TABLE telegram_notifications ADD COLUMN subscription_traffic INTEGER NOT NULL DEFAULT 1;
+
+ALTER TABLE telegram_notifications ADD COLUMN subscription_expiry INTEGER NOT NULL DEFAULT 1;
+
+ALTER TABLE telegram_notifications ADD COLUMN subscription_sync INTEGER NOT NULL DEFAULT 1;
+`;
+
 /**
  * Bundled SQL migrations kept in sync with `src/data/migrations/*.sql` (verified
  * byte-for-byte by `tests/integration/migration.test.ts`). Bundling avoids any
@@ -858,5 +894,9 @@ export const MIGRATIONS: readonly MigrationEntry[] = [
   {
     name: BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
     sql: BLOCKS_AND_SNAPSHOTS_SQL,
+  },
+  {
+    name: SUBSCRIPTION_USAGE_MIGRATION_NAME,
+    sql: SUBSCRIPTION_USAGE_SQL,
   },
 ];

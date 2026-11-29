@@ -16,6 +16,7 @@ import { SessionsRepository } from './sessions';
 import { SettingsRepository } from './settings';
 import { SnapshotsRepository } from './snapshots';
 import { SourcesRepository } from './sources';
+import { SubscriptionUsageRepository } from './subscription-usage';
 import { TemplatesRepository } from './templates';
 
 export type Repositories = {
@@ -37,6 +38,7 @@ export type Repositories = {
   builtinEdits: BuiltinEditsRepository;
   nodeBindings: NodeBindingsRepository;
   nodeSnapshots: NodeSnapshotsRepository;
+  subscriptionUsage: SubscriptionUsageRepository;
 };
 
 export function createRepositories(database: DatabasePort): Repositories {
@@ -60,6 +62,7 @@ export function createRepositories(database: DatabasePort): Repositories {
     builtinEdits: new BuiltinEditsRepository(db, database),
     nodeBindings: new NodeBindingsRepository(db, database),
     nodeSnapshots: new NodeSnapshotsRepository(db, database),
+    subscriptionUsage: new SubscriptionUsageRepository(db, database),
   };
 }
 
@@ -79,4 +82,5 @@ export * from './sessions';
 export * from './settings';
 export * from './snapshots';
 export * from './sources';
+export * from './subscription-usage';
 export * from './templates';

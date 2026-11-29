@@ -62,6 +62,12 @@ export class NodeBindingsRepository {
         .prepare('DELETE FROM node_snapshots WHERE publication_id = ? AND slot_id = ?')
         .bind(row.publicationId, row.slotId),
       this.rawDb
+        .prepare('DELETE FROM node_subscription_usage WHERE publication_id = ? AND slot_id = ?')
+        .bind(row.publicationId, row.slotId),
+      this.rawDb
+        .prepare('DELETE FROM node_subscription_alerts WHERE publication_id = ? AND slot_id = ?')
+        .bind(row.publicationId, row.slotId),
+      this.rawDb
         .prepare('UPDATE publications SET updated_at = ? WHERE id = ?')
         .bind(publicationUpdatedAt, row.publicationId),
     ]);
@@ -74,6 +80,12 @@ export class NodeBindingsRepository {
         .bind(publicationId, slotId),
       this.rawDb
         .prepare('DELETE FROM node_snapshots WHERE publication_id = ? AND slot_id = ?')
+        .bind(publicationId, slotId),
+      this.rawDb
+        .prepare('DELETE FROM node_subscription_usage WHERE publication_id = ? AND slot_id = ?')
+        .bind(publicationId, slotId),
+      this.rawDb
+        .prepare('DELETE FROM node_subscription_alerts WHERE publication_id = ? AND slot_id = ?')
         .bind(publicationId, slotId),
       this.rawDb
         .prepare('UPDATE publications SET updated_at = ? WHERE id = ?')

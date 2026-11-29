@@ -58,6 +58,14 @@ export {
 
 const publicationLogger = createLogger({ component: 'publications' });
 
+export type NodeBindingUsage = {
+  uploadBytes: number | null;
+  downloadBytes: number | null;
+  totalBytes: number | null;
+  expireAt: string | null;
+  observedAt: string;
+};
+
 export type MaskedNodeBinding = {
   publicationId: string;
   slotId: string;
@@ -68,6 +76,8 @@ export type MaskedNodeBinding = {
   lastFetchedAt?: string;
   lastStatus?: string;
   lastNodeCount?: number;
+  /** Latest `subscription-userinfo` observation (traffic / expiry); absent until a fetch reports it. */
+  usage?: NodeBindingUsage;
 };
 
 export type PublicationDetail = Publication & {
@@ -207,7 +217,17 @@ function validateBindingUserAgent(value?: string | null): string | null {
   return trimmed;
 }
 
-async function maskBindingRow(env: Env, row: NodeBindingRow): Promise<MaskedNodeBinding> {
+async function maskBindingRow(
+  env: Env,
+  row: NodeBindingRow,
+  usageRow?: {
+    uploadBytes: number | null;
+    downloadBytes: number | null;
+    totalBytes: number | null;
+    expireAt: string | null;
+    observedAt: string;
+  } | null,
+): Promise<MaskedNodeBinding> {
   const secret = await resolveSessionSecret(env);
   let maskedUrl = '***';
   let needsRebind = false;
@@ -233,6 +253,17 @@ async function maskBindingRow(env: Env, row: NodeBindingRow): Promise<MaskedNode
     ...(row.lastFetchedAt ? { lastFetchedAt: row.lastFetchedAt } : {}),
     ...(row.lastStatus ? { lastStatus: row.lastStatus } : {}),
     ...(row.lastNodeCount !== null && row.lastNodeCount !== undefined ? { lastNodeCount: row.lastNodeCount } : {}),
+    ...(usageRow
+      ? {
+          usage: {
+            uploadBytes: usageRow.uploadBytes,
+            downloadBytes: usageRow.downloadBytes,
+            totalBytes: usageRow.totalBytes,
+            expireAt: usageRow.expireAt,
+            observedAt: usageRow.observedAt,
+          },
+        }
+      : {}),
   };
 }
 
@@ -314,11 +345,13 @@ async function buildPublicationDetail(
   template: TemplateRecord,
 ): Promise<PublicationDetail> {
   const repos = createRepositories(env.DB);
-  const [{ version, resolvedBody }, bindingRows] = await Promise.all([
+  const [{ version, resolvedBody }, bindingRows, usageRows] = await Promise.all([
     loadResolvedBodyForPublication(env, template, publication),
     repos.nodeBindings.listByPublication(publication.id),
+    repos.subscriptionUsage.listByPublication(publication.id),
   ]);
-  const bindings = await Promise.all(bindingRows.map((row) => maskBindingRow(env, row)));
+  const usageBySlot = new Map(usageRows.map((row) => [row.slotId, row]));
+  const bindings = await Promise.all(bindingRows.map((row) => maskBindingRow(env, row, usageBySlot.get(row.slotId))));
   const sessionSecretConfigured = true;
 
   return {

@@ -10,7 +10,11 @@ import { createTemplate, getTemplateById, previewTemplateById, updateTemplate } 
 import { loadCachedIconPackEntries } from '../../src/application/templates';
 import { ALL_AUTO_POOL, BUILTIN_CARDS, BUILTIN_CATALOG, REGION_POOLS } from '../../src/builtin';
 import { migrateDatabase, migrateTemplateInlinePools } from '../../src/data/migrate';
-import { BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME, MIGRATIONS } from '../../src/data/migrations/index';
+import {
+  BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+  MIGRATIONS,
+  SUBSCRIPTION_USAGE_MIGRATION_NAME,
+} from '../../src/data/migrations/index';
 import { createRepositories } from '../../src/data/repositories';
 import { compileMihomo } from '../../src/domain/templates/compilers';
 import { migrateTemplateBody } from '../../src/domain/templates/pools';
@@ -84,7 +88,9 @@ function runNodePoolsSuite(
         await database
           .prepare('CREATE TABLE IF NOT EXISTS _schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
           .run();
-        for (const migration of MIGRATIONS.filter((m) => m.name !== BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME)) {
+        for (const migration of MIGRATIONS.filter(
+          (m) => m.name !== BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME && m.name !== SUBSCRIPTION_USAGE_MIGRATION_NAME,
+        )) {
           for (const stmt of migration.sql
             .split(/\r?\n/)
             .filter((line) => !line.trim().startsWith('--'))
@@ -217,7 +223,7 @@ function runNodePoolsSuite(
 
         // Run 0004 migration (includes Step 3 inline pool migration)
         const migrationRes = await migrateDatabase(database);
-        expect(migrationRes.applied).toEqual([BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME]);
+        expect(migrationRes.applied).toEqual([BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME, SUBSCRIPTION_USAGE_MIGRATION_NAME]);
 
         // Verify node_pools rows: ONLY 2 custom pools (sharedCustomPool deduplicated to 1 + customizedBuiltinRegion)
         const poolRows = await database

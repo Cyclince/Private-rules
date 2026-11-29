@@ -19,6 +19,7 @@ import {
   MIGRATIONS,
   PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
   SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
+  SUBSCRIPTION_USAGE_MIGRATION_NAME,
 } from '../../src/data/migrations/index';
 import { schema } from '../../src/data/schema';
 import { D1DatabaseAdapter } from '../../src/infrastructure/database/d1/adapter';
@@ -243,6 +244,7 @@ describe('1.1.0 schema and migrations', () => {
         SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
         PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
         BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+        SUBSCRIPTION_USAGE_MIGRATION_NAME,
       ]);
 
       const orm = drizzle(db.native, { schema });
@@ -300,6 +302,7 @@ describe('1.1.0 schema and migrations', () => {
           SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
           PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
           BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+          SUBSCRIPTION_USAGE_MIGRATION_NAME,
         ]);
         expect(firstRun.backupPath).toBe(`${dbPath}.bak-1.0.x`);
 
@@ -381,6 +384,7 @@ describe('1.1.0 schema and migrations', () => {
           expect(d1Names.has(SOURCE_COVERAGE_DEDUP_MIGRATION_NAME)).toBe(true);
           expect(d1Names.has(PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME)).toBe(true);
           expect(d1Names.has(BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME)).toBe(true);
+          expect(d1Names.has(SUBSCRIPTION_USAGE_MIGRATION_NAME)).toBe(true);
         }
 
         const afterSubscriptions = await captureSubscriptions(env, expectedPaths);
@@ -536,6 +540,7 @@ describe('1.1.0 schema and migrations', () => {
           SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
           PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
           BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+          SUBSCRIPTION_USAGE_MIGRATION_NAME,
         ],
       });
 
@@ -557,13 +562,14 @@ describe('1.1.0 schema and migrations', () => {
       // Subsequent startup is a no-op
       expect(await migrateSqliteDatabase(db)).toEqual({ upgradedFromLegacy: false, applied: [] });
 
-      // Reentrancy: if 0002, 0003, and 0004 are re-executed when columns/tables already exist, shouldSkipReentrantStatement + IF NOT EXISTS skip cleanly
+      // Reentrancy: re-executing 0002-0005 when columns/tables already exist must skip cleanly
       db.native
-        .prepare('DELETE FROM _schema_migrations WHERE name IN (?, ?, ?)')
+        .prepare('DELETE FROM _schema_migrations WHERE name IN (?, ?, ?, ?)')
         .run(
           SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
           PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
           BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+          SUBSCRIPTION_USAGE_MIGRATION_NAME,
         );
       const reentrantRun = await migrateSqliteDatabase(db);
       expect(reentrantRun).toEqual({
@@ -572,6 +578,7 @@ describe('1.1.0 schema and migrations', () => {
           SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
           PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
           BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+          SUBSCRIPTION_USAGE_MIGRATION_NAME,
         ],
       });
       expect(db.native.prepare('SELECT coverage_dedup FROM category_sources WHERE id = ?').get('src_pre0002')).toEqual({
@@ -632,7 +639,10 @@ describe('1.1.0 schema and migrations', () => {
         await db
           .prepare('CREATE TABLE IF NOT EXISTS _schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
           .run();
-        const beta3Migrations = MIGRATIONS.filter((entry) => entry.name !== BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME);
+        const beta3Migrations = MIGRATIONS.filter(
+          (entry) =>
+            entry.name !== BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME && entry.name !== SUBSCRIPTION_USAGE_MIGRATION_NAME,
+        );
         for (const migration of beta3Migrations) {
           for (const stmt of migration.sql
             .split(/\r?\n/)
@@ -775,7 +785,7 @@ describe('1.1.0 schema and migrations', () => {
         const firstRun = await migrateDatabase(db);
         expect(firstRun).toEqual({
           upgradedFromLegacy: false,
-          applied: [BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME],
+          applied: [BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME, SUBSCRIPTION_USAGE_MIGRATION_NAME],
         });
 
         // Compiled publication output (unpinned and pinned) is byte-for-byte identical after 0004
@@ -843,15 +853,15 @@ describe('1.1.0 schema and migrations', () => {
         });
         expect(await db.prepare('SELECT COUNT(*) AS c FROM node_pools').first<{ c: number }>()).toEqual({ c: 1 });
 
-        // Reentrancy: delete 0004 tracking row and re-run -> zero errors, zero duplicate rows
+        // Reentrancy: delete 0004/0005 tracking rows and re-run -> zero errors, zero duplicate rows
         await db
-          .prepare('DELETE FROM _schema_migrations WHERE name = ?')
-          .bind(BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME)
+          .prepare('DELETE FROM _schema_migrations WHERE name IN (?, ?)')
+          .bind(BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME, SUBSCRIPTION_USAGE_MIGRATION_NAME)
           .run();
         const reentrantRun = await migrateDatabase(db);
         expect(reentrantRun).toEqual({
           upgradedFromLegacy: false,
-          applied: [BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME],
+          applied: [BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME, SUBSCRIPTION_USAGE_MIGRATION_NAME],
         });
         expect(await db.prepare('SELECT COUNT(*) AS c FROM snapshots').first<{ c: number }>()).toEqual({ c: 3 });
         expect(await db.prepare('SELECT COUNT(*) AS c FROM node_pools').first<{ c: number }>()).toEqual({ c: 1 });
@@ -868,6 +878,191 @@ describe('1.1.0 schema and migrations', () => {
         const unpinnedAfterTplUpdate = await app.request('/p/beta3-pub/mihomo.yaml', {}, env);
         expect(unpinnedAfterTplUpdate.status).toBe(200);
         expect(await unpinnedAfterTplUpdate.text()).toContain('MATCH,REJECT');
+      } finally {
+        for (const fn of cleanup) await fn();
+      }
+    });
+  });
+  describe.each(['sqlite', 'd1'] as const)('beta.4 -> 0005 subscription usage migration (%s)', (runtime) => {
+    it('adds the traffic/expiry cache and alert ledger, defaults airport notification switches to on, and stays reentrant', async () => {
+      const cleanup: Array<() => Promise<void>> = [];
+      let db: Env['DB'];
+      if (runtime === 'sqlite') {
+        const dir = await mkdtemp(join(tmpdir(), 'private-rules-0005-sqlite-'));
+        const sqlite = new SqliteDatabaseAdapter(join(dir, 'pre0005.db'));
+        db = sqlite;
+        cleanup.push(async () => {
+          sqlite.close();
+          await rm(dir, { recursive: true, force: true });
+        });
+      } else {
+        const mf = new Miniflare({
+          modules: true,
+          script: 'export default { fetch() { return new Response("ok") } }',
+          d1Databases: ['DB'],
+        });
+        db = new D1DatabaseAdapter(await mf.getD1Database('DB'));
+        cleanup.push(async () => {
+          await mf.dispose();
+        });
+      }
+
+      try {
+        // Seed a beta.4 database with 0000..0004 applied but no subscription usage tables
+        await db
+          .prepare('CREATE TABLE IF NOT EXISTS _schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
+          .run();
+        for (const migration of MIGRATIONS.filter((entry) => entry.name !== SUBSCRIPTION_USAGE_MIGRATION_NAME)) {
+          for (const stmt of migration.sql
+            .split(/\r?\n/)
+            .filter((line) => !line.trim().startsWith('--'))
+            .join('\n')
+            .split(';')
+            .map((item) => item.trim())
+            .filter(Boolean)) {
+            await db.prepare(stmt).run();
+          }
+          await db
+            .prepare('INSERT INTO _schema_migrations (name, applied_at) VALUES (?, ?)')
+            .bind(migration.name, '2026-11-28T00:00:00.000Z')
+            .run();
+        }
+
+        await db
+          .prepare(
+            `INSERT INTO templates
+              (id, slug, name, description, base_kind, base_source_url, base_body, overlay, current_version, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            'tpl_0005',
+            'tpl-0005',
+            'Usage Template',
+            '',
+            'builtin',
+            null,
+            JSON.stringify({ slots: [{ id: 'slot-main', name: '主力机场' }], pools: [], cards: [] }),
+            '[]',
+            1,
+            '2026-11-28T00:00:00.000Z',
+            '2026-11-28T00:00:00.000Z',
+          )
+          .run();
+        await db
+          .prepare(
+            `INSERT INTO publications
+              (id, slug, template_id, clients, access, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            'pub_0005',
+            'pub-0005',
+            'tpl_0005',
+            '["mihomo"]',
+            'token',
+            '2026-11-28T00:00:00.000Z',
+            '2026-11-28T00:00:00.000Z',
+          )
+          .run();
+        await db
+          .prepare(
+            `INSERT INTO node_bindings (publication_id, slot_id, subscription_url_enc)
+             VALUES (?, ?, ?)`,
+          )
+          .bind('pub_0005', 'slot-main', 'enc:aes-256-gcm:iv:secret-url-ciphertext')
+          .run();
+        await db
+          .prepare(
+            `INSERT INTO telegram_notifications
+              (id, chat_id, sync_failed, sync_completed, security_alerts, enabled, notification_mode, digest_time, muted, created_at, updated_at)
+             VALUES (?, ?, 1, 1, 1, 1, 'digest', '09:00', 0, ?, ?)`,
+          )
+          .bind('tg-notify-0005', '1001', '2026-11-28T00:00:00.000Z', '2026-11-28T00:00:00.000Z')
+          .run();
+
+        const before = await db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'node_subscription%'")
+          .all<{ name: string }>();
+        expect(before.results ?? []).toHaveLength(0);
+
+        expect(await migrateDatabase(db)).toEqual({
+          upgradedFromLegacy: false,
+          applied: [SUBSCRIPTION_USAGE_MIGRATION_NAME],
+        });
+
+        const tables = new Set(
+          (
+            await db
+              .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'node_subscription%'")
+              .all<{ name: string }>()
+          ).results?.map((row) => row.name) ?? [],
+        );
+        expect(tables.has('node_subscription_usage')).toBe(true);
+        expect(tables.has('node_subscription_alerts')).toBe(true);
+
+        const notificationCols = new Set(
+          ((await db.prepare('PRAGMA table_info(telegram_notifications)').all<{ name: string }>()).results ?? []).map(
+            (row) => row.name,
+          ),
+        );
+        for (const column of ['subscription_traffic', 'subscription_expiry', 'subscription_sync']) {
+          expect(notificationCols.has(column)).toBe(true);
+        }
+        // Existing rows pick up the "on by default" switches
+        expect(
+          await db
+            .prepare(
+              'SELECT subscription_traffic, subscription_expiry, subscription_sync FROM telegram_notifications WHERE chat_id = ?',
+            )
+            .bind('1001')
+            .first<{ subscription_traffic: number; subscription_expiry: number; subscription_sync: number }>(),
+        ).toEqual({ subscription_traffic: 1, subscription_expiry: 1, subscription_sync: 1 });
+
+        // The cache is keyed by binding identity and stores no subscription URL
+        await db
+          .prepare(
+            `INSERT INTO node_subscription_usage
+              (publication_id, slot_id, upload_bytes, download_bytes, total_bytes, expire_at, period_key, observed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            'pub_0005',
+            'slot-main',
+            1024,
+            2048,
+            107374182400,
+            '2027-01-01T00:00:00.000Z',
+            'period-a',
+            '2026-11-28T01:00:00.000Z',
+          )
+          .run();
+        await db
+          .prepare(
+            `INSERT INTO node_subscription_alerts (publication_id, slot_id, kind, period_key, sent_at)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+          .bind('pub_0005', 'slot-main', 'traffic80', 'period-a', '2026-11-28T01:00:00.000Z')
+          .run();
+        const usageRow = await db
+          .prepare('SELECT * FROM node_subscription_usage WHERE publication_id = ?')
+          .bind('pub_0005')
+          .first<Record<string, unknown>>();
+        expect(JSON.stringify(usageRow)).not.toContain('secret-url-ciphertext');
+        expect(JSON.stringify(usageRow)).not.toContain('http');
+
+        // Reentrancy: drop the tracking row, re-run, no errors and no duplicated rows
+        await db.prepare('DELETE FROM _schema_migrations WHERE name = ?').bind(SUBSCRIPTION_USAGE_MIGRATION_NAME).run();
+        expect(await migrateDatabase(db)).toEqual({
+          upgradedFromLegacy: false,
+          applied: [SUBSCRIPTION_USAGE_MIGRATION_NAME],
+        });
+        expect(await db.prepare('SELECT COUNT(*) AS c FROM node_subscription_usage').first<{ c: number }>()).toEqual({
+          c: 1,
+        });
+        expect(await db.prepare('SELECT COUNT(*) AS c FROM node_subscription_alerts').first<{ c: number }>()).toEqual({
+          c: 1,
+        });
+        expect(await migrateDatabase(db)).toEqual({ upgradedFromLegacy: false, applied: [] });
       } finally {
         for (const fn of cleanup) await fn();
       }

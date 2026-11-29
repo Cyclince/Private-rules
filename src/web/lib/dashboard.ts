@@ -26,6 +26,14 @@ export type DashboardTemplate = {
   baseBody: DashboardTemplateBody;
 };
 
+export type DashboardBindingUsage = {
+  uploadBytes: number | null;
+  downloadBytes: number | null;
+  totalBytes: number | null;
+  expireAt: string | null;
+  observedAt: string;
+};
+
 export type DashboardPublicationLink = {
   client: string;
   label?: string;
@@ -47,6 +55,7 @@ export type DashboardPublication = {
     lastStatus?: string;
     lastFetchedAt?: string;
     lastNodeCount?: number | null;
+    usage?: DashboardBindingUsage | null;
   }>;
 };
 
@@ -82,6 +91,8 @@ export type DashboardAirportSubscription = {
   lastStatus?: string;
   lastFetchedAt?: string;
   needsRebind: boolean;
+  /** Latest cached traffic / expiry header, when the airport reports one. */
+  usage?: DashboardBindingUsage;
 };
 
 export type DashboardSummary = {
@@ -183,6 +194,7 @@ function buildAirportSubscriptions(
             : null,
         ...(binding.lastStatus ? { lastStatus: binding.lastStatus } : {}),
         ...(binding.lastFetchedAt ? { lastFetchedAt: binding.lastFetchedAt } : {}),
+        ...(binding.usage ? { usage: binding.usage } : {}),
         needsRebind: Boolean(binding.needsRebind),
       });
     }

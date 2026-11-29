@@ -137,6 +137,26 @@ describe('dashboard summary from existing lists', () => {
     expect(summary.nodeTemplateId).toBe('t1');
   });
 
+  it('passes the cached traffic / expiry observation through to the airport row', () => {
+    const usage = {
+      uploadBytes: 10,
+      downloadBytes: 90,
+      totalBytes: 200,
+      expireAt: '2027-01-01T00:00:00.000Z',
+      observedAt: '2026-11-28T00:00:00.000Z',
+    };
+    const summary = summarizeDashboardTemplates(
+      [template('t1', { name: '主配置', baseBody: { slots: [{ id: 'slot-main', name: '主机场' }] } })],
+      [
+        publication('t1', {
+          id: 'p1',
+          bindings: [{ slotId: 'slot-main', lastStatus: 'ok', lastNodeCount: 10, usage }],
+        }),
+      ],
+    );
+    expect(summary.airportSubscriptions[0].usage).toEqual(usage);
+  });
+
   it('infers the tier badge without pulling the domain pool module into the dashboard chunk', () => {
     expect(inferOverviewTier({ complexity: 'simple' })).toBe('simple');
     expect(inferOverviewTier({ wizardMeta: { combineMode: 'perProvider' } })).toBe('pro');

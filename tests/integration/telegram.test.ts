@@ -10,6 +10,7 @@ import { createApp } from '../../src/server/app';
 import type { Env } from '../../src/types';
 import { FakeTelegramClient } from '../helpers/fake-telegram-client';
 import { notifyScheduledSync } from '../../src/integrations/telegram/services/notifications';
+import { dispatchSubscriptionAlerts } from '../../src/integrations/telegram/services/subscription-alerts';
 import { ensureTelegramRegistration } from '../../src/integrations/telegram/registration';
 import { TelegramRepository } from '../../src/application/telegram/repository';
 import {
@@ -855,12 +856,30 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
     expect(text).not.toContain('https://');
   });
 
-  it('lists airport subscriptions with node counts and requires a one-shot confirmation before syncing', async () => {
+  it('lists airport subscriptions with node counts, traffic, expiry, and requires a one-shot confirmation before syncing', async () => {
+    const GB = 1024 ** 3;
+    const observedAt = new Date().toISOString();
+    await createRepositories(env.DB).subscriptionUsage.record({
+      publicationId,
+      slotId,
+      uploadBytes: 10 * GB,
+      downloadBytes: 30 * GB,
+      totalBytes: 100 * GB,
+      expireAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+      periodKey: `test:${observedAt}`,
+      observedAt,
+    });
+
     await sendCommand('/airports');
     const text = fake.sent.at(-1)?.text ?? '';
     expect(text).toContain('机场订阅');
     expect(text).toContain('节点：12');
+    expect(text).toContain('流量：40%（40 GB / 100 GB）');
+    expect(text).toContain('到期：');
+    expect(text).toContain('剩 3 天');
     expect(text).toContain('正常');
+    expect(text).not.toContain('AIRPORT_SECRET');
+    expect(text).not.toContain('airport.example.test');
     expect(
       fake.sent
         .at(-1)
@@ -1009,6 +1028,99 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
     const before = (await repository.getNotificationPreferences('1001')).muted;
     await clickButton('st:u');
     expect((await repository.getNotificationPreferences('1001')).muted).toBe(!before);
+  });
+
+  it('toggles the airport traffic, expiry, and sync switches from /settings', async () => {
+    const repository = new TelegramRepository(database);
+    await sendCommand('/settings');
+    const text = fake.sent.at(-1)?.text ?? '';
+    expect(text).toContain('机场流量提醒（80% / 95%）：开');
+    expect(text).toContain('机场到期提醒（7 天 / 1 天）：开');
+    expect(text).toContain('机场同步异常提醒：开');
+
+    await clickButton('st:tf');
+    expect(fake.edited.at(-1)?.text).toContain('机场流量提醒（80% / 95%）：关');
+    expect((await repository.getNotificationPreferences('1001')).subscriptionTraffic).toBe(false);
+
+    await clickButton('st:te');
+    expect((await repository.getNotificationPreferences('1001')).subscriptionExpiry).toBe(false);
+
+    await clickButton('st:ty');
+    expect((await repository.getNotificationPreferences('1001')).subscriptionSync).toBe(false);
+
+    await repository.saveNotificationPreferences('1001', {
+      subscriptionTraffic: true,
+      subscriptionExpiry: true,
+      subscriptionSync: true,
+    });
+    const restored = await repository.getNotificationPreferences('1001');
+    expect(restored.subscriptionTraffic).toBe(true);
+    expect(restored.subscriptionExpiry).toBe(true);
+    expect(restored.subscriptionSync).toBe(true);
+  });
+
+  it('honours the airport alert switches and digest mode instead of always sending immediately', async () => {
+    const repository = new TelegramRepository(database);
+    await repository.saveNotificationPreferences('1005', {
+      mode: 'immediate',
+      subscriptionTraffic: false,
+      subscriptionExpiry: true,
+      subscriptionSync: true,
+    });
+    env.TELEGRAM!.notificationChatId = '1005';
+    const before = fake.sent.length;
+    await dispatchSubscriptionAlerts(env, {
+      publicationId,
+      slotId,
+      label: '主机场',
+      usage: {
+        uploadBytes: 1,
+        downloadBytes: 85,
+        totalBytes: 100,
+        expireAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString(),
+      },
+      alerts: ['traffic80', 'expire7'],
+      observedAt: new Date().toISOString(),
+    });
+    const sent = fake.sent.slice(before).filter((item) => item.chatId === '1005');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).not.toContain('流量已用');
+    expect(sent[0].text).toContain('到期');
+
+    // Off means nothing is delivered at all
+    await repository.saveNotificationPreferences('1003', { mode: 'off' });
+    env.TELEGRAM!.notificationChatId = '1003';
+    const beforeOff = fake.sent.length;
+    await dispatchSubscriptionAlerts(env, {
+      publicationId,
+      slotId,
+      label: '主机场',
+      usage: null,
+      alerts: ['sync_failed'],
+      reason: 'HTTP 502',
+      observedAt: new Date().toISOString(),
+    });
+    expect(fake.sent.slice(beforeOff).filter((item) => item.chatId === '1003')).toHaveLength(0);
+
+    // Digest mode queues a v2 airport event that the daily digest renders
+    await repository.saveNotificationPreferences('1004', { mode: 'digest', digestTime: '00:00' });
+    env.TELEGRAM!.notificationChatId = '1004';
+    await dispatchSubscriptionAlerts(env, {
+      publicationId,
+      slotId,
+      label: '主机场',
+      usage: { uploadBytes: 0, downloadBytes: 82, totalBytes: 100, expireAt: null },
+      alerts: ['traffic80'],
+      observedAt: new Date().toISOString(),
+    });
+    expect(await repository.pendingNotifications('1004')).toHaveLength(1);
+    await notifyScheduledSync(env, []);
+    const digestText = fake.sent.filter((item) => item.chatId === '1004').at(-1)?.text ?? '';
+    expect(digestText).toContain('通知摘要');
+    expect(digestText).toContain('机场订阅');
+    expect(digestText).toContain('流量已用 82%');
+    expect(await repository.pendingNotifications('1004')).toHaveLength(0);
+    env.TELEGRAM!.notificationChatId = '1001';
   });
 
   it('keeps old aliases but points to the new command names', async () => {

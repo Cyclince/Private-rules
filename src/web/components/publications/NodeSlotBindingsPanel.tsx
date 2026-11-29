@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { MaskedNodeBinding } from '../../../application/publications';
 import type { PublicationWithLinks } from '../../../server/routes/publications';
 import type { NodeSlot } from '../../../shared/schemas/template';
+import { formatByteSize, remainingDays, usagePercent, usedBytes } from '../../../domain/nodes/subscription-usage';
 import { useI18n } from '../../i18n';
 import { api, formatApiError, readApiJson } from '../../lib/api';
 import { useToast } from '../../lib/toast';
@@ -179,6 +180,38 @@ function NodeSlotCard({
                 {t('publications.slotFetchedNodes')}: {binding.lastNodeCount}
               </div>
             ) : null}
+            {(() => {
+              const percent = usagePercent(binding.usage);
+              const used = formatByteSize(usedBytes(binding.usage));
+              const total = formatByteSize(binding.usage?.totalBytes ?? null);
+              const days = remainingDays(binding.usage?.expireAt ?? null, Date.now());
+              if (percent === null && days === null) return null;
+              return (
+                <div className="flex flex-col gap-0.5" data-testid={`node-slot-usage-${slot.id}`}>
+                  {percent !== null ? (
+                    <div className="text-[11px] text-text-muted">
+                      {used && total
+                        ? t('dashboard.airportUsage')
+                            .replace('{used}', used)
+                            .replace('{total}', total)
+                            .replace('{percent}', String(percent))
+                        : t('dashboard.airportUsagePercent').replace('{percent}', String(percent))}
+                    </div>
+                  ) : null}
+                  {days !== null ? (
+                    <div className="text-[11px] text-text-muted">
+                      {days <= 0
+                        ? t('dashboard.airportExpired').replace('{date}', binding.usage?.expireAt ?? '')
+                        : days <= 1
+                          ? t('dashboard.airportExpireSoon').replace('{date}', binding.usage?.expireAt ?? '')
+                          : t('dashboard.airportExpire')
+                              .replace('{date}', binding.usage?.expireAt ?? '')
+                              .replace('{days}', String(days))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

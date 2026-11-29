@@ -34,6 +34,7 @@ import {
 } from '../../lib/overview-view';
 import { invalidatePublications, invalidateTemplates, templateSimpleQueryOptions } from '../../lib/query';
 import { formatMonthDayTime } from '../../lib/date';
+import { formatByteSize, remainingDays, usagePercent, usedBytes } from '../../../domain/nodes/subscription-usage';
 import { staggerStyle } from '../../lib/shared-element';
 import { useToast } from '../../lib/toast';
 import { AppIcon } from '../apps/AppIcon';
@@ -52,6 +53,13 @@ const RULE_COLORS = {
   ip: 'var(--accent)',
   other: 'var(--text-muted)',
 } as const;
+
+function formatDateOnly(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return null;
+  return new Date(time).toLocaleDateString();
+}
 
 function formatTime(iso: string | undefined): string | null {
   if (!iso) return null;
@@ -248,6 +256,19 @@ function AirportsCard({
             const key = `${item.publicationId}:${item.slotId}`;
             const syncing = pendingKey === key;
             const fetched = formatTime(item.lastFetchedAt);
+            const percent = usagePercent(item.usage);
+            const used = formatByteSize(usedBytes(item.usage));
+            const total = formatByteSize(item.usage?.totalBytes ?? null);
+            const expireDate = formatDateOnly(item.usage?.expireAt);
+            const daysLeft = remainingDays(item.usage?.expireAt ?? null, Date.now());
+            const usageTone =
+              percent === null
+                ? 'bg-primary'
+                : percent >= 95
+                  ? 'bg-danger'
+                  : percent >= 80
+                    ? 'bg-warning'
+                    : 'bg-primary';
             return (
               <li
                 key={key}
@@ -265,6 +286,53 @@ function AirportsCard({
                       ? t('dashboard.airportLastFetched').replace('{time}', fetched)
                       : t('dashboard.airportNeverFetched')}
                   </p>
+                  {percent !== null || daysLeft !== null ? (
+                    <div
+                      className="mt-1 flex flex-col gap-1"
+                      data-testid={`overview-airport-usage-${item.publicationId}-${item.slotId}`}
+                    >
+                      {percent !== null ? (
+                        <>
+                          <p className="text-[11px] text-text-muted">
+                            {used && total
+                              ? t('dashboard.airportUsage')
+                                  .replace('{used}', used)
+                                  .replace('{total}', total)
+                                  .replace('{percent}', String(percent))
+                              : t('dashboard.airportUsagePercent').replace('{percent}', String(percent))}
+                          </p>
+                          <div
+                            className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted"
+                            role="progressbar"
+                            aria-label={t('dashboard.airportUsageLabel')}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={Math.max(0, Math.min(100, percent))}
+                            data-testid={`overview-airport-usage-bar-${item.publicationId}-${item.slotId}`}
+                          >
+                            <div
+                              className={`h-full rounded-full ${usageTone}`}
+                              style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+                            />
+                          </div>
+                        </>
+                      ) : null}
+                      {daysLeft !== null && expireDate ? (
+                        <p
+                          className="text-[11px] text-text-muted"
+                          data-testid={`overview-airport-expiry-${item.publicationId}-${item.slotId}`}
+                        >
+                          {daysLeft <= 0
+                            ? t('dashboard.airportExpired').replace('{date}', expireDate)
+                            : daysLeft <= 1
+                              ? t('dashboard.airportExpireSoon').replace('{date}', expireDate)
+                              : t('dashboard.airportExpire')
+                                  .replace('{date}', expireDate)
+                                  .replace('{days}', String(daysLeft))}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
                 <Badge variant={item.needsRebind ? 'danger' : statusVariant(item.lastStatus)}>
                   {t(item.needsRebind ? 'dashboard.airportNeedsRebind' : statusKey(item.lastStatus))}
