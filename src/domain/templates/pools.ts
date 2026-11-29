@@ -398,9 +398,22 @@ export function resolvePoolsFromRefs(options: {
   const fallbackById = new Map<string, NodePool>(
     (options.fallbackInlinePools ?? []).map((pool) => [pool.id, normalizeNodePool(pool)]),
   );
+  const fallbackInlinePools = options.fallbackInlinePools ?? [];
   const resolved: NodePool[] = [];
 
+  // A deduplicated `node_pools` row can be referenced more than once when a template declares
+  // several content-identical pools whose template-local ids differ (e.g. `pool-a` and
+  // `pool-b`). `poolLocalIds` maps a row id to a single local id, so it cannot carry every
+  // occurrence. Recover each occurrence's own local id from the positionally-aligned inline
+  // fallback pool (its order always mirrors `poolRefs`) so every reference stays resolvable while
+  // still pointing at the same shared pool content. Non-duplicated refs keep the legacy lookup.
+  const refCounts = new Map<string, number>();
   for (const ref of options.poolRefs) {
+    refCounts.set(ref, (refCounts.get(ref) ?? 0) + 1);
+  }
+
+  for (let index = 0; index < options.poolRefs.length; index += 1) {
+    const ref = options.poolRefs[index];
     const builtinKey = parseBuiltinPoolRef(ref);
     if (builtinKey) {
       const builtin = resolveBuiltinPoolFromLookup(options.lookupBuiltinPool, builtinKey);
@@ -418,7 +431,16 @@ export function resolvePoolsFromRefs(options: {
 
     const custom = options.customPoolsById.get(ref);
     if (custom) {
-      const localId = options.poolLocalIds?.[ref] ?? custom.id;
+      let localId = options.poolLocalIds?.[ref] ?? custom.id;
+      if ((refCounts.get(ref) ?? 0) > 1) {
+        const inlineAtPosition = fallbackInlinePools[index];
+        if (
+          inlineAtPosition &&
+          canonicalPoolFingerprint(inlineAtPosition) === canonicalPoolFingerprint(nodePoolRecordToNodePool(custom))
+        ) {
+          localId = inlineAtPosition.id;
+        }
+      }
       resolved.push(nodePoolRecordToNodePool(custom, localId));
       continue;
     }

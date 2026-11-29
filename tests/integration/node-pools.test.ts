@@ -272,6 +272,177 @@ function runNodePoolsSuite(
       }
     });
 
+    it('keeps every local id for two identical-content pools that dedupe to one node_pools row during migration and save', async () => {
+      const { database, close } = await setupFreshDb();
+      try {
+        if (runtimeName === 'sqlite') {
+          await migrateSqliteDatabase(database as SqliteDatabaseAdapter);
+        } else {
+          await migrateDatabase(database);
+        }
+
+        const sharedContent = {
+          name: '香港专线',
+          icon: '🚄',
+          sources: 'all' as const,
+          include: 'IPLC|IEPL',
+          kind: 'trait' as const,
+          type: 'url-test' as const,
+          hidden: false,
+        };
+        // Two pools with identical content but different template-local ids; `final` references the
+        // FIRST local id (`pool-a`), which used to be silently dropped by `poolLocalIds` overwrite.
+        const body: TemplateBody = {
+          slots: [{ id: 'slot-main', name: '主力机场', excludeInfo: true, udp: true }],
+          pools: [
+            { id: 'pool-a', ...sharedContent },
+            { id: 'pool-b', ...sharedContent },
+          ],
+          complexity: 'advanced',
+          cards: [
+            { cardId: 'auto-select', enabled: true },
+            { cardId: 'proxy-select', enabled: true },
+            {
+              cardId: 'domestic-direct',
+              enabled: true,
+              overrides: { group: { candidates: [{ kind: 'pool', poolId: 'pool-a' }] } },
+            },
+          ],
+          groupMode: 'select',
+          final: { kind: 'pool', poolId: 'pool-a' },
+          output: 'full',
+          dns: { mode: 'fake-ip' },
+          modules: [],
+        };
+        const nowIso = '2026-02-01T00:00:00.000Z';
+        await database
+          .prepare(
+            `INSERT INTO templates
+              (id, slug, name, description, base_kind, base_source_url, base_body, overlay, current_version, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            'tpl_dup_localid',
+            'dup-localid',
+            'Dup LocalId Template',
+            '',
+            'builtin',
+            null,
+            JSON.stringify(body),
+            '[]',
+            1,
+            nowIso,
+            nowIso,
+          )
+          .run();
+
+        const env = makeEnv(database, runtimeName === 'sqlite' ? 'node' : 'cloudflare');
+        const iconPack = await loadCachedIconPackEntries(env);
+        const beforeOut = compileMihomo({
+          body,
+          cards: BUILTIN_CARDS,
+          templateName: 'Dup LocalId Template',
+          generatedAt: nowIso,
+          output: 'full',
+          catalogIndex: BUILTIN_CATALOG,
+          baseUrl: ORIGIN,
+          iconPack,
+        }).content;
+
+        const migrationRes = await migrateTemplateInlinePools(database);
+        expect(migrationRes.migratedTemplates).toBe(1);
+        expect(migrationRes.createdPools).toBe(1);
+
+        // Nodes with identical content collapse onto a single `node_pools` row.
+        const poolRows = await database.prepare('SELECT id FROM node_pools').all<{ id: string }>();
+        expect(poolRows.results).toHaveLength(1);
+        const rowId = poolRows.results![0].id;
+
+        const repos = createRepositories(database);
+        const migrated = await repos.templates.findById('tpl_dup_localid');
+        // Both occurrences still reference the one shared row.
+        expect(migrated?.baseBody.poolRefs).toEqual([rowId, rowId]);
+        // `poolLocalIds` still has a single key for that row...
+        expect(Object.keys(migrated!.baseBody.poolLocalIds ?? {})).toEqual([rowId]);
+        // ...but both template-local ids survive in the inline pools, so `pool-a` stays resolvable.
+        expect(migrated?.baseBody.pools?.map((pool) => pool.id)).toEqual(['pool-a', 'pool-b']);
+
+        const afterOut = (await previewTemplateById(env, 'tpl_dup_localid', { client: 'mihomo', baseUrl: ORIGIN }))
+          .content;
+        // Migration is content-preserving for the duplicate pools.
+        expect(afterOut).toBe(beforeOut);
+        expect(afterOut).toContain('香港专线');
+        // `final` still points at the pool group, not a silent DIRECT fallback.
+        const matchLine = afterOut.split('\n').find((line) => line.includes('MATCH,'));
+        expect(matchLine).toBeDefined();
+        expect(matchLine).toContain('香港专线');
+        expect(matchLine).not.toMatch(/MATCH,\s*DIRECT\b/);
+      } finally {
+        await close();
+      }
+    });
+
+    it('preserves duplicate local ids through the normal save path and keeps referencing the first', async () => {
+      const { database, close } = await setupFreshDb();
+      try {
+        if (runtimeName === 'sqlite') {
+          await migrateSqliteDatabase(database as SqliteDatabaseAdapter);
+        } else {
+          await migrateDatabase(database);
+        }
+        const env = makeEnv(database, runtimeName === 'sqlite' ? 'node' : 'cloudflare');
+        const sharedContent = {
+          name: '香港专线',
+          icon: '🚄',
+          sources: 'all' as const,
+          include: 'IPLC|IEPL',
+          kind: 'trait' as const,
+          type: 'url-test' as const,
+          hidden: false,
+        };
+        const created = await createTemplate(env, {
+          name: `Dup Save ${runtimeName}`,
+          slug: `dup-save-${runtimeName}`,
+          baseBody: {
+            slots: [{ id: 'slot-main', name: '主力机场', excludeInfo: true, udp: true }],
+            pools: [
+              { id: 'pool-a', ...sharedContent },
+              { id: 'pool-b', ...sharedContent },
+            ],
+            complexity: 'advanced',
+            cards: [
+              { cardId: 'auto-select', enabled: true },
+              {
+                cardId: 'domestic-direct',
+                enabled: true,
+                overrides: { group: { candidates: [{ kind: 'pool', poolId: 'pool-a' }] } },
+              },
+            ],
+            groupMode: 'select',
+            final: { kind: 'pool', poolId: 'pool-a' },
+            output: 'full',
+            dns: { mode: 'fake-ip' },
+            modules: [],
+          },
+        });
+
+        const fetched = await getTemplateById(env, created.template.id);
+        // Both local ids survive the real save path; only the shared row is deduplicated.
+        expect(fetched.template.baseBody.pools?.map((pool) => pool.id)).toEqual(['pool-a', 'pool-b']);
+        expect(Object.keys(fetched.template.baseBody.poolLocalIds ?? {})).toHaveLength(1);
+        expect(await database.prepare('SELECT COUNT(*) AS c FROM node_pools').first<{ c: number }>()).toEqual({ c: 1 });
+
+        const out = (await previewTemplateById(env, created.template.id, { client: 'mihomo', baseUrl: ORIGIN }))
+          .content;
+        const matchLine = out.split('\n').find((line) => line.includes('MATCH,'));
+        expect(matchLine).toBeDefined();
+        expect(matchLine).toContain('香港专线');
+        expect(matchLine).not.toMatch(/MATCH,\s*DIRECT\b/);
+      } finally {
+        await close();
+      }
+    });
+
     describe('API, dual-write, pool edit propagation, snapshot restore, and backup round-trip', () => {
       let database: DatabasePort;
       let env: Env;

@@ -31,9 +31,11 @@ import {
   prepareTemplateBodyForStorage,
   regionGroupToNodePool,
   resolvePoolIcon,
+  resolvePoolsFromRefs,
   serializeTemplateBodyForStorage,
 } from '../../src/domain/templates';
 import { TEMPLATE_CLIENT_IDS } from '../../src/shared/clients';
+import type { NodePoolRecord } from '../../src/shared/schemas/pool';
 import type { NodePool, RegionGroup, TemplateBody } from '../../src/shared/schemas/template';
 
 function createLegacyBody(overrides?: Partial<TemplateBody>): TemplateBody {
@@ -215,6 +217,70 @@ describe('node pool migration, icon resolution, and overlay ops', () => {
     expect(rebased.pools?.[1]?.icon).toBe('🏷️');
     expect(rebased.pools?.[2]).toMatchObject({ region: 'SG', icon: '🇸🇬', kind: 'region' });
     expect(getNormalizedBodyPools(rebased)).toHaveLength(3);
+  });
+});
+
+describe('resolvePoolsFromRefs keeps every local id for content-identical pools', () => {
+  const sharedContent = {
+    name: '香港专线',
+    icon: '🚄',
+    sources: 'all' as const,
+    include: 'IPLC|IEPL',
+    kind: 'trait' as const,
+    type: 'url-test' as const,
+    hidden: false,
+  };
+  const record: NodePoolRecord = {
+    id: 'pool-row',
+    slug: 'hk-shared',
+    name: sharedContent.name,
+    icon: sharedContent.icon,
+    sources: sharedContent.sources,
+    include: sharedContent.include,
+    kind: sharedContent.kind,
+    type: sharedContent.type,
+    hidden: sharedContent.hidden,
+    origin: 'user',
+  };
+  const customPoolsById = new Map<string, NodePoolRecord>([[record.id, record]]);
+
+  it('preserves every template-local id when two identical-content pools dedupe to one node_pools row', () => {
+    // Mirrors the persisted shape after migration/save: one shared row ref repeated, with only a
+    // single local id left in `poolLocalIds`, while the inline pools still carry both local ids.
+    const resolved = resolvePoolsFromRefs({
+      poolRefs: [record.id, record.id],
+      poolLocalIds: { [record.id]: 'pool-b' },
+      customPoolsById,
+      fallbackInlinePools: [
+        { id: 'pool-a', ...sharedContent },
+        { id: 'pool-b', ...sharedContent },
+      ],
+      lookupBuiltinPool: () => undefined,
+    });
+
+    expect(resolved.map((pool) => pool.id)).toEqual(['pool-a', 'pool-b']);
+    expect(resolved.map((pool) => pool.name)).toEqual(['香港专线', '香港专线']);
+    // Same shared content; only the template-local ids differ.
+    expect(resolved[0]).toEqual({ ...resolved[1], id: 'pool-a' });
+  });
+
+  it('leaves non-duplicated references and their local ids untouched', () => {
+    const renamedLocalId = resolvePoolsFromRefs({
+      poolRefs: [record.id],
+      poolLocalIds: { [record.id]: 'pool-a' },
+      customPoolsById,
+      fallbackInlinePools: [{ id: 'pool-a', ...sharedContent }],
+      lookupBuiltinPool: () => undefined,
+    });
+    expect(renamedLocalId.map((pool) => pool.id)).toEqual(['pool-a']);
+
+    const sameAsRowId = resolvePoolsFromRefs({
+      poolRefs: [record.id],
+      customPoolsById,
+      fallbackInlinePools: [{ id: record.id, ...sharedContent }],
+      lookupBuiltinPool: () => undefined,
+    });
+    expect(sameAsRowId.map((pool) => pool.id)).toEqual([record.id]);
   });
 });
 
