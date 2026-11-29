@@ -1,5 +1,6 @@
 import { cleanupExpiredSessions } from '../application/auth';
 import { refreshIconPacks } from '../application/settings';
+import { cleanupPullStats } from '../application/stats/pull-stats';
 import { syncRuleSources } from '../application/sync';
 import { ensureDatabaseMigrated } from '../data/migrate';
 import { parseCloudflareConfig, type CloudflareConfigBindings } from '../infrastructure/config/cloudflare';
@@ -68,6 +69,7 @@ export default {
           console.error('[sessions:cleanup]', cause instanceof Error ? cause.message : 'unknown error'),
         );
         await cleanupTelegramMessages(env);
+        await cleanupPullStats(env);
         await refreshIconPacks(env).catch((cause) =>
           console.error('[icon-packs:update]', cause instanceof Error ? cause.message : 'unknown error'),
         );

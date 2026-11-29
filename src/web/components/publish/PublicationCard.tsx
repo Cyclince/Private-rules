@@ -2,6 +2,7 @@ import { Check, Copy } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { PublicationWithLinks } from '../../../server/routes/publications';
 import type { PublicationAccess } from '../../../shared/schemas/publication';
+import type { PullLastPullEntry } from '../../lib/pulls';
 import { useI18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { AppIcon } from '../apps/AppIcon';
@@ -9,6 +10,7 @@ import { ClientImportButton } from '../templates/ClientImportButton';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { QrCodeButton } from '../ui/QrCodeButton';
+import { LastPullLine } from './LastPullLine';
 import {
   appForTemplateClient,
   publicationAccessLabelKey,
@@ -25,6 +27,8 @@ type PublicationCardProps = {
   onCopy: (key: string, url: string) => void;
   onAccessChange?: (access: PublicationAccess) => void;
   accessPending?: boolean;
+  /** Latest aggregate pull for this publication (beta.4 W3b); absent until it is pulled once. */
+  lastPull?: PullLastPullEntry;
   /** Template links are rendered by the page (TanStack `Link`), so the card itself stays presentational. */
   renderTemplateLink?: (publication: PublicationWithLinks) => ReactNode;
 };
@@ -47,6 +51,7 @@ export function PublicationCard({
   onCopy,
   onAccessChange,
   accessPending = false,
+  lastPull,
   renderTemplateLink,
 }: PublicationCardProps) {
   const { t } = useI18n();
@@ -90,6 +95,7 @@ export function PublicationCard({
               <span data-testid={`publication-template-${publication.id}`}>{publication.templateName}</span>
             )}
           </p>
+          <LastPullLine testId={`publication-last-pull-${publication.id}`} entry={lastPull} />
         </div>
       </div>
 

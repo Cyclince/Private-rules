@@ -70,5 +70,6 @@ export const telegramNotificationFormSchema = z.object({
   subscriptionTraffic: z.boolean(),
   subscriptionExpiry: z.boolean(),
   subscriptionSync: z.boolean(),
+  newClient: z.boolean(),
 });
 export type TelegramNotificationFormValues = z.infer<typeof telegramNotificationFormSchema>;

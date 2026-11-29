@@ -61,6 +61,7 @@ export type TelegramNotificationsPayload = {
     subscriptionTraffic?: boolean;
     subscriptionExpiry?: boolean;
     subscriptionSync?: boolean;
+    newClient?: boolean;
   };
 };
 

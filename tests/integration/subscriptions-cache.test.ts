@@ -133,23 +133,25 @@ describe('M1.4 subscriptions caching, ETag/304, single-category query, and canon
     expect(ruleQueries[0].toLowerCase()).toContain('"category_id"');
     expect(cache.putCalls).toBe(1);
 
-    // Second request is served from Workers Cache API without touching the DB
+    // Second request is served from Workers Cache API without reading content from the DB.
+    // (B4-W3b appends aggregate pull-counter writes in the background; those are not content queries.)
+    const contentQueries = () => spyDb.preparedSql.filter((sql) => !/pull_stats|pull_client_kinds/i.test(sql));
     spyDb.preparedSql.length = 0;
     const cachedHit = await app.request('/rules/alpha.yaml', {}, env);
     expect(cachedHit.status).toBe(200);
     expect(cachedHit.headers.get('etag')).toBe(etag);
     expect(cachedHit.headers.get('cache-control')).toBe('max-age=300');
     expect(cachedHit.headers.get('access-control-allow-origin')).toBe('*');
-    expect(spyDb.preparedSql).toHaveLength(0);
+    expect(contentQueries()).toHaveLength(0);
 
-    // If-None-Match (exact and weak) returns 304 without body and without DB query
+    // If-None-Match (exact and weak) returns 304 without body and without a content query
     const notModified = await app.request('/rules/alpha.yaml', { headers: { 'if-none-match': etag! } }, env);
     expect(notModified.status).toBe(304);
     expect(notModified.headers.get('etag')).toBe(etag);
     expect(notModified.headers.get('cache-control')).toBe('max-age=300');
     expect(notModified.headers.get('access-control-allow-origin')).toBe('*');
     expect(await notModified.text()).toBe('');
-    expect(spyDb.preparedSql).toHaveLength(0);
+    expect(contentQueries()).toHaveLength(0);
 
     const weakNotModified = await app.request('/rules/alpha.yaml', { headers: { 'if-none-match': `W/${etag!}` } }, env);
     expect(weakNotModified.status).toBe(304);

@@ -19,6 +19,7 @@ export type TelegramNotificationPreferences = {
   subscriptionTraffic: boolean;
   subscriptionExpiry: boolean;
   subscriptionSync: boolean;
+  newClient: boolean;
   mode: TelegramNotificationMode;
   muted: boolean;
   digestTime: string;
@@ -80,7 +81,7 @@ export class TelegramRepository {
       .prepare(
         `SELECT chat_id, sync_failed, sync_completed, security_alerts, enabled,
       notification_mode, digest_time, last_digest_date, muted,
-      subscription_traffic, subscription_expiry, subscription_sync FROM telegram_notifications WHERE chat_id = ?`,
+      subscription_traffic, subscription_expiry, subscription_sync, new_client FROM telegram_notifications WHERE chat_id = ?`,
       )
       .bind(chatId)
       .first<{
@@ -96,6 +97,7 @@ export class TelegramRepository {
         subscription_traffic: number | null;
         subscription_expiry: number | null;
         subscription_sync: number | null;
+        new_client: number | null;
       }>();
     if (!row)
       return {
@@ -106,6 +108,7 @@ export class TelegramRepository {
         subscriptionTraffic: true,
         subscriptionExpiry: true,
         subscriptionSync: true,
+        newClient: false,
         mode: 'digest',
         muted: false,
         digestTime: '09:00',
@@ -125,6 +128,7 @@ export class TelegramRepository {
       subscriptionTraffic: row.subscription_traffic !== 0,
       subscriptionExpiry: row.subscription_expiry !== 0,
       subscriptionSync: row.subscription_sync !== 0,
+      newClient: row.new_client === 1,
       mode,
       muted: row.muted !== 0 || legacyMuted,
       digestTime: row.digest_time || '09:00',
@@ -141,6 +145,7 @@ export class TelegramRepository {
       subscriptionTraffic?: boolean;
       subscriptionExpiry?: boolean;
       subscriptionSync?: boolean;
+      newClient?: boolean;
       enabled?: boolean;
       mode?: TelegramNotificationMode;
       muted?: boolean;
@@ -155,13 +160,14 @@ export class TelegramRepository {
       .prepare(
         `INSERT INTO telegram_notifications
       (id, chat_id, sync_failed, sync_completed, security_alerts, enabled, notification_mode, muted, digest_time,
-       subscription_traffic, subscription_expiry, subscription_sync, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       subscription_traffic, subscription_expiry, subscription_sync, new_client, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(chat_id) DO UPDATE SET sync_failed = excluded.sync_failed, sync_completed = excluded.sync_completed,
       security_alerts = excluded.security_alerts, enabled = excluded.enabled, notification_mode = excluded.notification_mode,
       muted = excluded.muted, digest_time = excluded.digest_time,
       subscription_traffic = excluded.subscription_traffic, subscription_expiry = excluded.subscription_expiry,
-      subscription_sync = excluded.subscription_sync, updated_at = excluded.updated_at`,
+      subscription_sync = excluded.subscription_sync, new_client = excluded.new_client,
+      updated_at = excluded.updated_at`,
       )
       .bind(
         id('tg-notify'),
@@ -176,6 +182,7 @@ export class TelegramRepository {
         (input.subscriptionTraffic ?? current.subscriptionTraffic) ? 1 : 0,
         (input.subscriptionExpiry ?? current.subscriptionExpiry) ? 1 : 0,
         (input.subscriptionSync ?? current.subscriptionSync) ? 1 : 0,
+        (input.newClient ?? current.newClient) ? 1 : 0,
         timestamp,
         timestamp,
       )

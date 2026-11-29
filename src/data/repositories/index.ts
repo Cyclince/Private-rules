@@ -9,6 +9,7 @@ import { NodeBindingsRepository } from './node-bindings';
 import { NodePoolsRepository } from './node-pools';
 import { NodeSnapshotsRepository } from './node-snapshots';
 import { PublicationsRepository } from './publications';
+import { PullStatsRepository } from './pull-stats';
 import { RateLimitsRepository } from './rate-limits';
 import { RulesRepository } from './rules';
 import { RuleSetsRepository } from './rulesets';
@@ -39,6 +40,7 @@ export type Repositories = {
   nodeBindings: NodeBindingsRepository;
   nodeSnapshots: NodeSnapshotsRepository;
   subscriptionUsage: SubscriptionUsageRepository;
+  pullStats: PullStatsRepository;
 };
 
 export function createRepositories(database: DatabasePort): Repositories {
@@ -63,6 +65,7 @@ export function createRepositories(database: DatabasePort): Repositories {
     nodeBindings: new NodeBindingsRepository(db, database),
     nodeSnapshots: new NodeSnapshotsRepository(db, database),
     subscriptionUsage: new SubscriptionUsageRepository(db, database),
+    pullStats: new PullStatsRepository(database),
   };
 }
 
@@ -75,6 +78,7 @@ export * from './node-bindings';
 export * from './node-pools';
 export * from './node-snapshots';
 export * from './publications';
+export * from './pull-stats';
 export * from './rate-limits';
 export * from './rules';
 export * from './rulesets';

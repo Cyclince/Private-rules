@@ -26,6 +26,11 @@ import {
 import { analyzeProConfig } from '../../web/components/templates/pro/pro-editor-model';
 import { runProTest } from '../../domain/templates/route-sim';
 import { createRepositories } from '../../data/repositories';
+import { getPullLastPullMap } from '../../application/stats/pull-stats';
+import type { PullClientKind } from '../../domain/stats/client-kind';
+import { pullObjectIdForRulesetSlug, pullObjectKey } from '../../domain/stats/pull-identity';
+import { describePullAge } from '../../shared/stats/pull-age';
+import { pullClientLabel } from './services/subscription-alerts';
 import { linksForCategory } from '../../lib/links';
 import { retryFailedSources, syncRuleSources, type SyncResult } from '../../application/sync';
 import type { Env } from '../../types';
@@ -760,6 +765,22 @@ export class TelegramBotApplication {
     return links.find((link) => link.client === client && link.url) ?? null;
   }
 
+  /** One aggregate line for `/links`: age plus client category, never a token or IP. */
+  private pullLine(lastPulls: Map<string, { lastPulledAt: string; clientKind: PullClientKind }>, pullKey: string) {
+    const hit = lastPulls.get(pullKey);
+    if (!hit) return '还没拉取过';
+    const age = describePullAge(hit.lastPulledAt, Date.now());
+    const time =
+      !age || age.unit === 'justNow'
+        ? '刚刚'
+        : age.unit === 'minutes'
+          ? `${age.value} 分钟前`
+          : age.unit === 'hours'
+            ? `${age.value} 小时前`
+            : `${age.value} 天前`;
+    return `最后拉取：${time}（${pullClientLabel(hit.clientKind)}）`;
+  }
+
   private async showLinks(
     chatId: string,
     user: TelegramUser,
@@ -767,15 +788,17 @@ export class TelegramBotApplication {
     callback?: TelegramCallbackPayload,
     hint?: string,
   ) {
-    const [app, data, publications] = await Promise.all([
+    const [app, data, publications, lastPulls] = await Promise.all([
       this.userApp(user),
       getRulesetsSummary(this.env),
       listPublications(this.env, { limit: 200 }),
+      getPullLastPullMap(this.env).catch(() => new Map<string, { lastPulledAt: string; clientKind: PullClientKind }>()),
     ]);
     const entries: Array<{
       kind: 'ruleset' | 'config';
       id: string;
       client?: TemplateClientId;
+      pullKey: string;
       title: string;
       detail: string;
     }> = [];
@@ -786,11 +809,13 @@ export class TelegramBotApplication {
             (item) => item.recommendedUrl,
           ) ?? null);
       if (!link?.recommendedUrl) continue;
+      const pullKey = pullObjectKey('ruleset', pullObjectIdForRulesetSlug(category.slug || category.name));
       entries.push({
         kind: 'ruleset',
         id: category.id,
+        pullKey,
         title: `规则集 · ${category.name}`,
-        detail: `${accessName(category)} · ${category.ruleCount ?? 0} 条规则`,
+        detail: `${accessName(category)} · ${category.ruleCount ?? 0} 条规则 · ${this.pullLine(lastPulls, pullKey)}`,
       });
     }
     for (const publication of publications.publications) {
@@ -799,12 +824,14 @@ export class TelegramBotApplication {
       );
       const selected = app ? links.filter((link) => link.client === app.templateClientId) : links;
       for (const link of selected) {
+        const pullKey = pullObjectKey('publication', publication.id);
         entries.push({
           kind: 'config',
           id: publication.id,
           client: link.client,
+          pullKey,
           title: `完整配置 · ${publication.templateName} · ${link.label}`,
-          detail: `${publication.access === 'token' ? '私密' : publication.access === 'public' ? '公开' : '已暂停'} · 更新于 ${publication.updatedAt ? new Date(publication.updatedAt).toLocaleString('zh-CN', { hour12: false }) : '未知'}`,
+          detail: `${publication.access === 'token' ? '私密' : publication.access === 'public' ? '公开' : '已暂停'} · 更新于 ${publication.updatedAt ? new Date(publication.updatedAt).toLocaleString('zh-CN', { hour12: false }) : '未知'} · ${this.pullLine(lastPulls, pullKey)}`,
         });
       }
     }
@@ -1203,6 +1230,7 @@ export class TelegramBotApplication {
       `机场流量提醒（80% / 95%）：${preferences.subscriptionTraffic ? '开' : '关'}`,
       `机场到期提醒（7 天 / 1 天）：${preferences.subscriptionExpiry ? '开' : '关'}`,
       `机场同步异常提醒：${preferences.subscriptionSync ? '开' : '关'}`,
+      `新客户端拉取提醒：${preferences.newClient ? '开' : '关'}`,
       `通知方式：${mode}`,
       `汇总时间：${escapeHtml(preferences.digestTime)}（北京时间）`,
       `静音：${preferences.muted ? '开' : '关'}`,
@@ -1225,6 +1253,7 @@ export class TelegramBotApplication {
         { text: `流量提醒 ${preferences.subscriptionTraffic ? '✅' : '⛔'}`, callbackData: 'st:tf' },
         { text: `到期提醒 ${preferences.subscriptionExpiry ? '✅' : '⛔'}`, callbackData: 'st:te' },
         { text: `同步异常 ${preferences.subscriptionSync ? '✅' : '⛔'}`, callbackData: 'st:ty' },
+        { text: `新客户端 ${preferences.newClient ? '✅' : '⛔'}`, callbackData: 'st:nc' },
       ],
       [
         { text: `静音：${preferences.muted ? '开' : '关'}`, callbackData: 'st:u' },
@@ -1377,6 +1406,20 @@ export class TelegramBotApplication {
         targetType: 'telegram',
         result: 'success',
         summary: Object.keys(patch)[0],
+      });
+      return this.showSettings(chatId, user, callback);
+    }
+    if (data === 'st:nc') {
+      const preferences = await this.repository.getNotificationPreferences(chatId);
+      const patch = { newClient: !preferences.newClient };
+      await this.repository.saveNotificationPreferences(chatId, patch);
+      await this.repository.audit({
+        telegramUserId: user.telegramUserId,
+        chatId,
+        action: 'settings-notification',
+        targetType: 'telegram',
+        result: 'success',
+        summary: 'newClient',
       });
       return this.showSettings(chatId, user, callback);
     }

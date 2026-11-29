@@ -17,6 +17,7 @@ import {
   BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
   INITIAL_1_1_0_MIGRATION_NAME,
   MIGRATIONS,
+  PULL_STATS_MIGRATION_NAME,
   PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
   SOURCE_COVERAGE_DEDUP_MIGRATION_NAME,
   SUBSCRIPTION_USAGE_MIGRATION_NAME,
@@ -245,6 +246,7 @@ describe('1.1.0 schema and migrations', () => {
         PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
         BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
         SUBSCRIPTION_USAGE_MIGRATION_NAME,
+        PULL_STATS_MIGRATION_NAME,
       ]);
 
       const orm = drizzle(db.native, { schema });
@@ -303,6 +305,7 @@ describe('1.1.0 schema and migrations', () => {
           PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
           BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
           SUBSCRIPTION_USAGE_MIGRATION_NAME,
+          PULL_STATS_MIGRATION_NAME,
         ]);
         expect(firstRun.backupPath).toBe(`${dbPath}.bak-1.0.x`);
 
@@ -541,6 +544,7 @@ describe('1.1.0 schema and migrations', () => {
           PUBLICATION_EXPERIMENTAL_FULL_CONFIG_MIGRATION_NAME,
           BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
           SUBSCRIPTION_USAGE_MIGRATION_NAME,
+          PULL_STATS_MIGRATION_NAME,
         ],
       });
 
@@ -641,7 +645,9 @@ describe('1.1.0 schema and migrations', () => {
           .run();
         const beta3Migrations = MIGRATIONS.filter(
           (entry) =>
-            entry.name !== BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME && entry.name !== SUBSCRIPTION_USAGE_MIGRATION_NAME,
+            entry.name !== BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME &&
+            entry.name !== SUBSCRIPTION_USAGE_MIGRATION_NAME &&
+            entry.name !== PULL_STATS_MIGRATION_NAME,
         );
         for (const migration of beta3Migrations) {
           for (const stmt of migration.sql
@@ -785,7 +791,7 @@ describe('1.1.0 schema and migrations', () => {
         const firstRun = await migrateDatabase(db);
         expect(firstRun).toEqual({
           upgradedFromLegacy: false,
-          applied: [BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME, SUBSCRIPTION_USAGE_MIGRATION_NAME],
+          applied: [BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME, SUBSCRIPTION_USAGE_MIGRATION_NAME, PULL_STATS_MIGRATION_NAME],
         });
 
         // Compiled publication output (unpinned and pinned) is byte-for-byte identical after 0004
@@ -1060,6 +1066,145 @@ describe('1.1.0 schema and migrations', () => {
           c: 1,
         });
         expect(await db.prepare('SELECT COUNT(*) AS c FROM node_subscription_alerts').first<{ c: number }>()).toEqual({
+          c: 1,
+        });
+        expect(await migrateDatabase(db)).toEqual({ upgradedFromLegacy: false, applied: [] });
+      } finally {
+        for (const fn of cleanup) await fn();
+      }
+    });
+  });
+
+  describe.each(['sqlite', 'd1'] as const)('beta.4 -> 0006 pull stats migration (%s)', (runtime) => {
+    it('creates aggregate counters, adds the off-by-default reminder switch, stores no raw UA/IP, and stays reentrant', async () => {
+      const cleanup: Array<() => Promise<void>> = [];
+      let db: Env['DB'];
+      if (runtime === 'sqlite') {
+        const dir = await mkdtemp(join(tmpdir(), 'private-rules-0006-sqlite-'));
+        const sqlite = new SqliteDatabaseAdapter(join(dir, 'pre0006.db'));
+        db = sqlite;
+        cleanup.push(async () => {
+          sqlite.close();
+          await rm(dir, { recursive: true, force: true });
+        });
+      } else {
+        const mf = new Miniflare({
+          modules: true,
+          script: 'export default { fetch() { return new Response("ok") } }',
+          d1Databases: ['DB'],
+        });
+        db = new D1DatabaseAdapter(await mf.getD1Database('DB'));
+        cleanup.push(async () => {
+          await mf.dispose();
+        });
+      }
+
+      try {
+        await db
+          .prepare('CREATE TABLE IF NOT EXISTS _schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
+          .run();
+        for (const migration of MIGRATIONS.filter((entry) => entry.name !== PULL_STATS_MIGRATION_NAME)) {
+          for (const stmt of migration.sql
+            .split(/\r?\n/)
+            .filter((line) => !line.trim().startsWith('--'))
+            .join('\n')
+            .split(';')
+            .map((item) => item.trim())
+            .filter(Boolean)) {
+            await db.prepare(stmt).run();
+          }
+          await db
+            .prepare('INSERT INTO _schema_migrations (name, applied_at) VALUES (?, ?)')
+            .bind(migration.name, '2026-11-28T00:00:00.000Z')
+            .run();
+        }
+
+        await db
+          .prepare(
+            `INSERT INTO telegram_notifications (id, chat_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?)`,
+          )
+          .bind('tg-notify-0006', '2001', '2026-11-28T00:00:00.000Z', '2026-11-28T00:00:00.000Z')
+          .run();
+
+        const before = new Set(
+          (
+            await db
+              .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'pull_%'")
+              .all<{ name: string }>()
+          ).results?.map((row) => row.name) ?? [],
+        );
+        expect(before.size).toBe(0);
+
+        expect(await migrateDatabase(db)).toEqual({
+          upgradedFromLegacy: false,
+          applied: [PULL_STATS_MIGRATION_NAME],
+        });
+
+        const tables = new Set(
+          (
+            await db
+              .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'pull_%'")
+              .all<{ name: string }>()
+          ).results?.map((row) => row.name) ?? [],
+        );
+        expect(tables.has('pull_stats')).toBe(true);
+        expect(tables.has('pull_client_kinds')).toBe(true);
+
+        const notificationCols = new Set(
+          ((await db.prepare('PRAGMA table_info(telegram_notifications)').all<{ name: string }>()).results ?? []).map(
+            (row) => row.name,
+          ),
+        );
+        expect(notificationCols.has('new_client')).toBe(true);
+        // The new reminder is off for existing rows.
+        expect(
+          await db
+            .prepare('SELECT new_client FROM telegram_notifications WHERE chat_id = ?')
+            .bind('2001')
+            .first<{ new_client: number }>(),
+        ).toEqual({ new_client: 0 });
+
+        await db
+          .prepare(
+            `INSERT INTO pull_stats
+              (object_type, object_id, day, client_kind, pull_count, not_modified_count, last_pulled_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind('ruleset', 'alpha', '2026-11-28', 'surge', 3, 1, '2026-11-28T01:00:00.000Z')
+          .run();
+        await db
+          .prepare(
+            `INSERT INTO pull_client_kinds (object_type, object_id, client_kind, first_pulled_at)
+             VALUES (?, ?, ?, ?)`,
+          )
+          .bind('ruleset', 'alpha', 'surge', '2026-11-28T01:00:00.000Z')
+          .run();
+
+        const statsColumns = new Set(
+          ((await db.prepare('PRAGMA table_info(pull_stats)').all<{ name: string }>()).results ?? []).map(
+            (row) => row.name,
+          ),
+        );
+        // Only aggregates are stored: no IP, raw User-Agent or token columns.
+        for (const forbidden of ['ip', 'user_agent', 'ua', 'token', 'subscription_url']) {
+          expect(statsColumns.has(forbidden)).toBe(false);
+        }
+        const statsRow = await db
+          .prepare('SELECT * FROM pull_stats WHERE object_id = ?')
+          .bind('alpha')
+          .first<Record<string, unknown>>();
+        expect(JSON.stringify(statsRow)).not.toContain('Surge/');
+        expect(JSON.stringify(statsRow)).not.toContain('http');
+
+        // Reentrancy: drop the tracking row, re-run, no errors and no duplicated rows.
+        await db.prepare('DELETE FROM _schema_migrations WHERE name = ?').bind(PULL_STATS_MIGRATION_NAME).run();
+        expect(await migrateDatabase(db)).toEqual({
+          upgradedFromLegacy: false,
+          applied: [PULL_STATS_MIGRATION_NAME],
+        });
+        expect(await db.prepare('SELECT COUNT(*) AS c FROM pull_stats').first<{ c: number }>()).toEqual({ c: 1 });
+        expect(await db.prepare('SELECT COUNT(*) AS c FROM pull_client_kinds').first<{ c: number }>()).toEqual({
           c: 1,
         });
         expect(await migrateDatabase(db)).toEqual({ upgradedFromLegacy: false, applied: [] });

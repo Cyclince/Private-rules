@@ -815,6 +815,8 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
     expect(text).toContain('发布中心');
     expect(text).toContain('规则集 · AI');
     expect(text).toContain('完整配置 · Bot 模板');
+    // B4-W3b: every entry carries the aggregate last-pull line; nothing was pulled yet here.
+    expect(text).toContain('还没拉取过');
     expect(text).not.toContain('https://');
     expect(text).not.toContain('airport.example.test');
     const buttons = fake.sent.at(-1)?.replyMarkup?.inlineKeyboard.flat() ?? [];

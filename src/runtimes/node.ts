@@ -7,6 +7,7 @@ import { SqliteDatabaseAdapter } from '../infrastructure/database/sqlite/adapter
 import { migrateSqliteDatabase } from '../infrastructure/database/sqlite/migrations';
 import { NodeScheduler } from '../infrastructure/scheduler/node';
 import { cleanupExpiredSessions } from '../application/auth';
+import { cleanupPullStats } from '../application/stats/pull-stats';
 import { syncRuleSources } from '../application/sync';
 import { refreshIconPacks } from '../application/settings';
 import { createApp } from '../server/app';
@@ -50,6 +51,7 @@ if (migrationResult.upgradedFromLegacy && migrationResult.backupPath) {
 const scheduler = new NodeScheduler(config.scheduler.intervalSeconds, async () => {
   await cleanupExpiredSessions(env.DB).catch((cause) => logger.error('Expired session cleanup failed', cause));
   await cleanupTelegramMessages(env);
+  await cleanupPullStats(env);
   await refreshIconPacks(env).catch((cause) => logger.error('Icon pack auto-update failed', cause));
   const startedAt = Date.now();
   const results = await syncRuleSources(env, undefined, false);

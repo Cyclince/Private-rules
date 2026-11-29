@@ -1,6 +1,9 @@
 import { Hono } from 'hono';
 import { compilePublicationDelivery, resolvePublicationDelivery } from '../../application/publications';
 import { getSubscriptionFile } from '../../application/rulesets';
+import { recordPullDelivery } from '../../application/stats/pull-stats';
+import { subscriptionFileCandidates } from '../../domain/formatters';
+import { pullObjectIdForRulesetSlug, type PullObjectType } from '../../domain/stats/pull-identity';
 import { createLogger } from '../../infrastructure/logging/logger';
 import { safeFileName, tokenMatches } from '../../lib/auth';
 import { json } from '../../lib/response';
@@ -18,6 +21,32 @@ import { externalBaseUrl, type AppBindings, type AppContext } from '../helpers';
 
 const subscriptionLogger = createLogger({ component: 'subscription' });
 
+/**
+ * Counts a successful pull (200 or 304) without touching the response: the write
+ * runs in the background and any failure is swallowed, so counting can never
+ * slow down or change what a client receives (beta.4 W3b).
+ */
+function trackPull(c: AppContext, objectType: PullObjectType, objectId: string | null, notModified: boolean): void {
+  if (!objectId) return;
+  const task = recordPullDelivery(c.env, {
+    objectType,
+    objectId,
+    userAgent: c.req.header('user-agent'),
+    notModified,
+  }).catch(() => undefined);
+  if (c.env.BACKGROUND_TASKS) {
+    c.env.BACKGROUND_TASKS.schedule(task);
+  } else {
+    void task;
+  }
+}
+
+/** Rulesets are identified by the slug in their link, so cache hits need no extra query. */
+function rulesetPullId(file: string): string | null {
+  const candidate = subscriptionFileCandidates(file)[0];
+  return candidate ? pullObjectIdForRulesetSlug(candidate.slug) : null;
+}
+
 function notModifiedResponse(etag: string): Response {
   return new Response(null, {
     status: 304,
@@ -33,12 +62,15 @@ async function serveSubscription(c: AppContext, file: string, access: 'public' |
   if (!safeFileName(file)) return c.notFound();
 
   const ifNoneMatch = c.req.header('if-none-match');
+  const pullId = rulesetPullId(file);
   const cached = await matchCachedSubscription(c.env, access, file, token);
   if (cached) {
     const cachedEtag = cached.headers.get('etag');
     if (cachedEtag && matchesIfNoneMatch(ifNoneMatch, cachedEtag)) {
+      trackPull(c, 'ruleset', pullId, true);
       return notModifiedResponse(cachedEtag);
     }
+    trackPull(c, 'ruleset', pullId, false);
     const headers = new Headers(cached.headers);
     return new Response(cached.body, { status: cached.status, headers });
   }
@@ -69,8 +101,10 @@ async function serveSubscription(c: AppContext, file: string, access: 'public' |
   await storeCachedSubscription(c.env, access, file, response, token, result.category.slug);
 
   if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+    trackPull(c, 'ruleset', pullId, true);
     return notModifiedResponse(etag);
   }
+  trackPull(c, 'ruleset', pullId, false);
   return response;
 }
 
@@ -111,8 +145,10 @@ async function servePublication(c: AppContext, slug: string, file: string, acces
     if (cached) {
       const cachedEtag = cached.headers.get('etag');
       if (cachedEtag && matchesIfNoneMatch(ifNoneMatch, cachedEtag)) {
+        trackPull(c, 'publication', delivery.publication.id, true);
         return notModifiedResponse(cachedEtag);
       }
+      trackPull(c, 'publication', delivery.publication.id, false);
       const headers = new Headers(cached.headers);
       return new Response(cached.body, { status: cached.status, headers });
     }
@@ -151,8 +187,10 @@ async function servePublication(c: AppContext, slug: string, file: string, acces
   }
 
   if (!isStale && matchesIfNoneMatch(ifNoneMatch, etag)) {
+    trackPull(c, 'publication', delivery.publication.id, true);
     return notModifiedResponse(etag);
   }
+  trackPull(c, 'publication', delivery.publication.id, false);
   return response;
 }
 

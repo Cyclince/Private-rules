@@ -149,3 +149,84 @@ export function ChartLegend({ items }: { items: ReadonlyArray<{ key: string; lab
     </ul>
   );
 }
+
+/**
+ * Small line chart for the pull-activity card. Values are drawn in a fixed
+ * 100×32 viewBox with a non-scaling stroke, so it scales to any card width.
+ * The numbers are also rendered beside the chart (see `OverviewGrid`), which is
+ * the text alternative for screen readers and for SVG-less rendering.
+ */
+export function LineChart({
+  values,
+  labels,
+  ariaLabel,
+  testId,
+  height = 48,
+}: {
+  values: readonly number[];
+  labels?: readonly string[];
+  ariaLabel: string;
+  testId?: string;
+  height?: number;
+}) {
+  const width = 100;
+  const chartHeight = 32;
+  const max = Math.max(...values, 1);
+  const step = values.length > 1 ? width / (values.length - 1) : width;
+  const points = values.map((value, index) => {
+    const x = values.length > 1 ? index * step : width / 2;
+    const y = chartHeight - (Math.max(0, value) / max) * chartHeight;
+    return `${x.toFixed(2)},${y.toFixed(2)}`;
+  });
+  return (
+    <div className="flex flex-col gap-1" data-testid={testId}>
+      <svg
+        viewBox={`0 0 ${width} ${chartHeight}`}
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={ariaLabel}
+        style={{ height }}
+        className="block w-full overflow-visible"
+      >
+        <title>{ariaLabel}</title>
+        <line
+          x1={0}
+          y1={chartHeight}
+          x2={width}
+          y2={chartHeight}
+          stroke="var(--border)"
+          strokeWidth={1}
+          vectorEffect="non-scaling-stroke"
+        />
+        <polyline
+          points={points.join(' ')}
+          fill="none"
+          stroke="var(--primary)"
+          strokeWidth={1.5}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+        {values.map((value, index) => (
+          <circle
+            key={index}
+            cx={values.length > 1 ? index * step : width / 2}
+            cy={chartHeight - (Math.max(0, value) / max) * chartHeight}
+            r={1.4}
+            fill="var(--primary)"
+            vectorEffect="non-scaling-stroke"
+          >
+            <title>{`${labels?.[index] ?? index + 1}: ${value}`}</title>
+          </circle>
+        ))}
+      </svg>
+      {labels && labels.length > 0 ? (
+        <div className="flex justify-between text-[10px] text-text-muted">
+          <span>{labels[0]}</span>
+          {labels.length > 2 ? <span>{labels[Math.floor(labels.length / 2)]}</span> : null}
+          <span>{labels[labels.length - 1]}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}

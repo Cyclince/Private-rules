@@ -6,6 +6,7 @@ import { ruleLinkForApp } from '../../shared/apps';
 import type { PublicationAccess } from '../../shared/schemas/publication';
 import { AppSelector } from '../components/apps/AppSelector';
 import { useSelectedApp } from '../components/apps/app-selection';
+import { LastPullLine } from '../components/publish/LastPullLine';
 import { PublicationCard } from '../components/publish/PublicationCard';
 import {
   matchesKindFilter,
@@ -37,6 +38,8 @@ import { QrCodeButton } from '../components/ui/QrCodeButton';
 import { SkeletonSwap } from '../components/ui/skeleton';
 import { loadPageTranslations, useI18n, type MessageKey } from '../i18n';
 import { api, formatApiError, readApiJson } from '../lib/api';
+import { buildLastPullMap, pullStatsQueryOptions } from '../lib/pulls';
+import { pullObjectIdForRulesetSlug, pullObjectKey } from '../../domain/stats/pull-identity';
 import { isTelegramSession, requireAuthBeforeLoad } from '../lib/auth-guard';
 import { invalidatePublications, publicationsListQueryOptions } from '../lib/query';
 import { authMeQueryOptions, rulesetsListQueryOptions } from '../lib/query-core';
@@ -151,6 +154,8 @@ function PublishCenterPage() {
   const summaryQuery = useQuery(rulesetsListQueryOptions());
   const publicationsQuery = useQuery(publicationsListQueryOptions({ limit: 100 }));
   const authQuery = useQuery(authMeQueryOptions());
+  const pullsQuery = useQuery(pullStatsQueryOptions());
+  const lastPulls = useMemo(() => buildLastPullMap(pullsQuery.data), [pullsQuery.data]);
   const { appId, app, selectApp } = useSelectedApp();
 
   // Telegram sessions read only; the access select stays visible but disabled.
@@ -478,6 +483,12 @@ function PublishCenterPage() {
                           <div className="mt-0.5 text-xs text-text-muted">
                             {enabledCount.toLocaleString()} {t('subscriptions.enabledRulesSuffix')}
                           </div>
+                          <LastPullLine
+                            testId={`subscription-last-pull-${category.id}`}
+                            entry={lastPulls.get(
+                              pullObjectKey('ruleset', pullObjectIdForRulesetSlug(category.slug || category.name)),
+                            )}
+                          />
                         </div>
                         <Badge
                           data-testid={`subscription-policy-badge-${category.id}`}
@@ -542,6 +553,7 @@ function PublishCenterPage() {
                     copiedKey={copiedId}
                     onCopy={(key, url) => void handleQuickCopy(key, url)}
                     accessPending={accessMutation.isPending}
+                    lastPull={lastPulls.get(pullObjectKey('publication', publication.id))}
                     onAccessChange={(access) => accessMutation.mutate({ id: publication.id, access })}
                     renderTemplateLink={(item) => (
                       <button

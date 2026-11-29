@@ -156,6 +156,7 @@ export const telegramNotificationsBodySchema = z.object({
   subscriptionTraffic: z.boolean().optional(),
   subscriptionExpiry: z.boolean().optional(),
   subscriptionSync: z.boolean().optional(),
+  newClient: z.boolean().optional(),
   enabled: z.boolean().optional(),
 });
 

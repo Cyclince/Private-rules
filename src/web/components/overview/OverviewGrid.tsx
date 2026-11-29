@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   Check,
@@ -41,7 +42,8 @@ import { AppIcon } from '../apps/AppIcon';
 import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 import { QrCodeButton } from '../ui/QrCodeButton';
-import { BarRows, ChartLegend, StackedBar } from './OverviewCharts';
+import { pullStatsQueryOptions } from '../../lib/pulls';
+import { BarRows, ChartLegend, LineChart, StackedBar } from './OverviewCharts';
 
 const OUTLINE_BUTTON =
   'motion-btn motion-btn-lift inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-transparent px-2.5 text-xs font-medium text-text hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary';
@@ -747,6 +749,65 @@ function TemplatesCard({ summary, index }: { summary: DashboardSummary | undefin
   );
 }
 
+function PullsCard({ index }: { index: number }) {
+  const { t } = useI18n();
+  const query = useQuery(pullStatsQueryOptions());
+  const data = query.data;
+  const total = data?.total ?? 0;
+  const labels = (data?.days ?? []).map((day) => day.slice(5));
+  const ariaLabel = t('dashboard.pullsTotal').replace('{count}', String(total));
+
+  return (
+    <OverviewCard
+      testId="overview-card-pulls"
+      index={index}
+      title={t('dashboard.pullsTitle')}
+      description={t('dashboard.pullsDesc')}
+      icon={<Activity className="h-4 w-4 text-primary" />}
+    >
+      {query.isLoading ? (
+        <p className="text-sm text-text-muted">…</p>
+      ) : total === 0 ? (
+        <p className="text-sm text-text-muted" data-testid="overview-pulls-empty">
+          {t('dashboard.pullsEmpty')}
+        </p>
+      ) : (
+        <>
+          <p className="text-sm font-medium text-text" data-testid="overview-pulls-total">
+            {ariaLabel}
+            {data && data.totalNotModified > 0
+              ? ` · ${t('dashboard.pullsNotModified').replace('{count}', String(data.totalNotModified))}`
+              : ''}
+          </p>
+          <LineChart
+            values={(data?.daily ?? []).map((point) => point.count)}
+            labels={labels}
+            ariaLabel={ariaLabel}
+            testId="overview-pulls-chart"
+          />
+          <div className="flex flex-col gap-1" data-testid="overview-pulls-top">
+            <p className="text-xs text-text-muted">{t('dashboard.pullsTopTitle')}</p>
+            <ul className="flex flex-col gap-1">
+              {(data?.top ?? []).map((item) => (
+                <li
+                  key={`${item.type}:${item.id}`}
+                  data-testid={`overview-pull-row-${item.type}-${item.id}`}
+                  className="flex items-center justify-between gap-2 text-xs"
+                >
+                  <span className="min-w-0 truncate text-text">{item.label}</span>
+                  <span className="shrink-0 tabular-nums text-text-muted">
+                    {t('dashboard.pullsCount').replace('{count}', String(item.total))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
+      )}
+    </OverviewCard>
+  );
+}
+
 function IssuesCard({
   summary,
   categories,
@@ -945,6 +1006,7 @@ export function OverviewGrid() {
         <NodesCard summary={summary} index={nextIndex()} isTelegram={isTelegram} />
         <RulesCard index={nextIndex()} />
         <TemplatesCard summary={summary} index={nextIndex()} />
+        <PullsCard index={nextIndex()} />
         <IssuesCard summary={summary} categories={categories} index={nextIndex()} />
       </div>
       <section

@@ -17,9 +17,9 @@ type StoredSyncEvent = {
   failures: Array<{ name: string; error: string }>;
 };
 
-type StoredAirportEvent = {
+type StoredNoticeEvent = {
   v: 2;
-  kind: 'airport';
+  kind: 'airport' | 'pull';
   label: string;
   items: string[];
 };
@@ -70,13 +70,15 @@ function parseStoredEvent(value: string): StoredSyncEvent | null {
   }
 }
 
-function parseAirportEvent(value: string): StoredAirportEvent | null {
+function parseNoticeEvent(value: string): StoredNoticeEvent | null {
   try {
-    const parsed = JSON.parse(value) as Partial<StoredAirportEvent>;
-    if (parsed.v !== 2 || parsed.kind !== 'airport' || !Array.isArray(parsed.items)) return null;
+    const parsed = JSON.parse(value) as Partial<StoredNoticeEvent>;
+    if (parsed.v !== 2 || (parsed.kind !== 'airport' && parsed.kind !== 'pull') || !Array.isArray(parsed.items)) {
+      return null;
+    }
     return {
       v: 2,
-      kind: 'airport',
+      kind: parsed.kind,
       label: typeof parsed.label === 'string' ? parsed.label : '',
       items: parsed.items.filter((item): item is string => typeof item === 'string').slice(0, 12),
     };
@@ -107,15 +109,18 @@ function formatDigest(
   events: StoredSyncEvent[],
   title: string,
   legacyCount = 0,
-  airportEvents: StoredAirportEvent[] = [],
+  noticeEvents: StoredNoticeEvent[] = [],
 ) {
-  const airportLines = airportEvents.flatMap((event) => [
-    `「${escapeHtml(event.label)}」`,
-    ...event.items.map((item) => `• ${escapeHtml(item)}`),
-  ]);
+  const linesFor = (kind: 'airport' | 'pull') =>
+    noticeEvents
+      .filter((event) => event.kind === kind)
+      .flatMap((event) => [`「${escapeHtml(event.label)}」`, ...event.items.map((item) => `• ${escapeHtml(item)}`)]);
+  const airportLines = linesFor('airport');
+  const pullLines = linesFor('pull');
   if (events.length === 0) {
     const lines = [`<b>${escapeHtml(title)}</b>`];
     if (airportLines.length) lines.push('', '<b>✈️ 机场订阅</b>', ...airportLines);
+    if (pullLines.length) lines.push('', '<b>🔗 拉取动态</b>', ...pullLines);
     if (legacyCount) lines.push('', `另有 ${legacyCount} 条旧版摘要记录已归档。`);
     return lines.join('\n').slice(0, 3900);
   }
@@ -147,6 +152,7 @@ function formatDigest(
     );
   }
   if (airportLines.length) lines.push('', '<b>✈️ 机场订阅</b>', ...airportLines);
+  if (pullLines.length) lines.push('', '<b>🔗 拉取动态</b>', ...pullLines);
   if (legacyCount) lines.push('', `另有 ${legacyCount} 条旧版摘要记录已归档。`);
   return lines.join('\n').slice(0, 3900);
 }
@@ -198,13 +204,13 @@ export async function notifyScheduledSync(env: Env, results: SyncResult[], timin
       const events = pending
         .map((item) => parseStoredEvent(item.summary))
         .filter((item): item is StoredSyncEvent => item !== null);
-      const airportEvents = pending
-        .map((item) => parseAirportEvent(item.summary))
-        .filter((item): item is StoredAirportEvent => item !== null);
-      const legacyCount = pending.length - events.length - airportEvents.length;
+      const noticeEvents = pending
+        .map((item) => parseNoticeEvent(item.summary))
+        .filter((item): item is StoredNoticeEvent => item !== null);
+      const legacyCount = pending.length - events.length - noticeEvents.length;
       const digest =
-        events.length || airportEvents.length
-          ? formatDigest(events, `${events.length ? '同步摘要' : '通知摘要'} · ${date}`, legacyCount, airportEvents)
+        events.length || noticeEvents.length
+          ? formatDigest(events, `${events.length ? '同步摘要' : '通知摘要'} · ${date}`, legacyCount, noticeEvents)
           : `<b>同步摘要 · ${date}</b>\n\n已归档 ${legacyCount} 条旧版同步记录。`;
       await env.TELEGRAM_CLIENT!.sendMessage(chatId, digest, {
         parseMode: 'HTML',

@@ -139,6 +139,7 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
       subscriptionTraffic: true,
       subscriptionExpiry: true,
       subscriptionSync: true,
+      newClient: false,
     },
   });
 
@@ -185,6 +186,7 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
       subscriptionTraffic: p.subscriptionTraffic !== false,
       subscriptionExpiry: p.subscriptionExpiry !== false,
       subscriptionSync: p.subscriptionSync !== false,
+      newClient: Boolean(p.newClient),
     });
   }, [tgNotifyQuery.data, tgForm]);
 
@@ -910,6 +912,7 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
                         ['subscriptionTraffic', 'settings.tgSubscriptionTraffic'],
                         ['subscriptionExpiry', 'settings.tgSubscriptionExpiry'],
                         ['subscriptionSync', 'settings.tgSubscriptionSync'],
+                        ['newClient', 'settings.tgNewClient'],
                       ] as const
                     ).map(([fieldName, labelKey]) => (
                       <div key={fieldName} className="flex items-center justify-between gap-2">

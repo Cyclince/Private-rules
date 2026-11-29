@@ -258,6 +258,8 @@ export const telegramNotifications = sqliteTable('telegram_notifications', {
   subscriptionTraffic: integer('subscription_traffic').notNull().default(1),
   subscriptionExpiry: integer('subscription_expiry').notNull().default(1),
   subscriptionSync: integer('subscription_sync').notNull().default(1),
+  /** B4-W3b: alert when a published link is first pulled by a new client category. Off by default. */
+  newClient: integer('new_client').notNull().default(0),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
@@ -511,6 +513,40 @@ export const nodeSubscriptionAlerts = sqliteTable(
   (table) => [primaryKey({ columns: [table.publicationId, table.slotId, table.kind, table.periodKey] })],
 );
 
+// ---------------------------------------------------------------------------
+// 1.1.0-beta.4 pull counters (W3b)
+// Aggregates only: day + client category. No IP address, raw User-Agent or token.
+// ---------------------------------------------------------------------------
+
+export const pullStats = sqliteTable(
+  'pull_stats',
+  {
+    objectType: text('object_type').notNull(),
+    objectId: text('object_id').notNull(),
+    day: text('day').notNull(),
+    clientKind: text('client_kind').notNull(),
+    pullCount: integer('pull_count').notNull().default(0),
+    notModifiedCount: integer('not_modified_count').notNull().default(0),
+    lastPulledAt: text('last_pulled_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.objectType, table.objectId, table.day, table.clientKind] }),
+    index('idx_pull_stats_day').on(table.day),
+    index('idx_pull_stats_object').on(table.objectType, table.objectId),
+  ],
+);
+
+export const pullClientKinds = sqliteTable(
+  'pull_client_kinds',
+  {
+    objectType: text('object_type').notNull(),
+    objectId: text('object_id').notNull(),
+    clientKind: text('client_kind').notNull(),
+    firstPulledAt: text('first_pulled_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.objectType, table.objectId, table.clientKind] })],
+);
+
 export const snapshots = sqliteTable(
   'snapshots',
   {
@@ -556,6 +592,8 @@ export const schema = {
   nodeSnapshots,
   nodeSubscriptionUsage,
   nodeSubscriptionAlerts,
+  pullStats,
+  pullClientKinds,
   nodePools,
   builtinEdits,
   snapshots,

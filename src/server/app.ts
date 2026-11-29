@@ -20,6 +20,7 @@ import { rulesetRoutes } from './routes/rulesets';
 import { settingsRoutes } from './routes/settings';
 import { snapshotRoutes } from './routes/snapshots';
 import { sourceRoutes } from './routes/sources';
+import { statsRoutes } from './routes/stats';
 import { subscriptionRoutes } from './routes/subscriptions';
 import { syncRoutes } from './routes/sync';
 import { telegramRoutes } from './routes/telegram';
@@ -55,6 +56,7 @@ export function createApp() {
     .route('/', snapshotRoutes)
     .route('/', publicationRoutes)
     .route('/', linksRoutes)
+    .route('/', statsRoutes)
     .route('/', settingsRoutes)
     .route('/', backupRoutes)
     .route('/', telegramRoutes)

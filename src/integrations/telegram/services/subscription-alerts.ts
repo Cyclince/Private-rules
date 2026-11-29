@@ -1,4 +1,6 @@
 import { TelegramRepository } from '../../../application/telegram/repository';
+import type { PullClientKind } from '../../../domain/stats/client-kind';
+import type { PullObjectType } from '../../../domain/stats/pull-identity';
 import {
   formatByteSize,
   remainingDays,
@@ -142,6 +144,68 @@ export async function dispatchSubscriptionAlerts(env: Env, notice: SubscriptionA
       await repository.enqueueNotification(
         chatId,
         JSON.stringify({ v: 2, kind: 'airport', label: notice.label, items: deliveredItems }),
+        false,
+      );
+    }),
+  );
+}
+
+const PULL_CLIENT_LABELS: Record<PullClientKind, string> = {
+  mihomo: 'mihomo / Clash',
+  stash: 'Stash',
+  surge: 'Surge',
+  loon: 'Loon',
+  quantumultx: 'Quantumult X',
+  shadowrocket: 'Shadowrocket',
+  singbox: 'sing-box',
+  browser: '浏览器',
+  other: '其他客户端',
+};
+
+export function pullClientLabel(kind: PullClientKind): string {
+  return PULL_CLIENT_LABELS[kind] ?? PULL_CLIENT_LABELS.other;
+}
+
+function pullObjectLabel(objectType: PullObjectType, label: string): string {
+  return `${objectType === 'publication' ? '完整配置' : '规则集'}「${label}」`;
+}
+
+export type NewPullClientNotice = {
+  objectType: PullObjectType;
+  objectId: string;
+  label: string;
+  clientKind: PullClientKind;
+  occurredAt: string;
+};
+
+/**
+ * Reminds once per published link and client category (beta.4 §C.3, default off).
+ * The de-duplication ledger is written by the caller before this runs, so a
+ * category is never announced twice. Never includes a token, IP or raw UA.
+ */
+export async function dispatchNewClientKindAlert(env: Env, notice: NewPullClientNotice): Promise<void> {
+  if (!isSubscriptionAlertChannelEnabled(env)) return;
+  const chats = await listSubscriptionAlertChats(env);
+  if (chats.length === 0) return;
+  const repository = new TelegramRepository(env.DB);
+  const objectLabel = pullObjectLabel(notice.objectType, notice.label);
+  const kindLabel = pullClientLabel(notice.clientKind);
+  const item = `首次被 ${kindLabel} 拉取`;
+  await Promise.allSettled(
+    chats.map(async (chatId) => {
+      const preferences = await repository.getNotificationPreferences(chatId);
+      if (preferences.mode === 'off' || !preferences.newClient) return;
+      if (preferences.mode === 'immediate') {
+        const text = ['<b>🔗 新的客户端拉取</b>', '', `<b>${escapeHtml(objectLabel)}</b>`, escapeHtml(item)].join('\n');
+        await env.TELEGRAM_CLIENT!.sendMessage(chatId, text, {
+          parseMode: 'HTML',
+          disableNotification: preferences.muted,
+        });
+        return;
+      }
+      await repository.enqueueNotification(
+        chatId,
+        JSON.stringify({ v: 2, kind: 'pull', label: objectLabel, items: [item] }),
         false,
       );
     }),
