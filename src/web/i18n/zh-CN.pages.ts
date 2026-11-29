@@ -2197,4 +2197,20 @@ export const zhCNPages = {
   'experience.expertDesc': '默认展开高级内容，并打开配置预览。',
   'experience.telegramNote': 'Telegram 会话不能修改使用偏好。',
   'experience.saved': '使用偏好已切换',
+
+  // B4-W2a block icons (design r3 §1.3): every block shows a pack icon or a neutral placeholder.
+  'blockIcon.title': '图标',
+  'blockIcon.autoHint': '自动匹配：按名称从图标包里挑一个',
+  'blockIcon.customHint': '已指定图标，可以随时更换或改回自动匹配',
+  'blockIcon.choose': '选择图标',
+  'blockIcon.close': '收起',
+  'blockIcon.auto': '自动匹配',
+  'blockIcon.urlLabel': '图标地址或名称',
+  'blockIcon.urlPlaceholder': '粘贴图片地址，或填写图标名称，例如 hongkong',
+  'blockIcon.packLabel': '图标包',
+  'blockIcon.packAll': '全部',
+  'blockIcon.searchPlaceholder': '搜索图标，例如 Hong Kong、OpenAI',
+  'blockIcon.empty': '没有匹配的图标',
+  'blockIcon.loading': '正在加载图标包…',
+  'blockIcon.count': '显示 {count} / {total} 个',
 } as const;

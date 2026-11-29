@@ -6,7 +6,7 @@ import { ruleLinkForApp } from '../../shared/apps';
 import { AppIcon } from '../components/apps/AppIcon';
 import { AppSelector } from '../components/apps/AppSelector';
 import { useSelectedApp } from '../components/apps/app-selection';
-import { CategoryIcon } from '../components/subscriptions/CategoryIcon';
+import { BlockIcon } from '../components/blocks/BlockIcon';
 import { SubscriptionExample } from '../components/subscriptions/SubscriptionExample';
 import {
   accessPolicyToPatch,
@@ -223,7 +223,7 @@ function SubscriptionDetailPage() {
 
         <div className="flex items-center gap-3.5">
           <span style={sharedElementStyle(SHARED_ELEMENT_NAMES.subscriptionIcon)} className="inline-flex shrink-0">
-            <CategoryIcon icon={selectedCategory.icon} name={selectedCategory.name} size={56} className="text-base" />
+            <BlockIcon kind="ruleset" icon={selectedCategory.icon} name={selectedCategory.name} size={56} />
           </span>
           <div className="min-w-0">
             <h2

@@ -29,7 +29,7 @@ import {
   type RuleCategorySortKey,
   type SortDirection,
 } from '../components/rulesets/rule-library-helpers';
-import { CategoryIcon } from '../components/subscriptions/CategoryIcon';
+import { BlockIcon } from '../components/blocks/BlockIcon';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
@@ -166,7 +166,7 @@ function CategoryRuleFolder({
       summary={(expanded) => (
         <>
           <span className="flex min-w-0 items-center gap-2.5">
-            <CategoryIcon icon={category.icon} name={category.name} size={34} />
+            <BlockIcon kind="ruleset" icon={category.icon} name={category.name} size={34} />
             <strong className="truncate text-sm font-semibold text-text">{category.name}</strong>
           </span>
           <span className="flex shrink-0 items-center gap-1.5 text-xs text-text-muted">
@@ -486,7 +486,7 @@ function RulesIndexPage() {
           className="flex min-w-0 flex-1 items-center gap-3.5 focus-visible:outline-2 focus-visible:outline-primary"
         >
           <span data-shared-icon className={`inline-flex shrink-0 ${muted ? 'opacity-60 grayscale' : ''}`}>
-            <CategoryIcon icon={category.icon} name={category.name} size={44} />
+            <BlockIcon kind="ruleset" icon={category.icon} name={category.name} size={44} />
           </span>
           <div className="min-w-0 flex-1">
             <div

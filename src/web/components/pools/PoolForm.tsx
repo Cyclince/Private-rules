@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { AlertTriangle, Check, Save, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { PoolApiItem } from '../../../application/pools';
 import type { GroupType } from '../../../shared/schemas/card';
 import { useI18n } from '../../i18n';
@@ -20,6 +20,9 @@ import {
   type PoolDraft,
   type PoolDraftIssue,
 } from './pool-view';
+
+// B4-W2a: the icon picker browses every enabled icon pack, so it stays out of this chunk.
+const BlockIconPicker = lazy(() => import('../blocks/BlockIconPicker').then((m) => ({ default: m.BlockIconPicker })));
 
 export type PoolSlotOption = { id: string; label: string };
 export type PoolMemberOption = { id: string; name: string };
@@ -141,6 +144,19 @@ export function PoolForm({ pool, slotOptions, memberOptions, readOnly = false, o
               aria-invalid={issue === 'name' || undefined}
             />
           </label>
+
+          <div className="flex flex-col gap-2">
+            <Suspense fallback={<div className="h-16 animate-pulse rounded-[var(--radius-md)] bg-surface-muted" />}>
+              <BlockIconPicker
+                value={draft.icon}
+                onChange={(value) => patch('icon', value)}
+                name={draft.name || pool.name}
+                kind="pool"
+                disabled={readOnly}
+                testIdPrefix="pool-icon-picker"
+              />
+            </Suspense>
+          </div>
 
           {pool.kind === 'region' ? (
             <label className="flex flex-col gap-1 text-xs font-medium text-text sm:max-w-[12rem]">

@@ -37,6 +37,9 @@ import {
   serializePolicyRef,
 } from './card-helpers';
 
+// B4-W2a: the icon picker browses every enabled icon pack, so it stays out of this chunk.
+const BlockIconPicker = lazy(() => import('../blocks/BlockIconPicker').then((m) => ({ default: m.BlockIconPicker })));
+
 const CatalogDetailSheet = lazy(() =>
   import('../catalog/CatalogDetailSheet').then((m) => ({ default: m.CatalogDetailSheet })),
 );
@@ -322,6 +325,17 @@ export function CardFormDialog({
                 />
               </div>
             </div>
+
+            <Suspense fallback={<div className="h-16 animate-pulse rounded-[var(--radius-md)] bg-surface-muted" />}>
+              <BlockIconPicker
+                value={form.watch('icon')}
+                onChange={(value) => form.setValue('icon', value, { shouldDirty: true })}
+                name={form.watch('name')}
+                kind="group"
+                disabled={submitting}
+                testIdPrefix="card-icon-picker"
+              />
+            </Suspense>
 
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="flex flex-col gap-1.5">

@@ -2,7 +2,7 @@ import { ChevronDown, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { api, readApiJson } from '../../lib/api';
-import { CategoryIcon } from '../subscriptions/CategoryIcon';
+import { BlockIcon } from '../blocks/BlockIcon';
 import { CollapsibleDetails } from '../ui/collapsible';
 import { Input } from '../ui/input';
 
@@ -98,7 +98,7 @@ export function IconPicker({ value, name, customPackUrls = [], customPackNames =
       summaryClassName="gap-3 px-3.5 py-2.5"
       summary={(expanded) => (
         <>
-          <CategoryIcon icon={value} name={name || 'PR'} size={44} />
+          <BlockIcon kind="ruleset" icon={value} name={name || 'PR'} size={44} />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold text-text">{t('ruleDialog.iconTitle')}</div>
             <div className="truncate text-xs text-text-muted">

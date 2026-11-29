@@ -6,6 +6,7 @@ import {
   FileUp,
   FolderOpen,
   Layers,
+  LayoutTemplate,
   Plus,
   Search,
   ShieldAlert,
@@ -30,7 +31,7 @@ import { loadPageTranslations, useI18n, type MessageKey } from '../i18n';
 import { api, formatApiError, readApiJson } from '../lib/api';
 import { isTelegramSession, requireAuthBeforeLoad } from '../lib/auth-guard';
 import { formatMonthDayTime } from '../lib/date';
-import { primeSharedElements, SHARED_ELEMENT_NAMES, staggerStyle, templateGlyph } from '../lib/shared-element';
+import { primeSharedElements, SHARED_ELEMENT_NAMES, staggerStyle } from '../lib/shared-element';
 import {
   authMeQueryOptions,
   invalidatePublications,
@@ -457,9 +458,9 @@ function TemplatesListPage() {
                           <span
                             aria-hidden="true"
                             data-shared-icon
-                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-surface-muted text-base"
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-surface-muted"
                           >
-                            {templateGlyph(tpl.name)}
+                            <LayoutTemplate className="h-4 w-4 text-text-muted" strokeWidth={1.6} />
                           </span>
                           <div className="min-w-0">
                             <Link

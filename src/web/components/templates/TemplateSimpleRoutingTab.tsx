@@ -18,6 +18,7 @@ import { useI18n, type MessageKey } from '../../i18n';
 import { api, formatApiError, readApiJson } from '../../lib/api';
 import { invalidateTemplates, rulesetsListQueryOptions } from '../../lib/query';
 import { useToast } from '../../lib/toast';
+import { RegionBlockIcon } from '../blocks/RegionBlockIcon';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
@@ -247,12 +248,14 @@ export function TemplateSimpleRoutingTab({ view, readOnly }: TemplateSimpleRouti
         className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2.5"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-surface-muted text-base"
-          >
-            {card.icon}
-          </span>
+          <RegionBlockIcon
+            kind="group"
+            name={card.titleKey ? t(card.titleKey as MessageKey) : (card.title ?? '')}
+            icon={card.icon}
+            category={card.category}
+            size={32}
+            className="rounded-[var(--radius-sm)]"
+          />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="truncate text-sm font-medium text-text">
@@ -321,12 +324,14 @@ export function TemplateSimpleRoutingTab({ view, readOnly }: TemplateSimpleRouti
         className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2.5"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-surface-muted text-base"
-          >
-            {card.icon}
-          </span>
+          <RegionBlockIcon
+            kind="group"
+            name={card.titleKey ? t(card.titleKey as MessageKey) : (card.title ?? '')}
+            icon={card.icon}
+            category={card.category}
+            size={32}
+            className="rounded-[var(--radius-sm)]"
+          />
           <div className="min-w-0">
             <span className="block truncate text-sm font-medium text-text">
               {card.titleKey ? t(card.titleKey as MessageKey) : card.title}

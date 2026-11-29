@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n';
 import { api, formatApiError, readApiJson } from '../../lib/api';
 import { invalidateTemplates, templateDetailQueryOptions } from '../../lib/query';
 import { useToast } from '../../lib/toast';
+import { BlockIcon } from '../blocks/BlockIcon';
 import { Badge } from '../ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Skeleton } from '../ui/skeleton';
@@ -114,7 +115,6 @@ export function TemplateModulesTab({ view, readOnly }: TemplateModulesTabProps) 
               return (
                 <section key={group.id} data-testid={`module-group-${group.id}`}>
                   <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-text">
-                    <span aria-hidden="true">{group.icon}</span>
                     <span>{group.name}</span>
                   </h3>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -136,7 +136,13 @@ export function TemplateModulesTab({ view, readOnly }: TemplateModulesTabProps) 
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span aria-hidden="true">{mod.icon}</span>
+                              <BlockIcon
+                                kind="module"
+                                name={mod.name}
+                                icon={mod.icon}
+                                size={22}
+                                className="rounded-[var(--radius-sm)]"
+                              />
                               <span className="text-sm font-medium text-text">{mod.name}</span>
                               {!availability.supported ? (
                                 <Badge variant="outline" data-testid={`simple-module-unsupported-${mod.id}`}>

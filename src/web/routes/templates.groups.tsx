@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { Blocks, Copy, Eye, Pencil, Plus, Search, ShieldAlert, Trash2 } from 'lucide-react';
+import { Copy, Eye, Pencil, Plus, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   CATALOG_CATEGORY_VALUES,
@@ -20,6 +20,7 @@ import {
   sameBuiltinCardOps,
 } from '../components/cards/card-edits';
 import { formatPolicyRefLabel } from '../components/cards/card-helpers';
+import { RegionBlockIcon } from '../components/blocks/RegionBlockIcon';
 import { SectionSubNav } from '../components/layout/SectionSubNav';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -469,9 +470,13 @@ function PolicyGroupsPage() {
                       <CardContent className="flex flex-col gap-3 p-4">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-border bg-surface-muted font-mono text-xs font-semibold text-primary">
-                              {card.icon ? card.icon.slice(0, 4) : <Blocks className="h-4 w-4" />}
-                            </span>
+                            <RegionBlockIcon
+                              kind="group"
+                              name={card.name}
+                              icon={card.icon}
+                              category={card.category}
+                              size={36}
+                            />
                             <div className="min-w-0">
                               <div className="truncate text-sm font-semibold text-text">{card.name}</div>
                               {copiedTimeLabel ? (

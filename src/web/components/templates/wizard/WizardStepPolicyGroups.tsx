@@ -11,6 +11,7 @@ import type {
   WizardScenarioId,
 } from '../../../../shared/schemas/quick-create';
 import { useI18n, type MessageKey } from '../../../i18n';
+import { RegionBlockIcon } from '../../blocks/RegionBlockIcon';
 import { Button } from '../../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../ui/card';
 import { Switch } from '../../ui/switch';
@@ -120,9 +121,12 @@ export function WizardStepPolicyGroups({
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex min-w-0 items-start gap-2">
-                              <span aria-hidden="true" className="mt-0.5 text-base leading-none">
-                                {def.icon}
-                              </span>
+                              <RegionBlockIcon
+                                kind="group"
+                                name={t(`wizard.scenario.${def.id}` as MessageKey)}
+                                size={24}
+                                className="mt-0.5 rounded-[var(--radius-sm)]"
+                              />
                               <div className="min-w-0">
                                 <div className="text-sm font-medium text-text">
                                   {t(`wizard.scenario.${def.id}` as MessageKey)}

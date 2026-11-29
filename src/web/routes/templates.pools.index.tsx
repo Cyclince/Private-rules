@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { Layers, Plus, ShieldAlert } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import type { PoolApiItem } from '../../application/pools';
+import { RegionBlockIcon } from '../components/blocks/RegionBlockIcon';
 import { SectionSubNav } from '../components/layout/SectionSubNav';
 import {
   duplicatePoolNames,
@@ -21,7 +22,7 @@ import { loadPageTranslations, useI18n } from '../i18n';
 import { isTelegramSession, requireAuthBeforeLoad } from '../lib/auth-guard';
 import { formatMonthDayTime } from '../lib/date';
 import { authMeQueryOptions, poolsListQueryOptions } from '../lib/query';
-import { sharedElementStyle, SHARED_ELEMENT_NAMES, staggerStyle, templateGlyph } from '../lib/shared-element';
+import { sharedElementStyle, SHARED_ELEMENT_NAMES, staggerStyle } from '../lib/shared-element';
 
 const PoolCreateDialog = lazy(() =>
   import('../components/pools/PoolCreateDialog').then((m) => ({ default: m.PoolCreateDialog })),
@@ -83,12 +84,8 @@ function PoolsListPage() {
           <div className="flex flex-col gap-2">
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 items-start gap-2.5">
-                <span
-                  aria-hidden="true"
-                  style={sharedElementStyle(SHARED_ELEMENT_NAMES.templatesIcon)}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-surface-muted text-base"
-                >
-                  {templateGlyph(pool.name)}
+                <span style={sharedElementStyle(SHARED_ELEMENT_NAMES.templatesIcon)} className="inline-flex shrink-0">
+                  <RegionBlockIcon kind="pool" name={pool.name} icon={pool.icon} region={pool.region} size={36} />
                 </span>
                 <div className="min-w-0">
                   <Link

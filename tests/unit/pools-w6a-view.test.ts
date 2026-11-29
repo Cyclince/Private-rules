@@ -128,6 +128,21 @@ describe('web node pool view helpers (B4-W6a)', () => {
     });
   });
 
+  it('writes the icon only when the user changed it (B4-W2a)', () => {
+    const original = pool({ name: '图标池' });
+    // Unchanged: no icon key in the payload, so built-in "my changes" stays empty.
+    expect(draftToUpdateBody(poolToDraft(original), original)).not.toHaveProperty('icon');
+
+    // Picked: the chosen image address is stored.
+    const picked = { ...poolToDraft(original), icon: 'https://cdn.example.test/hk.png' };
+    expect(draftToUpdateBody(picked, original).icon).toBe('https://cdn.example.test/hk.png');
+
+    // Cleared (back to automatic matching): an explicit null.
+    const withIcon = pool({ name: '图标池', icon: 'https://cdn.example.test/hk.png' });
+    expect(poolToDraft(withIcon).icon).toBe('https://cdn.example.test/hk.png');
+    expect(draftToUpdateBody({ ...poolToDraft(withIcon), icon: '' }, withIcon).icon).toBeNull();
+  });
+
   it('keeps members only for combined pools and validates the form locally', () => {
     const stability = pool({ kind: 'stability', members: ['pool-a', 'pool-b'], type: 'load-balance' });
     const draft: PoolDraft = { ...poolToDraft(stability), members: ['pool-a'] };

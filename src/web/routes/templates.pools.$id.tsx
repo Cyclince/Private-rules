@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { AlertTriangle, ArrowLeft, History, ShieldAlert, Trash2 } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { PoolApiItem } from '../../application/pools';
+import { RegionBlockIcon } from '../components/blocks/RegionBlockIcon';
 import { SectionSubNav } from '../components/layout/SectionSubNav';
 import { builtinPoolKey, poolHistoryTarget } from '../components/pools/pool-view';
 import { Badge } from '../components/ui/badge';
@@ -19,7 +20,7 @@ import {
   poolsListQueryOptions,
   templatesListQueryOptions,
 } from '../lib/query';
-import { sharedElementStyle, SHARED_ELEMENT_NAMES, templateGlyph } from '../lib/shared-element';
+import { sharedElementStyle, SHARED_ELEMENT_NAMES } from '../lib/shared-element';
 import { useToast } from '../lib/toast';
 
 const PoolForm = lazy(() => import('../components/pools/PoolForm').then((m) => ({ default: m.PoolForm })));
@@ -151,12 +152,8 @@ function PoolDetailPage() {
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>{t('pools.backToList')}</span>
           </Link>
-          <span
-            aria-hidden="true"
-            style={sharedElementStyle(SHARED_ELEMENT_NAMES.templatesIcon)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-surface-muted text-base"
-          >
-            {templateGlyph(pool.name)}
+          <span style={sharedElementStyle(SHARED_ELEMENT_NAMES.templatesIcon)} className="inline-flex shrink-0">
+            <RegionBlockIcon kind="pool" name={pool.name} icon={pool.icon} region={pool.region} size={32} />
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">

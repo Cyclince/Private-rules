@@ -109,6 +109,7 @@ export function poolHistoryTarget(pool: Pick<PoolApiItem, 'id' | 'origin'>): {
 
 export type PoolDraft = {
   name: string;
+  icon: string;
   sourceMode: 'all' | 'slots';
   sourceIds: string[];
   region: string;
@@ -131,6 +132,7 @@ export const DEFAULT_TEST_TOLERANCE_MS = 50;
 export function poolToDraft(pool: PoolApiItem): PoolDraft {
   return {
     name: pool.name,
+    icon: pool.icon ?? '',
     sourceMode: pool.sources === 'all' ? 'all' : 'slots',
     sourceIds: pool.sources === 'all' ? [] : [...pool.sources],
     region: pool.region ?? '',
@@ -201,6 +203,10 @@ export function draftToUpdateBody(draft: PoolDraft, original: PoolApiItem): Upda
   if (original.kind === 'stability') {
     body.members = draft.members.length > 0 ? [...draft.members] : null;
   }
+  // Only write the icon when the user actually changed it, so unchanged pools keep their payload
+  // byte-identical (and the built-in "my changes" history stays quiet).
+  const icon = draft.icon.trim();
+  if (icon !== (original.icon ?? '')) body.icon = icon || null;
   return body;
 }
 

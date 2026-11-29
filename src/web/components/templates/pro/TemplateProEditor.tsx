@@ -1,6 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { AlertTriangle, Code2, FileUp, Puzzle, RefreshCw, Save, ShieldAlert, Upload } from 'lucide-react';
+import {
+  AlertTriangle,
+  Blocks,
+  Code2,
+  FileText,
+  FileUp,
+  Layers,
+  ListFilter,
+  Puzzle,
+  RefreshCw,
+  Rss,
+  Save,
+  ShieldAlert,
+  Upload,
+  type LucideIcon,
+} from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CompiledConfigResult } from '../../../../domain/templates/compilers/types';
 import type { TemplateRecord } from '../../../../shared/schemas/template';
@@ -33,6 +48,21 @@ import type { ProTestHighlight } from './pro-test-model';
  */
 
 const ANALYZE_DELAY_MS = 300;
+
+/**
+ * Neutral glyph per parsed block kind (B4-W2a, design §1.3): the professional editor lists raw
+ * YAML blocks that carry no stored icon, so it shows the same type-specific placeholder instead
+ * of a letter or an emoji. Kept local on purpose — the icon-pack matcher must not grow this
+ * advanced-only chunk.
+ */
+const PRO_BLOCK_GLYPHS: Readonly<Record<ProBlockKind, LucideIcon>> = {
+  source: Rss,
+  pool: Layers,
+  group: Blocks,
+  module: Puzzle,
+  ruleset: ListFilter,
+  preserved: FileText,
+};
 
 // B4-W9b: the structure diagram is its own lazy chunk (design §5.1) and only loads when the
 // 「结构图」 tab is opened. It receives W9a's parsed structure + lint issues, so it never parses
@@ -238,6 +268,7 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
         <ul className="flex flex-col gap-1">
           {items.map((block) => {
             const highlighted = block.id === activeBlock?.id || block.id === selectedBlockId;
+            const Glyph = PRO_BLOCK_GLYPHS[block.kind];
             const editable =
               (block.kind === 'group' && block.sectionKey === 'proxy-groups') ||
               block.kind === 'pool' ||
@@ -255,6 +286,12 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
+                    <Glyph
+                      aria-hidden="true"
+                      data-testid={`pro-block-glyph-${block.kind}`}
+                      className="h-3.5 w-3.5 shrink-0 text-text-muted"
+                      strokeWidth={1.6}
+                    />
                     <span className="truncate text-xs font-medium text-text">{block.name}</span>
                     {block.passthrough ? (
                       <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">

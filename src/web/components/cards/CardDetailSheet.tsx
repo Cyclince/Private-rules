@@ -1,7 +1,8 @@
-import { Blocks, Copy, History, Pencil, Trash2 } from 'lucide-react';
+import { Copy, History, Pencil, Trash2 } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import type { AppCard } from '../../../shared/schemas/card';
 import { useI18n, type MessageKey } from '../../i18n';
+import { RegionBlockIcon } from '../blocks/RegionBlockIcon';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '../ui/sheet';
@@ -54,7 +55,14 @@ export function CardDetailSheet({
       <SheetContent side="right" className="overflow-y-auto" data-testid="card-detail-sheet">
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2 pr-8">
-            <Blocks className="h-4 w-4 shrink-0 text-primary" />
+            <RegionBlockIcon
+              kind="group"
+              name={card?.name ?? ''}
+              icon={card?.icon}
+              category={card?.category}
+              size={22}
+              className="rounded-[var(--radius-sm)]"
+            />
             <span className="truncate">{card?.name ?? t('cards.detailTitle')}</span>
           </SheetTitle>
           <SheetDescription className="font-mono text-xs">{card?.slug ?? ''}</SheetDescription>

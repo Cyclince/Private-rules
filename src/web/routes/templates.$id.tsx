@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   History,
+  LayoutTemplate,
   MoreHorizontal,
   Pencil,
   ShieldAlert,
@@ -33,7 +34,7 @@ import {
   settingsDetailQueryOptions,
   templateSimpleQueryOptions,
 } from '../lib/query';
-import { sharedElementStyle, SHARED_ELEMENT_NAMES, templateGlyph } from '../lib/shared-element';
+import { sharedElementStyle, SHARED_ELEMENT_NAMES } from '../lib/shared-element';
 import { useToast } from '../lib/toast';
 
 // The four plain-language tabs are separate chunks: the route itself only needs
@@ -393,9 +394,9 @@ function TemplateDetailPage() {
               <span
                 aria-hidden="true"
                 style={sharedElementStyle(SHARED_ELEMENT_NAMES.templatesIcon)}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-surface-muted text-base"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-surface-muted"
               >
-                {templateGlyph(view.template.name)}
+                <LayoutTemplate className="h-4 w-4 text-text-muted" strokeWidth={1.6} />
               </span>
               <h1
                 data-testid="template-detail-title"

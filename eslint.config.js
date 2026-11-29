@@ -33,6 +33,7 @@ export const LINTED = [
   'tests/shared/**/*.ts',
   'tests/domain/**/*.ts',
   'tests/unit/app-icons.test.ts',
+  'tests/unit/block-icon.test.ts',
   'tests/unit/contrast.test.ts',
   'tests/unit/http-fetch.test.ts',
   'tests/unit/logger.test.ts',
@@ -53,6 +54,7 @@ export const LINTED = [
   'tests/e2e/qr-code.spec.ts',
   'tests/e2e/templates-detail-r4b.spec.ts',
   'tests/e2e/app-picker-icons.spec.ts',
+  'tests/e2e/block-icons-b4-w2a.spec.ts',
   'tests/e2e/app-picker-views.spec.ts',
   'tests/e2e/acceptance-beta3.spec.ts',
 ];

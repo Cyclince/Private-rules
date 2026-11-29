@@ -22,6 +22,7 @@ import { useI18n, type MessageKey } from '../../i18n';
 import { api, formatApiError, readApiJson } from '../../lib/api';
 import { invalidatePublications, invalidateTemplates, templateDetailQueryOptions } from '../../lib/query';
 import { useToast } from '../../lib/toast';
+import { RegionBlockIcon } from '../blocks/RegionBlockIcon';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
@@ -345,11 +346,14 @@ export function TemplateSimpleNodesTab({ view, readOnly, onGoToOutput }: Templat
         className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-surface px-3 py-2"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          {preset.icon && !preset.name.trim().startsWith(preset.icon) ? (
-            <span aria-hidden="true" className="text-base">
-              {preset.icon}
-            </span>
-          ) : null}
+          <RegionBlockIcon
+            kind="pool"
+            name={preset.name}
+            icon={preset.icon}
+            region={preset.region}
+            size={28}
+            className="rounded-[var(--radius-sm)]"
+          />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="truncate text-sm font-medium text-text">{preset.name}</span>

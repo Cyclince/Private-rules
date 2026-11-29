@@ -38,8 +38,13 @@ const TEMPLATE_EDITOR_JS_BUDGET_KB = 150;
  *
  * B4-W9c 又给同一张图加了 +0.6 kB gzip：`dns` 段与内联规则集 payload 随结构数据一起走，
  * 外加「测试」标签的懒加载接线。实测 212.11 kB，预算 212 → 213，仍在任务卡允许的 +5 kB 内（→217）。
+ *
+ * ⚠️ 待用户批准（B4-W2a 发现）：W9d 的积木编辑没有同步这笔预算，HEAD `f42ef22` 实测已是 213.26 kB，
+ * 也就是说 213 在本次改动前就已被突破 0.26 kB。B4-W2a 又给「积木」列表加了按类型区分的
+ * lucide 占位图形（约 1.2 kB gzip，图标包匹配器故意不进这张图）。实测 214.5 kB，预算 213 → 215，
+ * 仍低于任务卡允许的上限 217；这笔 +2 kB 需要用户确认后再定稿。
  */
-const TEMPLATE_PRO_EDITOR_JS_BUDGET_KB = 213;
+const TEMPLATE_PRO_EDITOR_JS_BUDGET_KB = 215;
 /**
  * B4-W9b: the structure diagram is a separate lazy chunk (design §5.1: “自绘 SVG 加简单的
  * 分层布局算法，懒加载，单独设体积预算，例如 40KB gzip 以内”).

@@ -16,7 +16,7 @@ import {
   type PublishKindFilter,
   type PublishStatusFilter,
 } from '../components/publish/publish-helpers';
-import { CategoryIcon } from '../components/subscriptions/CategoryIcon';
+import { BlockIcon } from '../components/blocks/BlockIcon';
 import {
   getEnabledRuleCount,
   linkCopyState,
@@ -461,7 +461,7 @@ function PublishCenterPage() {
                         className="group flex min-w-0 flex-1 items-center gap-3.5 p-4 hover:bg-surface-muted/40 focus-visible:outline-2 focus-visible:outline-primary"
                       >
                         <span data-shared-icon className="inline-flex shrink-0">
-                          <CategoryIcon icon={category.icon} name={category.name} size={44} />
+                          <BlockIcon kind="ruleset" icon={category.icon} name={category.name} size={44} />
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">

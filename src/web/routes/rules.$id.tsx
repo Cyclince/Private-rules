@@ -47,7 +47,7 @@ import {
   intervalLabelKey,
 } from '../components/rulesets/rule-library-helpers';
 import { RuleTypeSelectField } from '../components/rulesets/RuleTypeSelectField';
-import { CategoryIcon } from '../components/subscriptions/CategoryIcon';
+import { BlockIcon } from '../components/blocks/BlockIcon';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
@@ -1027,7 +1027,7 @@ function RuleDetailPage() {
       >
         <div className="flex min-w-0 items-center gap-3.5">
           <span style={sharedElementStyle(SHARED_ELEMENT_NAMES.rulesIcon)} className="inline-flex shrink-0">
-            <CategoryIcon name={category.name} icon={category.icon} size={44} />
+            <BlockIcon kind="ruleset" name={category.name} icon={category.icon} size={44} />
           </span>
           <div className="min-w-0">
             <h1

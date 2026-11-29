@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Info } from 'lucide-react';
 import { ENHANCEMENT_MODULE_METADATA, MODULE_GROUP_DEFINITIONS } from '../../../../domain/templates/modules/metadata';
 import type { ComplexityTier } from '../../../../shared/schemas/quick-create';
 import { useI18n, type MessageKey } from '../../../i18n';
+import { BlockIcon } from '../../blocks/BlockIcon';
 import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../ui/card';
@@ -51,9 +52,12 @@ export function WizardStepModules({
                   className="flex items-start justify-between gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface p-3"
                 >
                   <div className="flex min-w-0 items-start gap-2">
-                    <span aria-hidden="true" className="mt-0.5 text-base leading-none">
-                      {mod.icon}
-                    </span>
+                    <BlockIcon
+                      kind="module"
+                      name={t(`wizard.module.${mod.id}.name` as MessageKey)}
+                      size={24}
+                      className="mt-0.5 rounded-[var(--radius-sm)]"
+                    />
                     <div className="min-w-0">
                       <div className="text-sm font-medium text-text">
                         {t(`wizard.module.${mod.id}.name` as MessageKey)}
@@ -103,9 +107,12 @@ export function WizardStepModules({
                   >
                     <div>
                       <div className="flex items-center gap-1.5">
-                        <span aria-hidden="true" className="text-base leading-none">
-                          {group.icon}
-                        </span>
+                        <BlockIcon
+                          kind="module"
+                          name={t(`wizard.moduleGroup.${group.id}.name` as MessageKey)}
+                          size={18}
+                          className="rounded-[var(--radius-sm)]"
+                        />
                         <h3 className="text-sm font-semibold text-text">
                           {t(`wizard.moduleGroup.${group.id}.name` as MessageKey)}
                         </h3>
@@ -136,9 +143,12 @@ export function WizardStepModules({
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex min-w-0 items-start gap-2">
-                                <span aria-hidden="true" className="mt-0.5 text-base leading-none">
-                                  {mod.icon}
-                                </span>
+                                <BlockIcon
+                                  kind="module"
+                                  name={t(`wizard.module.${mod.id}.name` as MessageKey)}
+                                  size={24}
+                                  className="mt-0.5 rounded-[var(--radius-sm)]"
+                                />
                                 <div className="min-w-0">
                                   <div className="text-sm font-medium text-text">
                                     {t(`wizard.module.${mod.id}.name` as MessageKey)}
