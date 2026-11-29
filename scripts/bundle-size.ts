@@ -43,8 +43,13 @@ const TEMPLATE_EDITOR_JS_BUDGET_KB = 150;
  * 也就是说 213 在本次改动前就已被突破 0.26 kB。B4-W2a 又给「积木」列表加了按类型区分的
  * lucide 占位图形（约 1.2 kB gzip，图标包匹配器故意不进这张图）。实测 214.5 kB，预算 213 → 215，
  * 仍低于任务卡允许的上限 217；这笔 +2 kB 需要用户确认后再定稿。
+ *
+ * 2026-11-30 用户批准 215 → 220（含对上面 W2a 待批项的一并确认）：
+ * G2 的规则顺序引擎被专业编辑器的静态 lint 链（analyzeProConfig → lintTemplate →
+ * shadowing → rule-order/naming）拉进懒加载图，+4.7 kB（rule-order.ts 447 行新文件 +
+ * shadowing.ts +489 行），整合实测 219.16 kB。功能代码属正当增长，不做动态拆分。
  */
-const TEMPLATE_PRO_EDITOR_JS_BUDGET_KB = 215;
+const TEMPLATE_PRO_EDITOR_JS_BUDGET_KB = 220;
 /**
  * B4-W9b: the structure diagram is a separate lazy chunk (design §5.1: “自绘 SVG 加简单的
  * 分层布局算法，懒加载，单独设体积预算，例如 40KB gzip 以内”).

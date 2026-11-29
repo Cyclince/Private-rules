@@ -366,7 +366,7 @@ function runNodePoolsSuite(
         const iconPack = await loadCachedIconPackEntries(env);
         const beforeOut = compileMihomo({
           body,
-          cards: BUILTIN_CARDS,
+          cards: LEGACY_BETA3_CARDS,
           templateName: 'Dup LocalId Template',
           generatedAt: nowIso,
           output: 'full',
