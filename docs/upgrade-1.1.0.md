@@ -1,16 +1,14 @@
 # Private Rules 1.0.x → 1.1.0 升级指南
 
-本指南适用于从 **1.0.0–1.0.7** 升级至 **1.1.0**（含 `1.1.0-beta.1`–`1.1.0-beta.4` 各公测版）的 Docker Compose 与 Cloudflare Workers 部署。beta.4 的专属步骤（新迁移、手动备份、回退细节）见 [beta.4 升级与回退指南](./upgrade-1.1.0-beta.4.md)。
+本指南适用于从 **1.0.0–1.0.7** 升级至 **1.1.0** 系列的 Docker Compose 与 Cloudflare Workers 部署。下方命令以目前已发布的 `1.1.0-beta.3` 为例。
 
-升级后，原有的规则数据、上游来源与订阅链接（`/rules/:file`、`/sub/:token/:file`）全部保持兼容，输出与 1.0.7 逐字节一致（仅 `PROCESS-NAME` 规则有小幅优化，见下文）。`docker-compose.yml` 与 1.0.x 完全一致，Docker 用户只需修改镜像标签就能升级。
+升级后可继续使用原规则集订阅地址（`/rules/:file`、`/sub/:token/:file`）。切换镜像标签前，请先保存配置备份与完整数据库副本。各公测版的输出差异见对应版本说明。
 
-> ### 从 `1.1.0-beta.3` 升级到 `1.1.0-beta.4`
+> ### `1.1.0-beta.4` 候选版
 >
-> - **只改镜像标签 / 重新部署即可**：Docker 用户把 `image` 改为 `cyclince/private-rules:1.1.0-beta.4`（或 `:beta`）后重新拉取启动；Cloudflare Workers 用户重新构建部署。已有规则、订阅、模板、发布和加密节点订阅都会保留。
-> - **beta.3 → beta.4 不会自动生成 `.bak-1.0.x`**：那段逻辑只对 1.0.x 的库生效。升级前请先在后台「设置 → 备份与恢复」导出一次 JSON 备份，并复制一份数据库文件 / 执行 `wrangler d1 export`。
-> - **新增三个迁移（0004 / 0005 / 0006）**：节点池与历史快照、机场流量缓存、拉取统计。都是只追加、可重入，自动执行；模板输出保持不变。
-> - **有意的小范围输出变化**：规则集输出开始按客户端过滤不支持的规则类型（例如 Shadowrocket / Loon / Quantumult X / sing-box 不再收到 `PROCESS-NAME`），1.0.7 已出现过的类型仍逐字节一致。
-> - 完整步骤、回退与常见问题见 [beta.4 升级与回退指南](./upgrade-1.1.0-beta.4.md)。
+> beta.4 尚未发布，当前 `:beta` 仍指向 beta.3。发布后从 beta.3 升级前，请自行保存 JSON 和完整数据库备份。后续 beta 升级不会生成此前 1.0.x 升级用的 `.bak-1.0.x`。
+>
+> 候选版增加节点池与历史快照、机场流量与到期缓存、拉取统计三组迁移。旧 10 种规则类型逐格式化器沿用 1.0.7 的行为，新增 5 种类型按客户端的输出格式处理。完整步骤与回退限制见 [beta.4 升级与回退指南](./upgrade-1.1.0-beta.4.md)。
 
 > ### 从 `1.1.0-beta.2` 升级到 `1.1.0-beta.3`
 >
@@ -26,7 +24,7 @@
 1. **先导出一次 JSON 备份**：登录当前 1.0.x 后台 →「设置」→ 导出完整 `.json` 备份并保存到本地。
 2. **了解几项行为变化**（完整内容见 [1.1.0 更新说明](./1.1.0.md)）：
    - **`SESSION_SECRET` 变为可选**：不手动设置时，1.1.0 首次启动会自动生成 32 字节加密密钥并存入数据库（供登录会话签名与配置模板节点加密共用），同时在日志中提醒备份时连同数据目录一起备份。如果想自己指定密钥，可按需添加环境变量（见下文「可选环境变量」）。
-   - **`PROCESS-NAME` 规则调整**：Loon（`-loon.list`）和 Quantumult X（`-qx.list`）规则文件中会直接省略按程序名匹配的规则（手机端不生效）；sing-box 与通用 JSON 会正常输出 `process_name`。其余规则输出与 1.0.7 逐字节一致。
+   - **`PROCESS-NAME` 输出随版本和客户端而异**。beta.3 的 Loon 和 Quantumult X 列表省略该类型，sing-box 与通用 JSON 输出 `process_name`。beta.4 候选版的默认 sing-box 与通用 JSON 也会省略该类型。其他客户端的变化见 [beta.4 候选更新说明](./release-notes-1.1.0-beta.4.md#规则访问与客户端兼容)。
    - **Loon / Quantumult X 模板默认只输出规则资源**：避免导入时覆盖客户端已有节点；完整配置为实验选项。一键导入按钮在真机核实前暂不显示，统一提供复制链接与二维码。
    - **后台接口与 Telegram 权限收紧**：`/api/*` 仅允许同源访问，Cookie 写操作需要同源校验（自动化脚本请使用 API Key）；Telegram Mini App 不再允许操作备份、API Key 与基础站点设置（服务端返回 `403`）。
 
@@ -72,7 +70,7 @@ docker compose logs --tail=100 private-rules
 curl -s http://127.0.0.1:5173/health
 ```
 
-确认 `/health` 返回 `"ok": true`、`"database": "ok"` 且 `version` 为 `1.1.0-beta.3`（或目标版本），日志中可以看到 `.bak-1.0.x` 已生成且没有报错。未手动设置 `SESSION_SECRET` 时，首次启动还会打印一行提示：`已自动生成加密密钥，备份时请连同数据目录一起备份`。
+确认 `/health` 返回 `"ok": true`、`"database": "ok"`。正式发布的镜像应报告对应版本。自行构建候选代码时，用 `docker compose images private-rules` 核对运行容器所用镜像，并记录构建时的源码提交。首次迁移旧 1.0.x 库后，检查 `.bak-1.0.x` 是否存在，并查看迁移日志。未设置 `SESSION_SECRET` 时，备份要连同数据目录一起保存，以保留库内密钥。
 
 ---
 
@@ -115,46 +113,26 @@ pnpm deploy
 
 以下环境变量都有默认值，**无需写进 `docker-compose.yml`**（保持与 1.0.7 一致）。如需微调，再按需加到 `docker-compose.yml` 的 `environment` 或 Cloudflare Worker 的 Variables / Secrets 中：
 
-| 环境变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `SESSION_SECRET` | 留空时自动生成并持久化 | 会话签名与节点订阅 AES-256-GCM 加密密钥。手动设置时生产环境至少 **32 个字符**（推荐 `openssl rand -hex 32`）。**设置或更换该值会让现有登录失效，已保存的节点订阅也需要重新填写**；留空时备份请连同数据目录（或 D1）一起备份。 |
-| `LOG_LEVEL` | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
-| `SCHEDULER_ENABLED` | `true` | Node / Docker 是否启用内置定时同步与会话清理 |
-| `SCHEDULER_INTERVAL_SECONDS` | `60` | 定时任务轮询间隔（秒，范围 `1`–`86400`） |
-| `TELEGRAM_WEBHOOK_SECRET` | 留空时自动生成并持久化 | 自定义 Telegram Webhook 校验密钥 |
-| `DATABASE_PATH` | `/app/data/private-rules.db` | Node / Docker SQLite 数据库文件路径 |
-| `HOST` / `PORT` | `0.0.0.0` / `5173` | Node / Docker 监听地址与端口 |
-| `TRUST_PROXY` | `true`（Compose）/ `false`（直接运行） | 仅在可信反向代理后设为 `true`，用于识别 `X-Forwarded-For` |
+| 环境变量                     | 默认值                                 | 说明                                                                                                                                                                                                                          |
+| ---------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SESSION_SECRET`             | 留空时自动生成并持久化                 | 会话签名与节点订阅 AES-256-GCM 加密密钥。手动设置时生产环境至少 **32 个字符**（推荐 `openssl rand -hex 32`）。**设置或更换该值会让现有登录失效，已保存的节点订阅也需要重新填写**；留空时备份请连同数据目录（或 D1）一起备份。 |
+| `LOG_LEVEL`                  | `info`                                 | 日志级别：`debug` / `info` / `warn` / `error`                                                                                                                                                                                 |
+| `SCHEDULER_ENABLED`          | `true`                                 | Node / Docker 是否启用内置定时同步与会话清理                                                                                                                                                                                  |
+| `SCHEDULER_INTERVAL_SECONDS` | `60`                                   | 定时任务轮询间隔（秒，范围 `1`–`86400`）                                                                                                                                                                                      |
+| `TELEGRAM_WEBHOOK_SECRET`    | 留空时自动生成并持久化                 | 自定义 Telegram Webhook 校验密钥                                                                                                                                                                                              |
+| `DATABASE_PATH`              | `/app/data/private-rules.db`           | Node / Docker SQLite 数据库文件路径                                                                                                                                                                                           |
+| `HOST` / `PORT`              | `0.0.0.0` / `5173`                     | Node / Docker 监听地址与端口                                                                                                                                                                                                  |
+| `TRUST_PROXY`                | `true`（Compose）/ `false`（直接运行） | 仅在可信反向代理后设为 `true`，用于识别 `X-Forwarded-For`                                                                                                                                                                     |
 
 ---
 
 ## 四、回滚到 1.0.7
 
-如果升级后遇到问题，可以按下面的步骤安全回到 `1.0.7`。
-
 ### 1. Docker Compose 回滚
 
-1. **停止容器**（保留数据卷）：
-
-```bash
-docker compose stop private-rules
-```
-
-2. **用自动生成的 `.bak-1.0.x` 恢复 `private-rules.db`**（同时清理 `-wal` 和 `-shm` 残余文件）：
-
-> 先执行 `docker volume ls` 确认实际卷名（通常是项目目录名加 `_private-rules-data`，下面以 `private-rules_private-rules-data` 为例）。
-
-```bash
-docker run --rm -v private-rules_private-rules-data:/app/data alpine sh -c '
-  set -e
-  test -f /app/data/private-rules.db.bak-1.0.x
-  cp /app/data/private-rules.db /app/data/private-rules.db.failed-1.1.0
-  rm -f /app/data/private-rules.db-wal /app/data/private-rules.db-shm
-  cp /app/data/private-rules.db.bak-1.0.x /app/data/private-rules.db
-'
-```
-
-3. **把 `docker-compose.yml` 的镜像改回 `cyclince/private-rules:1.0.7` 并启动**：
+1. 停止服务和其他数据库写入者。按 [SQLite 冷备份步骤](./upgrade-1.1.0-beta.4.md#一升级前备份) 将当前主文件及对应的 `-wal`、`-shm` 另存到独立目录。
+2. 在隔离目录或新数据卷中恢复升级前的数据库。已有 `.bak-1.0.x` 时，可将其单独复制为 `private-rules.db`。使用手工冷备份时，主文件与其对应的 `-wal`、`-shm` 要一起恢复。确认备份可读并且文件非空后，再让服务使用这份副本。
+3. 将镜像改回 `cyclince/private-rules:1.0.7`，使用恢复后的数据卷启动。确认 `/health` 的版本和数据库状态，再登录检查规则和订阅链接。
 
 ```bash
 docker compose pull
@@ -162,18 +140,18 @@ docker compose up -d
 curl -s http://127.0.0.1:5173/health
 ```
 
-确认 `version` 恢复为 `1.0.7`，登录后台检查规则和订阅链接。
+Node + SQLite 演练中，保留完整旧 `_migrations` 记录的 1.0.x 来源库能直接启动 1.0.7，但旧程序会写入数据。beta 时期新建、缺少旧迁移记录的样本库启动失败。回退优先使用升级前副本。
 
 ### 2. Cloudflare Workers + D1 回滚
 
-1. **回退 Worker 代码到 1.0.7**：在 Cloudflare Dashboard → Worker → **Deployments** 中选择 **Rollback** 回到升级前的 1.0.7 版本，或在本地切回 `1.0.7` 后执行 `pnpm build && pnpm deploy`。
-2. **恢复数据库状态**（二选一）：
-   - **完整 SQL 恢复（推荐）**：新建一个干净的 D1 数据库，导入升级前保存的 SQL 备份：
-     ```bash
-     pnpm exec wrangler d1 execute <新数据库名> --remote --file=./backup-1.0.x.sql
-     ```
-     然后在 Worker **Settings → Bindings** 把 `DB` 切换到这个新数据库。
-   - **通过 JSON 备份恢复**：如果回退到 1.0.7 后后台能直接打开（1.1.0 升级不会删除 1.0.7 原有表），可以在 1.0.7 后台「设置」里导入升级前导出的 1.0.x `.json` 备份。
+1. 将升级前保留的 SQL 备份导入一个干净的 D1 数据库。下面的名称请换成实际新库名。
 
-> [!NOTE]
-> 1.1.0 导出的 `version: 2` JSON 备份无法直接导入回 1.0.7。建议把升级前导出的 1.0.x `.json` 备份、`.bak-1.0.x` 与 `backup-1.0.x.sql` 至少保留到稳定运行一段时间后再清理。
+   ```bash
+   pnpm exec wrangler d1 execute private-rules-restore --remote --file=./backup-1.0.x.sql
+   ```
+
+2. 准备对应的 1.0.7 Worker、恢复库的 `DB` 绑定及原有 Secrets。在隔离环境检查规则和订阅，再协调切换版本及绑定。
+
+本轮 beta.4 完整回退演练在 Node + SQLite 上进行。D1 的升级与回退需单独验证。
+
+只有 JSON 备份时，可在全新的 1.0.7 安装中先试导入。Node 演练中，仅含 1.0.7 支持的 10 种规则类型的备份成功恢复了规则和设置。包含 `PROCESS-NAME` 等 1.1 新类型的备份会被旧版拒绝。模板、发布和历史快照超出 1.0.7 的导入范围。具体见 [JSON 跨版本导入限制](./upgrade-1.1.0-beta.4.md#c-json-跨版本导入的限制)。

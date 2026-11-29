@@ -1,290 +1,225 @@
-# Private Rules 1.1.0-beta.4 升级与回退指南
+# Private Rules 1.1.0-beta.4 升级与回退指南（候选草案）
 
-本指南适用于把已有的 Private Rules 升级到 **`1.1.0-beta.4`**，覆盖三种部署方式：
+适用于 Docker Compose / Node.js + SQLite，以及 Cloudflare Workers + D1；来源版本可以是 1.0.x 或较早的 1.1.0 beta。
 
-- Docker Compose（Node.js + SQLite）
-- 直接运行 Node.js（`pnpm start`，SQLite）
-- Cloudflare Workers + D1
-
-> 本指南里的 `1.1.0-beta.4` 镜像标签 / git tag 以**实际发布结果**为准；如果还查不到该标签，说明发布流水线尚未产出它，请继续用 `:beta`，不要用 `:latest`（它仍指向 `1.0.7`）。
-
-来源版本可以是 `1.1.0-beta.1` / `beta.2` / `beta.3`，也可以是 `1.0.0`–`1.0.7`。从 1.0.x 直接升上来的通用背景（`.bak-1.0.x`、1.0.x 备份兼容性等）见 [1.0.x → 1.1.0 升级指南](./upgrade-1.1.0.md)，本指南只讲 beta.4 相关部分。本版改了什么见 [beta.4 更新说明](./release-notes-1.1.0-beta.4.md)。
-
----
+> **beta.4 尚未发布。** 下方标签和步骤供发布后使用；当前 `:beta` 仍是 beta.3，拉取它不会得到本地 beta.4 候选实现。`:latest` 仍是 1.0.7。发布前还需整合 G2、完成验证并更新版本号。
+>
+> 功能与兼容性边界见 [候选更新说明](./release-notes-1.1.0-beta.4.md)，1.0.x 背景见 [通用升级指南](./upgrade-1.1.0.md)。
 
 ## 先看这三条
 
-1. **beta.3 → beta.4 不会自动生成备份文件。** 自动的 `.bak-1.0.x` 只在「从 1.0.x 库升级」时生成（`src/data/migrate.ts` 的 `onBeforeLegacyUpgrade` 只在那条分支上调用）。从 beta.3 升上来请先自己备份数据库（下文有命令）。
-2. **迁移是单向前进的**：只会补表、补列、写数据，没有「向下」脚本。回退要靠在升级前保存的备份恢复数据库。
-3. **旧地址不用改**：`/rules/:file`、`/sub/:token/:file`、`/p/:slug/:file`、`/t/:token/:slug/:file` 全部不变。
+1. **升级前先备份。** Node / Docker 仅在识别到旧 1.0.x 数据库升级时自动生成 `.bak-1.0.x`，从 beta 数据库继续升级不会新生成这个文件。D1 不生成文件备份。
+2. **没有向下迁移脚本。** 恢复升级前数据库是推荐的回退方式。不要仅根据“上个版本是 beta.3”判断能否直接回到 1.0.7；关键是库最初的来源和旧迁移记录。
+3. **订阅地址不变，输出可能按兼容性规则变化。** 原规则集和发布链接无需重填；新增规则类型的过滤、内置来源变化等见更新说明。
 
----
+## 一、升级前备份
 
-## 一、升级前：把备份做实
+建议同时保存 JSON 配置备份与完整数据库副本，并记录当前版本、镜像标签 / 镜像 ID 或源码 commit。备份包含敏感配置，妥善限制访问，不提交仓库、不放公共目录。
 
-三选一或都做，建议至少做前两项。
+### JSON 配置备份
 
-### 1. 后台导出 JSON 备份（最简单，推荐都做）
+在当前版本的设置中导出备份。较早版本没有「包含历史快照」选项，按其现有导出方式操作。
 
-登录后台 → **设置 → 备份与恢复 → 导出配置备份**：
+beta.4 候选实现中：
 
-- 想连历史快照一起带走，勾上「包含历史快照」（默认不勾；「标记保留」和被发布引用的历史总会包含）。
-- 下载到的文件名是 `private-rules-backup-YYYY-MM-DD-HHmm.json`。
-- 这个备份**不含**机场流量缓存、拉取统计和节点订阅地址，这些本来就不属于配置。
+- 勾选「包含历史快照」会导出全部可导出的历史。
+- 不勾选时仅强制携带被发布引用的模板快照；仅被「标记保留」的其他快照不保证导出。保留标记只控制自动清理，不代表进入最小备份。
+- 不包含节点订阅地址、机场流量缓存和拉取统计。JSON 不能替代完整数据库备份，跨版本导入也不能保存所有历史语义。
 
-### 2. 备份数据库本体（回退时最可靠）
+### Docker：停止服务后保存完整 SQLite 文件组
 
-**Docker Compose**（先确认卷名，通常是 `<项目目录名>_private-rules-data`）：
+确认实际卷名和数据库文件名。下面假设卷为 `private-rules_private-rules-data`，数据库为 `private-rules.db`。把日期目录换成一个**尚不存在**的目录；创建失败就停止，不复用已有备份目录。
 
 ```bash
+# 先确认卷名，不要把示例名称直接当作实际名称
+docker volume ls
 docker compose stop private-rules
-docker volume ls | grep private-rules
 
-# 把数据库连同 -wal / -shm 一起复制到当前目录
+# 以下命令逐条确认成功后再继续
+mkdir -m 700 ./backup-before-beta4-YYYYMMDD
+
 docker run --rm \
-  -v private-rules_private-rules-data:/app/data \
-  -v "$PWD":/backup \
-  alpine sh -c 'cp -a /app/data/private-rules.db* /backup/ 2>/dev/null || true; ls -l /backup'
+  -v private-rules_private-rules-data:/app/data:ro \
+  -v "$PWD/backup-before-beta4-YYYYMMDD":/backup \
+  alpine sh -eu -c '
+    test -s /app/data/private-rules.db
+    cp -p /app/data/private-rules.db /backup/
+    for suffix in -wal -shm .bak-1.0.x; do
+      source="/app/data/private-rules.db$suffix"
+      if test -f "$source"; then cp -p "$source" /backup/; fi
+    done
+    test -s /backup/private-rules.db
+    ls -l /backup
+  '
 ```
 
-复制出来的文件请改名带日期（例如 `private-rules.db.bak-beta3`），避免和程序自动生成的 `.bak-1.0.x` 混淆。
+不要用 `|| true` 隐藏复制失败。保留数据库与可能存在的 `-wal` / `-shm` **原文件名及配套关系**；不要只改主文件名、却漏掉 sidecar。自动生成的 `.bak-1.0.x` 是 SQLite backup API 生成的独立快照，与这组手工冷备份分开保留。备份完成前不要启动写入该库的服务。
 
-**直接运行 Node.js**：先停进程，再把数据库文件和它的 `-wal` / `-shm` 一起复制走：
+### Node：同样先停服务
+
+假设 `DATABASE_PATH=/srv/private-rules/data/private-rules.db`，按实际路径调整：
 
 ```bash
-# 假设 DATABASE_PATH=/srv/private-rules/data/private-rules.db
-systemctl stop private-rules      # 或 Ctrl+C 停掉前台进程
-cp -a /srv/private-rules/data/private-rules.db* /srv/private-rules/backup-beta3/
+systemctl stop private-rules
+
+# 在停止写入的前提下执行；目录必须是新的
+sh -eu -c '
+  mkdir -m 700 /srv/private-rules/backup-before-beta4-YYYYMMDD
+  source=/srv/private-rules/data/private-rules.db
+  destination=/srv/private-rules/backup-before-beta4-YYYYMMDD
+  test -s "$source"
+  cp -p "$source" "$destination/"
+  for suffix in -wal -shm .bak-1.0.x; do
+    if test -f "$source$suffix"; then cp -p "$source$suffix" "$destination/"; fi
+  done
+  test -s "$destination/private-rules.db"
+'
 ```
 
-运行中直接 `cp` 一个正在写的 SQLite 文件可能拿到不一致的副本，所以要先停进程。
+运行中直接复制正在写入的 SQLite 文件可能得到不一致副本；如果用其他进程管理器，请先通过它停止该服务及其他数据库写入者。
 
-**Cloudflare Workers + D1**：D1 无法复制文件，只能导出 SQL：
+### Cloudflare Workers + D1
+
+D1 无法生成本地 `.bak-1.0.x`；升级前导出 SQL，并另外保留部署配置和原有 Secrets：
 
 ```bash
-pnpm exec wrangler d1 export private-rules-db --remote --output=./backup-beta3.sql
+pnpm exec wrangler d1 export private-rules-db --remote --output=./backup-before-beta4.sql
 ```
 
-> 如果你的 `wrangler.toml` 改过 `database_name`，把 `private-rules-db` 换成实际名称。确认文件非空再继续。
+数据库名称以实际配置为准；不要覆盖已有备份，确认导出成功且文件非空。恢复时使用干净数据库，不把整份 SQL 叠加到已迁移的库上。云端备份 / 恢复不在本次离线 Node 演练的验证范围内。
 
-### 3. 记下当前的版本号
+## 二、候选版本的迁移内容
 
-```bash
-curl -s https://<你的域名>/health
-```
+| 迁移                            | 内容                                                                 |
+| ------------------------------- | -------------------------------------------------------------------- |
+| `0004_blocks_and_snapshots.sql` | 节点池、内置改动、历史快照，回填旧模板版本及合法发布固定关系         |
+| 0004 后的应用层迁移             | 登记模板内联节点池，保留内联内容及局部标识，为受影响模板添加迁移历史 |
+| `0005_subscription_usage.sql`   | 机场流量 / 到期缓存、提醒台账和通知开关                              |
+| `0006_pull_stats.sql`           | 拉取计数、客户端类别记录及通知开关，不记录 IP、原始 UA、令牌         |
 
-把返回里的 `version`（应为 `1.1.0-beta.3`）记下来，回退时要靠它确认版本。
+Node 在启动时自动执行；Worker 在首次请求或定时触发时执行。已有迁移记录的步骤会跳过，可重复启动；没有向下迁移。内联池双写有助于兼容旧读取，但不保证跨版本编译输出全部不变。
 
----
+## 三、Docker Compose 升级（发布后）
 
-## 二、升级会执行什么
-
-beta.4 新增三个数据库迁移，都是「只追加、可重入」：已经执行过的会跳过（记录在 `_schema_migrations` 表），重复执行没有副作用。
-
-| 迁移                            | 内容                                                                       |
-| ------------------------------- | -------------------------------------------------------------------------- |
-| `0004_blocks_and_snapshots.sql` | 节点池、内置改动、历史快照三张表；旧版本记录转成历史；发布加固定的历史字段 |
-| `0005_subscription_usage.sql`   | 机场流量 / 到期缓存与提醒台账（不存订阅地址）；三个通知开关                |
-| `0006_pull_stats.sql`           | 按天 / 按链接 / 按客户端类型的拉取计数（不存 IP、UA、令牌）；一个通知开关  |
-
-`0004` 执行后还会跑一次应用层的一次性任务：把每个模板内联的节点池登记成可复用对象（与内置池相同的转成引用，其余按内容去重后建池），内联结果照旧保留，每个受影响的模板记一条「升级」历史。**模板输出不变**；这个任务对已经有节点池引用的模板会直接跳过，所以重复执行也安全。
-
-迁移执行时机：
-
-- **Docker / Node**：进程启动时自动执行（`src/runtimes/node.ts`）。
-- **Cloudflare Workers + D1**：部署后第一次 HTTP 请求或 Cron 触发时自动执行（`src/runtimes/worker.ts` 的 `ensureDatabaseMigrated`）。
-
----
-
-## 三、Docker Compose 升级步骤
-
-1. **只在 `docker-compose.yml` 改 `image` 这一行**（其他内容都不用动）：
+1. 完成备份，保留现有数据卷和加密密钥配置。只修改镜像标签，其他现有 Compose 配置通常无需变化：
 
    ```yaml
    image: cyclince/private-rules:1.1.0-beta.4
-   # 或者跟随测试通道：cyclince/private-rules:beta
    ```
 
-   `:latest` 仍指向 `1.0.7`，不要为了升级改成 `:latest`。
-
-2. **拉取并重建**（不要加 `-v`，否则会删掉数据卷）：
+2. 拉取并重建，不删除数据卷（不要执行 `docker compose down -v`）：
 
    ```bash
    docker compose pull
    docker compose up -d
-   ```
-
-3. **看日志与健康状态**：
-
-   ```bash
    docker compose ps
    docker compose logs --tail=100 private-rules
    curl -s http://127.0.0.1:5173/health
    ```
 
-   期望：`"ok": true`、`"database": "ok"`，`version` 与镜像标签对应的版本一致（beta.4 的版本号在打包时随 `package.json` 更新；如果这里显示的仍是 `1.1.0-beta.3`，说明镜像没换成功，先别继续）。
+3. 确认健康结果 `ok: true`、`database: ok`，且没有迁移错误。**正式发布后**版本号应匹配发布说明；当前未发布开发构建仍标为 beta.3，不能单凭该字段判断代码有没有更新。
 
-4. **打开后台抽查**：
-
-   - 概览：8 张卡片是否都在（我的发布、机场订阅健康、节点分布、规则集规模、模板、待处理、快速开始、拉取动态）。
-   - 配置模板 → 节点池：出现内置池列表和「我的改动」。
-   - 任选一个模板 → 历史：能看到按时间排的记录，包含一条 reason 为「升级」的条目。
-   - 发布中心：旧链接都在，复制出来的地址与升级前一致。
-   - 客户端：随便找一个已配置的客户端刷新一次订阅，确认能正常下载（规则类型过滤会让部分客户端的文件变短，这是本版有意的变化）。
-
-5. **没有手动设置 `SESSION_SECRET` 时**，首次启动仍会打印「已自动生成加密密钥，备份时请连同数据目录一起备份」之类的提示，照旧即可。
-
----
-
-## 四、直接运行 Node.js 升级步骤
-
-1. **停进程**（按你实际的托管方式）：
+   如需确认运行容器实际使用的镜像，可在 Compose 目录查看镜像 ID（不是把 `compose ps` 当作 digest）：
 
    ```bash
-   systemctl stop private-rules
+   docker compose images private-rules
    ```
 
-2. **备份数据库**（见上文「备份数据库本体」）。
+   本地源码构建另记录 `git rev-parse HEAD`。当前启动日志没有保证打印构建 commit，不要寻找不存在的字段。
 
-3. **更新代码并构建**：
+4. 登录后台，抽查原规则集、排序和访问标记、模板节点池、已有历史、发布链接；选择一个实际客户端刷新订阅。只对受迁移影响的模板预期新增迁移历史，不要求每个模板都有同一条记录。
 
-   ```bash
-   cd /path/to/private-rules
-   git fetch --tags
-   git checkout v1.1.0-beta.4        # 或对应的发布分支/提交（tag 在发布后才有）
-   pnpm install --frozen-lockfile
-   pnpm build
-   ```
+未设置 `SESSION_SECRET` 时继续使用库内持久密钥；只有需要首次生成时才会出现生成提醒。
 
-4. **可选：先手动跑一次迁移再启动**（想在启动前看到迁移结果时用，需要设置 `DATABASE_PATH`）：
+## 四、Node.js 升级（发布后）
 
-   ```bash
-   DATABASE_PATH=/srv/private-rules/data/private-rules.db pnpm db:migrate:node
-   ```
-
-   输出会是 `[db:migrate:node] applied 0004_blocks_and_snapshots.sql, …` 或 `already up to date`。即使跳过这一步，启动时也会自动迁移。
-
-5. **启动并验证**：
-
-   ```bash
-   systemctl start private-rules
-   curl -s http://127.0.0.1:5173/health
-   ```
-
-   检查项与 Docker 的第 4 步相同。
-
----
-
-## 五、Cloudflare Workers + D1 升级步骤
-
-### 1. 导出 D1 备份（必做）
+停服务并完成冷备份后，使用已发布 tag：
 
 ```bash
-pnpm exec wrangler d1 export private-rules-db --remote --output=./backup-beta3.sql
+cd /path/to/private-rules
+git fetch --tags
+git checkout v1.1.0-beta.4
+pnpm install --frozen-lockfile
+pnpm build
 ```
 
-### 2. 部署新版本
+可选：启动前手动执行迁移（路径按实际配置）：
 
-- **Workers Builds（Fork 自动部署）**：把仓库同步到目标分支或 Tag，等自动构建部署完成（构建 `pnpm build`，部署 `pnpm deploy`）。
-- **本地 Wrangler 部署**：
+```bash
+DATABASE_PATH=/srv/private-rules/data/private-rules.db pnpm db:migrate:node
+```
 
-  ```bash
-  pnpm install --frozen-lockfile
-  pnpm build
-  pnpm deploy
-  ```
+迁移失败时停止，不继续启动或删库。跳过手动步骤也会在启动时自动迁移。恢复服务后按 Docker 的健康和界面清单检查：
 
-环境变量与 Secrets 不需要改动；`SESSION_SECRET` 留空时继续用数据库里已持久化的那一个。
+```bash
+systemctl start private-rules
+curl -s http://127.0.0.1:5173/health
+```
 
-### 3. 触发迁移并验证
+## 五、Cloudflare Workers + D1 升级（发布后）
 
-- 部署后打开一次站点（第一次请求会触发迁移），或手动执行：
+先导出 D1，再同步到实际发布的 tag / commit。Workers Builds 可按原配置构建部署；本地方式为：
 
-  ```bash
-  pnpm db:migrate:remote
-  ```
+```bash
+pnpm install --frozen-lockfile
+pnpm build
+pnpm deploy
+```
 
-- 访问 `https://<你的域名>/health`，确认 `"ok": true`、`"database": "ok"`、版本号正确。
-- 登录 `/admin`，按 Docker 第 4 步的清单抽查。D1 上的一次性节点池任务与 Node 走同一套逻辑。
+首次请求或定时触发会运行自动迁移。手动 `pnpm db:migrate:remote` 是另外一条迁移路径，涉及真实远程库，务必先备份；它不等同于已验证本轮完整 Worker 升级流程。
 
----
+访问 `/health` 并核对部署版本，在 Dashboard 的 Deployments 中确认实际部署，再检查规则、模板和发布。保持原来的环境变量、Secrets 与数据库绑定，不要随意更换 `SESSION_SECRET`。
+
+**验证状态**：本轮有 D1 / Miniflare 集成测试，但尚未完成对应的完整 Worker 升级与回退演练，更不是生产 Cloudflare 环境已验收。
 
 ## 六、回退
 
-> 回退前请先在副本上演练。beta.4 的表结构是「只加不减」，旧版本代码通常能忽略新增的表和列，但这不是已经验证过的结论（见更新说明里的「待演练确认」）。
+**先保留升级前备份，再考虑回退。** 请勿覆盖唯一现用数据库或唯一备份。Node 演练结论仅覆盖构造的样本；下列推荐恢复方式不能省掉停服务、保留现状和密钥配置这几步。
 
-### A. 回退到 `1.1.0-beta.3`
+### A. 回到 beta.3：推荐恢复升级前副本
 
-1. **停服务**，然后用第一节备份的数据库副本覆盖回去（Docker 用数据卷里的文件；Node 用 `DATABASE_PATH` 指向的文件；D1 用 `wrangler d1 execute --file=./backup-beta3.sql` 导入到一个干净库后切换绑定）。
+1. 停止服务及其他写入者；按第一节的方法，把现在的 beta.4 数据库完整文件组另存到新的 `backup-before-rollback-YYYYMMDD` 目录。
+2. 确认升级前备份存在、可读且非空。恢复主数据库及**该份备份自己的**同名 `-wal` / `-shm`；不能保留当前库的 sidecar 混用，也不能只复制备份主文件后丢弃它的 WAL。建议先在隔离目录或新数据卷演练恢复，再切换服务使用它。保持原文件权限和数据库路径配置。
+3. Docker 镜像改回 `cyclince/private-rules:1.1.0-beta.3`，然后拉取、启动；Node 切回对应代码重新构建。不要删除保存 beta.4 状态的副本。
+4. 检查健康、规则、模板、固定发布和加密节点订阅。JSON 备份不含订阅地址，不能替代这一数据库恢复过程。
 
-   Docker 恢复示例：
+Workers 回退时，应先把升级前 SQL 导入一个干净 D1 库，准备对应旧代码和原 Secrets，再协调切换版本与绑定；避免旧代码在原 beta.4 库上继续写入。具体切换步骤应先在隔离环境演练，不能仅凭 Node 结果保证 D1。
 
-   ```bash
-   docker compose stop private-rules
-   docker run --rm \
-     -v private-rules_private-rules-data:/app/data \
-     -v "$PWD":/backup \
-     alpine sh -c 'cp /backup/private-rules.db.bak-beta3 /app/data/private-rules.db && rm -f /app/data/private-rules.db-wal /app/data/private-rules.db-shm'
-   ```
+**只换 beta.3 代码、不恢复数据库的样本结果**：beta.3 可启动，新表保留。但发布按旧 `template_versions` 读取，beta.4 的模板修改与快照固定不生效，时间戳可能变化。beta.4 新建模板等未测状态不能据此保证正常；推荐仍用升级前副本。
 
-2. **把镜像标签改回 `cyclince/private-rules:1.1.0-beta.3`**，`docker compose pull && docker compose up -d`；Workers 在 Dashboard → Deployments 里 Rollback，或本地切回 tag 后 `pnpm build && pnpm deploy`。
-3. `curl /health` 确认版本回到 `1.1.0-beta.3`，登录后台确认规则、模板、发布都正常。
+### B. 回到 1.0.7：按数据库最初来源区分
 
-**回退后哪些数据还在、哪些被忽略**（按代码与迁移的实际情况；数据不会因为回退被删除）：
+离线 Node 演练发现：
 
-| 数据                               | 回退到 beta.3 后                                                             |
-| ---------------------------------- | ---------------------------------------------------------------------------- |
-| 规则、规则集、来源、设置           | 都在，正常读写                                                               |
-| 模板内容与输出                     | 都在，输出一致（模板同时写入了内联节点池，beta.3 只读内联部分）              |
-| 节点池列表、内置「我的改动」、历史 | 不显示（表还在，再升级回来还能看到）                                         |
-| beta.4 期间保存的模板「版本」      | beta.3 的版本列表里看不到（beta.4 不再写 `template_versions`，该表只读保留） |
-| beta.4 里固定到历史快照的发布      | 会变成跟随最新模板（beta.3 只认旧的 `pinned_version`）                       |
-| 机场流量 / 到期、拉取统计          | 不显示（表还在，再升级回来继续累积；这两类数据本来也不进备份）               |
-| 新增的表和列                       | 保留。「beta.3 直接在 beta.4 的库上跑」是否完全无副作用，**待演练确认**      |
+- **来自 1.0.x 且保留完整 `_migrations` 记录**的库，直接换旧代码能启动，但有重建旧表等副作用。即使中间经过 beta.3，这一来源也不等于 beta 新库。
+- **beta 时期新建且缺少完整旧迁移记录**的库，直接运行 1.0.7 会报 `duplicate column name: public_links_enabled`。失败前已创建旧迁移表并写入一条记录，因此不要用唯一现用库尝试。
 
-### B. 回退到 `1.0.7`
+推荐路径：
 
-1. 停服务，恢复升级到 1.1.0 之前的数据库：用当时的 `.bak-1.0.x`、或者升级前备份的 1.0.x 数据库文件 / `backup-1.0.x.sql`。
-2. 镜像标签改回 `cyclince/private-rules:1.0.7`（`:latest` 也指向它）。
-3. 如果手里只有 JSON 备份：必须用**升级前导出的 1.0.x 备份**，1.1 导出的备份不能导入 1.0.7。
+1. 停服务，完整另存当前状态。
+2. 有 1.0.x 升级前数据库副本时，按上节的完整文件组规则恢复；有自动 `.bak-1.0.x` 时，它是独立快照，可以在隔离目录复制为数据库主文件验证，**不要搭配现用库的 WAL / SHM**。确认后再切换服务。
+3. 使用 1.0.7 代码或 `cyclince/private-rules:1.0.7` 镜像，检查旧规则与订阅。D1 对应恢复升级前 SQL 到干净库并协调旧代码 / 绑定，仍需单独演练。
+4. **没有 1.0.x 数据库副本也不是要求找一个不存在的 `.bak-1.0.x`**：可在全新 1.0.7 安装中，先演练导入有效的、仅含旧类型的 JSON 配置备份，限制如下。
 
-直接从 beta.4 退到 1.0.7 的表现（不做数据库恢复、只换代码）**待演练确认**，请在一份副本上试过再用。
+### C. JSON 跨版本导入的限制
 
----
+| 导入目标          | Node + SQLite 样本结果                                                                                                                                     |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| beta.3            | 导入成功，但独立节点池、内置改动、历史快照不会导入。只按备份时当前模板重建一条版本；样本所有发布，包括原固定发布，都变成该当前模板内容，旧历史固定语义丢失 |
+| 1.0.7：仅旧类型   | 可恢复规则和设置；模板、发布、节点池、内置改动、历史及固定关系不导入                                                                                       |
+| 1.0.7：含新增类型 | HTTP 400 拒绝并列出类型；演练空库保持未导入状态。优先使用升级前有效备份，不能把新类型随意改名伪装成旧类型                                                  |
 
-## 七、环境变量（沿用现有说明，无需改动）
+1.0.7 接受的 10 类型为 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`IP-CIDR`、`SRC-IP-CIDR`、`IP-ASN`、`DST-PORT`、`SRC-PORT`、`GEOSITE`、`GEOIP`。1.1 新增的 `PROCESS-NAME`、`DOMAIN-REGEX`、`URL-REGEX`、`USER-AGENT`、`NETWORK` 不被其备份校验接受。
 
-beta.4 没有新增必填环境变量，也没有改名。下面这些保持原样即可：
+1.0.7 没有 `/api/backup/validate`，通过其设置页面或 `PUT /api/data` 导入；请用临时空安装验证，不直接覆盖唯一在用库。类型满足条件不代表任意损坏或不符合旧格式的 JSON 都能导入。
 
-| 环境变量                     | 默认值                                 | 说明                                                                                                                                                                                                                          |
-| ---------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SESSION_SECRET`             | 留空时自动生成并持久化                 | 会话签名与节点订阅 AES-256-GCM 加密密钥。手动设置时生产环境至少 **32 个字符**（推荐 `openssl rand -hex 32`）。**设置或更换该值会让现有登录失效，已保存的节点订阅也需要重新填写**；留空时备份请连同数据目录（或 D1）一起备份。 |
-| `LOG_LEVEL`                  | `info`                                 | `debug` / `info` / `warn` / `error`                                                                                                                                                                                           |
-| `SCHEDULER_ENABLED`          | `true`                                 | Node / Docker 是否启用内置定时同步与会话清理                                                                                                                                                                                  |
-| `SCHEDULER_INTERVAL_SECONDS` | `60`                                   | 定时任务轮询间隔（秒，`1`–`86400`）                                                                                                                                                                                           |
-| `TELEGRAM_WEBHOOK_SECRET`    | 留空时自动生成并持久化                 | 自定义 Telegram Webhook 校验密钥                                                                                                                                                                                              |
-| `DATABASE_PATH`              | `/app/data/private-rules.db`           | Node / Docker 的 SQLite 路径                                                                                                                                                                                                  |
-| `HOST` / `PORT`              | `0.0.0.0` / `5173`                     | 监听地址与端口                                                                                                                                                                                                                |
-| `TRUST_PROXY`                | `true`（Compose）/ `false`（直接运行） | 仅在可信反向代理后设为 `true`                                                                                                                                                                                                 |
+## 七、环境与常见问题
 
----
+- **密钥**：未显式设置 `SESSION_SECRET` 时复用数据库中的自动密钥。显式生产密钥仍须至少 32 字符，升级 / 回退保持原值；更换密钥会影响登录和节点订阅解密。
+- **没有 `.bak-1.0.x`**：beta 新库 / 后续 beta 升级不生成，D1 也不生成；使用自己保存的数据库或 SQL 副本。
+- **文件变短**：候选 beta.4 仅对新增 5 类型按客户端过滤；旧 10 类型按各自 1.0.7 格式化行为保留，不是每种类型都对所有客户端输出。请查看兼容性报告并做真机验证。
+- **没有流量 / 到期**：机场需要返回 `subscription-userinfo`，否则不会显示；它不是客户端实时流量统计。
+- **没有最后拉取**：统计从本版开始积累，仅计 200 / 304，保留 30 天。
+- **迁移失败**：保持备份，记录迁移名和脱敏后的错误信息，不直接删库，也不把反复重试当作修复。
 
-## 八、升级后常见问题
-
-**Q：日志里没有出现 `.bak-1.0.x`，是不是没备份？**
-A：那是 1.0.x 升级专用的自动备份。从 beta.3 升上来不会生成，属于正常；请用第一节里你自己做的备份。
-
-**Q：概览里机场卡片的流量条和到期日不见了？**
-A：这两项只在机场返回 `subscription-userinfo` 响应头时显示（上传、下载、总量、到期）。机场不提供就没有，不是升级故障；同步一次机场订阅后会重新读取。
-
-**Q：发布中心每条链接下面的「最后拉取」一直显示「还没有拉取记录」？**
-A：拉取统计从本版才开始记，而且只算成功拉取（200 / 304）；客户端下次定时更新后才会出现。计数保留 30 天。
-
-**Q：规则集文件比 beta.3 小了一截？**
-A：本版按客户端能力过滤了不支持的规则类型（例如 Shadowrocket、Loon、Quantumult X、sing-box 不再收到 `PROCESS-NAME`）。这是有意的变化，详情见更新说明「有意的行为变化」第 1 条；规则集详情页会列出「订阅输出中被跳过」。
-
-**Q：恢复备份后流量 / 拉取统计没了？**
-A：这两类数据不在备份里（备份只含设置、规则、卡片、模板、发布、节点池、内置改动和可选的历史快照）。恢复后等下一次同步和客户端拉取即可重新累积。
-
-**Q：Node 启动时报迁移失败？**
-A：先看日志里的迁移名和 SQL 错误。数据库已备份的前提下，可以重试启动（迁移可重入）；仍失败请把日志贴到 issue 里，不要直接删库。
+本轮 Node 样本已覆盖自动 / 手动升级、两种旧版回退、JSON 跨版本导入和重复启动；W15-fix3 后 1.0.7 的 90 个样本响应无差异，但未覆盖上游来源换代。G2 整合后仍需重跑，完整 D1 演练与真机验收仍待完成。
