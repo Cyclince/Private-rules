@@ -807,6 +807,7 @@ export async function restoreTemplateVersion(
     existingBody: existing.baseBody,
     hints: { slug: existing.slug },
     timestamp,
+    preserveSnapshotPoolContent: true,
   });
 
   await repos.templates.saveSnapshotState({

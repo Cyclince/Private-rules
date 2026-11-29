@@ -432,6 +432,21 @@ function sameStringArray(a?: readonly string[], b?: readonly string[]): boolean 
   return a.every((item, idx) => item === b[idx]);
 }
 
+/** Builds the persisted `node_pools` body payload for a template-level `NodePool`. */
+function nodePoolBodyFromNodePool(pool: NodePool): NodePoolBody {
+  return {
+    sources: pool.sources,
+    ...(pool.include ? { include: pool.include } : {}),
+    ...(pool.exclude ? { exclude: pool.exclude } : {}),
+    ...(pool.region ? { region: pool.region } : {}),
+    kind: pool.kind,
+    type: pool.type,
+    ...(pool.members ? { members: pool.members } : {}),
+    ...(pool.test ? { test: pool.test } : {}),
+    hidden: pool.hidden ?? true,
+  };
+}
+
 /**
  * Prepares a `TemplateBody` for persistence with dual-write (`poolRefs` + resolved inline `pools`):
  * - If `poolRefs` is provided and authoritative (created with `poolRefs` or `poolRefs` changed / `pools` unchanged),
@@ -439,6 +454,11 @@ function sameStringArray(a?: readonly string[], b?: readonly string[]): boolean 
  * - Otherwise (e.g. `quickCreateTemplate`, `patchSimpleTemplateView`, `importTemplate`, or inline `pools` edits),
  *   syncs `poolRefs` from `pools` by matching built-in pools (`builtin:<key>`) and deduplicating/creating
  *   `node_pools` rows while preserving inline `pools`.
+ *
+ * `preserveSnapshotPoolContent` is a restore-only mode (snapshot / version restore): a `poolRefs` entry is
+ * reused only when the referenced pool still holds the content recorded in the snapshot's inline `pools`.
+ * Otherwise the snapshot content is matched to (or materialised as) a row of identical content, so resolving
+ * the restored `poolRefs` never silently swaps in a pool that was edited after the snapshot was taken.
  */
 export async function prepareTemplatePoolsForSave(
   env: Env,
@@ -449,6 +469,8 @@ export async function prepareTemplatePoolsForSave(
     /** When supplied, new `node_pools` INSERT statements are appended here instead of running immediately. */
     batchPoolStatements?: DatabaseStatement[];
     timestamp?: string;
+    /** Restore-only: keep the inline pool content recorded in the snapshot instead of the current pool rows. */
+    preserveSnapshotPoolContent?: boolean;
   } = {},
 ): Promise<TemplateBody> {
   const repos = createRepositories(env.DB);
@@ -456,6 +478,7 @@ export async function prepareTemplatePoolsForSave(
   const lookupEffectiveBuiltin = (key: string) => effectiveBuiltins.byKey.get(key);
   const normalized = migrateTemplateBody(inputBody, options.hints);
   const existingBody = options.existingBody;
+  const timestamp = options.timestamp ?? now();
 
   const hasPoolRefs = Array.isArray(inputBody.poolRefs);
   const poolRefsChanged = hasPoolRefs && !sameStringArray(inputBody.poolRefs, existingBody?.poolRefs);
@@ -477,45 +500,130 @@ export async function prepareTemplatePoolsForSave(
       }
     }
     const customRows = customIds.length > 0 ? await repos.nodePools.findByIds(customIds) : [];
-    const customPoolsById = new Map<string, NodePoolRecord>(customRows.map((row) => [row.id, row]));
+    const resolvedCustomPoolsById = new Map<string, NodePoolRecord>(customRows.map((row) => [row.id, row]));
     for (const customId of customIds) {
-      if (!customPoolsById.has(customId)) {
+      if (!resolvedCustomPoolsById.has(customId)) {
         throw new AppError('VALIDATION_FAILED', `引用的节点池不存在：${customId}`);
       }
     }
 
     const rawLocalIds = inputBody.poolLocalIds;
-    const cleanLocalIds: Record<string, string> = {};
-    if (rawLocalIds) {
+    const inlinePools = normalized.pools ?? [];
+    const localIds: Record<string, string> = {};
+    let nextRefs: string[] = [...refs];
+
+    if (options.preserveSnapshotPoolContent) {
+      let knownPoolsCache: { takenSlugs: Set<string>; byFingerprint: Map<string, NodePoolRecord> } | null = null;
+      /** Returns a `node_pools` row id whose content equals `pool`, creating the row when needed. */
+      const materializeSnapshotPool = async (pool: NodePool): Promise<string> => {
+        if (!knownPoolsCache) {
+          const knownPools = await repos.nodePools.listAll();
+          const byFingerprint = new Map<string, NodePoolRecord>();
+          for (const item of knownPools) {
+            const knownFp = canonicalPoolFingerprint(item);
+            if (!byFingerprint.has(knownFp)) {
+              byFingerprint.set(knownFp, item);
+            }
+          }
+          knownPoolsCache = {
+            takenSlugs: new Set(knownPools.map((item) => item.slug.toLowerCase())),
+            byFingerprint,
+          };
+        }
+        const { takenSlugs, byFingerprint } = knownPoolsCache;
+        const fp = canonicalPoolFingerprint(pool);
+        const matched = byFingerprint.get(fp);
+        if (matched) {
+          resolvedCustomPoolsById.set(matched.id, matched);
+          return matched.id;
+        }
+        const newPoolId = id('pool');
+        const newSlug = allocateUniquePoolSlug(pool.name, takenSlugs);
+        const bodyPayload = nodePoolBodyFromNodePool(pool);
+        const rowInput = {
+          id: newPoolId,
+          slug: newSlug,
+          name: pool.name,
+          icon: pool.icon ?? null,
+          body: serializeNodePoolBody(bodyPayload),
+          origin: 'user' as const,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        };
+        if (options.batchPoolStatements) {
+          options.batchPoolStatements.push(repos.nodePools.buildInsertStatement(rowInput));
+        } else {
+          await repos.nodePools.create(rowInput);
+        }
+        const createdRow: NodePoolRecord = {
+          id: newPoolId,
+          slug: newSlug,
+          name: pool.name,
+          ...(pool.icon ? { icon: pool.icon } : {}),
+          ...bodyPayload,
+          origin: 'user',
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        };
+        byFingerprint.set(fp, createdRow);
+        resolvedCustomPoolsById.set(newPoolId, createdRow);
+        return newPoolId;
+      };
+
+      nextRefs = [];
+      for (let index = 0; index < refs.length; index += 1) {
+        const ref = refs[index];
+        const inline = inlinePools[index];
+        const builtinKey = parseBuiltinPoolRef(ref);
+        let targetRef = ref;
+        if (builtinKey) {
+          const builtin = lookupEffectiveBuiltin(builtinKey);
+          if (builtin && inline && canonicalPoolFingerprint(inline) !== canonicalPoolFingerprint(builtin)) {
+            targetRef = await materializeSnapshotPool(inline);
+          }
+        } else if (inline) {
+          const row = resolvedCustomPoolsById.get(ref);
+          if (row && canonicalPoolFingerprint(inline) !== canonicalPoolFingerprint(row)) {
+            targetRef = await materializeSnapshotPool(inline);
+          }
+        }
+        nextRefs.push(targetRef);
+        const inlineLocalId = inline ? inline.id : (rawLocalIds?.[ref] ?? undefined);
+        if (inlineLocalId && inlineLocalId !== targetRef && localIds[targetRef] === undefined) {
+          localIds[targetRef] = inlineLocalId;
+        }
+      }
+    } else if (rawLocalIds) {
       for (const ref of refs) {
         const localId = rawLocalIds[ref];
         if (!localId) continue;
         if (isBuiltinPoolRef(ref)) {
           const builtin = lookupEffectiveBuiltin(parseBuiltinPoolRef(ref)!);
           if (builtin && localId !== builtin.id) {
-            cleanLocalIds[ref] = localId;
+            localIds[ref] = localId;
           }
         } else if (localId !== ref) {
-          cleanLocalIds[ref] = localId;
+          localIds[ref] = localId;
         }
       }
     }
 
     const resolvedPools = resolvePoolsFromRefs({
-      poolRefs: refs,
-      poolLocalIds: Object.keys(cleanLocalIds).length > 0 ? cleanLocalIds : undefined,
-      customPoolsById,
-      fallbackInlinePools: normalized.pools,
+      poolRefs: nextRefs,
+      poolLocalIds: Object.keys(localIds).length > 0 ? localIds : undefined,
+      customPoolsById: resolvedCustomPoolsById,
+      fallbackInlinePools: inlinePools,
       lookupBuiltinPool: lookupEffectiveBuiltin,
     });
 
     const nextBody: TemplateBody = {
       ...normalized,
-      poolRefs: [...refs],
-      ...(Object.keys(cleanLocalIds).length > 0 ? { poolLocalIds: cleanLocalIds } : {}),
+      poolRefs: nextRefs,
       pools: resolvedPools,
     };
-    if (Object.keys(cleanLocalIds).length === 0) {
+    if (Object.keys(localIds).length > 0) {
+      nextBody.poolLocalIds = localIds;
+    } else {
       delete nextBody.poolLocalIds;
     }
     return nextBody;
@@ -542,7 +650,6 @@ export async function prepareTemplatePoolsForSave(
     }
   }
 
-  const timestamp = options.timestamp ?? now();
   const poolRefs: string[] = [];
   const poolLocalIds: Record<string, string> = {};
 
@@ -571,17 +678,7 @@ export async function prepareTemplatePoolsForSave(
     if (!targetPool) {
       const newPoolId = id('pool');
       const newSlug = allocateUniquePoolSlug(pool.name, takenSlugs);
-      const bodyPayload: NodePoolBody = {
-        sources: pool.sources,
-        ...(pool.include ? { include: pool.include } : {}),
-        ...(pool.exclude ? { exclude: pool.exclude } : {}),
-        ...(pool.region ? { region: pool.region } : {}),
-        kind: pool.kind,
-        type: pool.type,
-        ...(pool.members ? { members: pool.members } : {}),
-        ...(pool.test ? { test: pool.test } : {}),
-        hidden: pool.hidden ?? true,
-      };
+      const bodyPayload = nodePoolBodyFromNodePool(pool);
       const rowInput = {
         id: newPoolId,
         slug: newSlug,

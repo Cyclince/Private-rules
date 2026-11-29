@@ -6,7 +6,15 @@ import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { getBackupData, importRulesData } from '../../src/application/backup';
 import type { DatabasePort } from '../../src/application/ports/database';
-import { createTemplate, getTemplateById, previewTemplateById, updateTemplate } from '../../src/application/templates';
+import { createPool, updatePool } from '../../src/application/pools';
+import { listSnapshots, restoreSnapshot } from '../../src/application/snapshots';
+import {
+  createTemplate,
+  getTemplateById,
+  previewTemplateById,
+  restoreTemplateVersion,
+  updateTemplate,
+} from '../../src/application/templates';
 import { loadCachedIconPackEntries } from '../../src/application/templates';
 import { ALL_AUTO_POOL, BUILTIN_CARDS, BUILTIN_CATALOG, REGION_POOLS } from '../../src/builtin';
 import { migrateDatabase, migrateTemplateInlinePools } from '../../src/data/migrate';
@@ -28,6 +36,24 @@ import type { Env } from '../../src/types';
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const ORIGIN = 'https://rules.example.com';
+
+/** Template body whose single custom pool lives in `poolId` (order mirrors `poolRefs`). */
+function snapshotDriftBaseBody(poolId: string): TemplateBody {
+  return {
+    slots: [{ id: 'slot-main', name: '主力订阅', excludeInfo: true, udp: true }],
+    poolRefs: [poolId, 'builtin:all-auto'],
+    cards: [
+      { cardId: 'auto-select', enabled: true },
+      { cardId: 'proxy-select', enabled: true },
+      { cardId: 'domestic-direct', enabled: true, overrides: { group: { candidates: [{ kind: 'pool', poolId }] } } },
+    ],
+    groupMode: 'select',
+    final: { kind: 'pool', poolId },
+    output: 'full',
+    dns: { mode: 'fake-ip' },
+    modules: [],
+  };
+}
 
 function buildTelegramInitData(botToken: string, userId: number, authDate: number): string {
   const params = new URLSearchParams({
@@ -438,6 +464,208 @@ function runNodePoolsSuite(
         expect(matchLine).toBeDefined();
         expect(matchLine).toContain('香港专线');
         expect(matchLine).not.toMatch(/MATCH,\s*DIRECT\b/);
+      } finally {
+        await close();
+      }
+    });
+
+    it('restores a template snapshot with the pool content recorded at snapshot time after the referenced pool was edited', async () => {
+      const { database, close } = await setupFreshDb();
+      try {
+        if (runtimeName === 'sqlite') {
+          await migrateSqliteDatabase(database as SqliteDatabaseAdapter);
+        } else {
+          await migrateDatabase(database);
+        }
+        const env = makeEnv(database, runtimeName === 'sqlite' ? 'node' : 'cloudflare');
+        const countPoolRows = async () =>
+          (await database.prepare('SELECT COUNT(*) AS c FROM node_pools').first<{ c: number }>())!.c;
+
+        const poolA = await createPool(env, {
+          name: '快照专线',
+          icon: '🚄',
+          sources: 'all',
+          include: 'IPLC',
+          kind: 'trait',
+          type: 'url-test',
+          hidden: false,
+        });
+        const poolB = await createPool(env, {
+          name: '当前专线',
+          icon: '⚡',
+          sources: 'all',
+          include: 'IEPL',
+          kind: 'trait',
+          type: 'url-test',
+          hidden: false,
+        });
+
+        const created = await createTemplate(env, {
+          name: `Snapshot Pool Drift ${runtimeName}`,
+          slug: `snapshot-pool-drift-${runtimeName}`,
+          baseBody: snapshotDriftBaseBody(poolA.id),
+        });
+        const initialSnapshotId = (await listSnapshots(env, 'template', created.template.id)).find(
+          (item) => item.summary === '初始创建',
+        )!.id;
+        expect(await countPoolRows()).toBe(2);
+
+        // Regression: restoring a snapshot whose pools still match the current rows reuses them.
+        const noopRestore = await restoreSnapshot(env, initialSnapshotId);
+        expect(noopRestore.restored).toBe(true);
+        expect(await countPoolRows()).toBe(2);
+        expect((await getTemplateById(env, created.template.id)).template.baseBody.poolRefs).toEqual([
+          poolA.id,
+          'builtin:all-auto',
+        ]);
+
+        // Switch the template to another pool, then edit the originally snapshotted pool elsewhere.
+        await updateTemplate(env, created.template.id, { baseBody: snapshotDriftBaseBody(poolB.id) });
+        await updatePool(env, poolA.id, { include: 'IEPL' });
+        expect(
+          (await getTemplateById(env, created.template.id)).template.baseBody.pools?.find(
+            (pool) => pool.id === poolB.id,
+          )?.include,
+        ).toBe('IEPL');
+
+        const restored = await restoreSnapshot(env, initialSnapshotId);
+        expect(restored.restored).toBe(true);
+
+        const afterRestore = await getTemplateById(env, created.template.id);
+        const restoredPool = afterRestore.template.baseBody.pools?.find((pool) => pool.name === '快照专线');
+        // The restored template resolves to the snapshot content (`IPLC`), not the later edit (`IEPL`).
+        expect(restoredPool?.include).toBe('IPLC');
+        expect(restoredPool?.id).toBe(poolA.id);
+
+        const restoredRef = afterRestore.template.baseBody.poolRefs?.[0];
+        expect(restoredRef).toBeTruthy();
+        const restoredRow = await database
+          .prepare('SELECT body FROM node_pools WHERE id = ?')
+          .bind(restoredRef)
+          .first<{ body: string }>();
+        expect(restoredRow).not.toBeNull();
+        expect((JSON.parse(restoredRow!.body) as { include?: string }).include).toBe('IPLC');
+
+        // Only the restoring template changes: the pool edited after the snapshot keeps its new content.
+        expect(restoredRef).not.toBe(poolA.id);
+        const editedRow = await database
+          .prepare('SELECT body FROM node_pools WHERE id = ?')
+          .bind(poolA.id)
+          .first<{ body: string }>();
+        expect((JSON.parse(editedRow!.body) as { include?: string }).include).toBe('IEPL');
+
+        // Preview resolves every restored ref and still applies the snapshot filter.
+        const preview = await previewTemplateById(env, created.template.id, { client: 'mihomo', baseUrl: ORIGIN });
+        expect(preview.content).toContain('快照专线');
+        expect(preview.content).toContain('IPLC');
+        expect(preview.content).not.toContain('IEPL');
+
+        // Restoring the same snapshot again matches the materialised row: no extra pool rows.
+        const rowsAfterRestore = await countPoolRows();
+        await restoreSnapshot(env, initialSnapshotId);
+        expect(await countPoolRows()).toBe(rowsAfterRestore);
+        expect((await getTemplateById(env, created.template.id)).template.baseBody.poolRefs).toEqual(
+          afterRestore.template.baseBody.poolRefs,
+        );
+      } finally {
+        await close();
+      }
+    });
+
+    it('restores a template version with the pool content recorded in that version after the referenced pool was edited', async () => {
+      const { database, close } = await setupFreshDb();
+      try {
+        if (runtimeName === 'sqlite') {
+          await migrateSqliteDatabase(database as SqliteDatabaseAdapter);
+        } else {
+          await migrateDatabase(database);
+        }
+        const env = makeEnv(database, runtimeName === 'sqlite' ? 'node' : 'cloudflare');
+        const countPoolRows = async () =>
+          (await database.prepare('SELECT COUNT(*) AS c FROM node_pools').first<{ c: number }>())!.c;
+
+        const poolA = await createPool(env, {
+          name: '版本专线',
+          icon: '🚄',
+          sources: 'all',
+          include: 'IPLC',
+          kind: 'trait',
+          type: 'url-test',
+          hidden: false,
+        });
+        const poolB = await createPool(env, {
+          name: '当前专线',
+          icon: '⚡',
+          sources: 'all',
+          include: 'IEPL',
+          kind: 'trait',
+          type: 'url-test',
+          hidden: false,
+        });
+
+        const created = await createTemplate(env, {
+          name: `Version Pool Drift ${runtimeName}`,
+          slug: `version-pool-drift-${runtimeName}`,
+          baseBody: snapshotDriftBaseBody(poolA.id),
+        });
+        // `template_versions` is read-only since beta.4, so seed the v1 body directly.
+        await database
+          .prepare(
+            'INSERT INTO template_versions (template_id, version, resolved_body, note, created_at) VALUES (?, ?, ?, ?, ?)',
+          )
+          .bind(created.template.id, 1, JSON.stringify(created.resolvedBody), 'v1', created.template.updatedAt)
+          .run();
+        expect(await countPoolRows()).toBe(2);
+
+        // Regression: restoring a version whose pools still match the current rows reuses them.
+        await restoreTemplateVersion(env, created.template.id, 1);
+        expect(await countPoolRows()).toBe(2);
+        expect((await getTemplateById(env, created.template.id)).template.baseBody.poolRefs).toEqual([
+          poolA.id,
+          'builtin:all-auto',
+        ]);
+
+        // Switch the template to another pool, then edit the originally versioned pool elsewhere.
+        await updateTemplate(env, created.template.id, { baseBody: snapshotDriftBaseBody(poolB.id) });
+        await updatePool(env, poolA.id, { include: 'IEPL' });
+
+        const restoredVersion = await restoreTemplateVersion(env, created.template.id, 1);
+        expect(restoredVersion.restoredFrom).toBe(1);
+
+        const afterRestore = await getTemplateById(env, created.template.id);
+        const restoredPool = afterRestore.template.baseBody.pools?.find((pool) => pool.name === '版本专线');
+        expect(restoredPool?.include).toBe('IPLC');
+        expect(restoredPool?.id).toBe(poolA.id);
+
+        const restoredRef = afterRestore.template.baseBody.poolRefs?.[0];
+        expect(restoredRef).toBeTruthy();
+        expect(restoredRef).not.toBe(poolA.id);
+        const restoredRow = await database
+          .prepare('SELECT body FROM node_pools WHERE id = ?')
+          .bind(restoredRef)
+          .first<{ body: string }>();
+        expect((JSON.parse(restoredRow!.body) as { include?: string }).include).toBe('IPLC');
+
+        const editedRow = await database
+          .prepare('SELECT body FROM node_pools WHERE id = ?')
+          .bind(poolA.id)
+          .first<{ body: string }>();
+        expect((JSON.parse(editedRow!.body) as { include?: string }).include).toBe('IEPL');
+
+        // Every restored ref stays resolvable (`builtin:*` or an existing `node_pools` row).
+        for (const ref of afterRestore.template.baseBody.poolRefs ?? []) {
+          if (ref.startsWith('builtin:')) continue;
+          const row = await database
+            .prepare('SELECT name FROM node_pools WHERE id = ?')
+            .bind(ref)
+            .first<{ name: string }>();
+          expect(row?.name).toBeTruthy();
+        }
+
+        // Restoring the same version again matches the materialised row: no extra pool rows.
+        const rowsAfterRestore = await countPoolRows();
+        await restoreTemplateVersion(env, created.template.id, 1);
+        expect(await countPoolRows()).toBe(rowsAfterRestore);
       } finally {
         await close();
       }

@@ -190,6 +190,7 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       existingBody: existing.baseBody,
       hints: { slug: existing.slug },
       timestamp: restoreTimestamp,
+      preserveSnapshotPoolContent: true,
     });
     const storedBodyJson = serializeTemplateBodyForStorage(restoredBody, { slug: existing.slug });
 
