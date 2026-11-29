@@ -9,6 +9,8 @@ import {
   compilePublicationDelivery,
   resolvePublicationDelivery,
 } from '../../src/application/publications';
+import { collectReferencedSources } from '../../src/application/templates';
+import { BUILTIN_CARDS, BUILTIN_CATALOG } from '../../src/builtin';
 import { createRepositories } from '../../src/data/repositories';
 import { encryptNodeSecret } from '../../src/infrastructure/crypto/node-secrets';
 import { SqliteDatabaseAdapter } from '../../src/infrastructure/database/sqlite/adapter';
@@ -869,6 +871,7 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
       body: JSON.stringify({
         baseBody: {
           ...resolvedBody,
+          modules: (resolvedBody.modules ?? []).map((m) => (m.id === 'dns-leak-guard' ? { ...m, enabled: false } : m)),
           final: { kind: 'builtin', id: 'DIRECT' },
         },
       }),
@@ -1385,7 +1388,7 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
   it('delivers loon.conf, qx.conf, and shadowrocket.conf on /p and /t, enforces token-only with node bindings, and toggles experimentalFullConfig with cache invalidation', async () => {
     const tplRes = await adminRequest('/api/templates', {
       method: 'POST',
-      body: JSON.stringify({ name: 'Class C Delivery Tpl', starterTier: 'standard', output: 'full' }),
+      body: JSON.stringify({ name: 'Class C Delivery Tpl', starterTier: 'minimal', output: 'full' }),
     });
     expect(tplRes.status).toBe(201);
     const { template, resolvedBody } = (await tplRes.json()) as {
@@ -1434,6 +1437,62 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
     expect(srText).toContain('[General]');
     expect(srText).toContain('[Proxy Group]');
     expect(srText).toContain('[Rule]');
+
+    // Seed cached GeoSite payloads referenced before GEOIP in minimal starter so experimentalFullConfig renders 200
+    const minimalRepos = createRepositories(database);
+    const minimalNowIso = new Date().toISOString();
+    const minimalGeoCat = (
+      await createCategory(env, {
+        name: 'Class C Minimal Geos',
+        slug: 'class-c-minimal-geos',
+        publicLinksEnabled: true,
+        tokenLinksEnabled: false,
+      })
+    ).categories.find((c) => c.slug === 'class-c-minimal-geos')!;
+    const minimalRefs = collectReferencedSources(
+      resolvedBody as unknown as Parameters<typeof collectReferencedSources>[0],
+      BUILTIN_CARDS,
+      BUILTIN_CATALOG,
+      { client: 'loon' },
+    );
+    for (const geoName of minimalRefs.geositeNames) {
+      const srcId = `src-classc-${geoName}`;
+      await minimalRepos.sources.create({
+        id: srcId,
+        categoryId: minimalGeoCat.id,
+        name: `GeoSite ${geoName}`,
+        url: `https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/${geoName}`,
+        enabled: 1,
+        lastSyncedAt: minimalNowIso,
+        lastStatus: 'ok',
+        lastCount: 1,
+        lastOriginalCount: 1,
+        lastError: null,
+        syncIntervalMinutes: 60,
+        userAgent: 'clash-verge/v2.5.1',
+        sourceType: 'geosite',
+        geositeName: geoName,
+        geoipName: null,
+        ruleOptimization: 'none',
+        coverageDedup: 1,
+        createdAt: minimalNowIso,
+        updatedAt: minimalNowIso,
+      });
+      await minimalRepos.rules.insertOne(
+        minimalGeoCat.id,
+        {
+          id: `rule-classc-${geoName}`,
+          type: 'DOMAIN-SUFFIX',
+          value: `${geoName}.classc.example`,
+          enabled: true,
+          createdAt: minimalNowIso,
+          updatedAt: minimalNowIso,
+        },
+        1,
+        srcId,
+      );
+    }
+    await minimalRepos.rulesets.touch(minimalGeoCat.id, minimalNowIso);
 
     // Toggle experimentalFullConfig=true -> cache invalidated, Loon & QX now emit experimental full config
     const deletesBeforeToggle = cache.deleteCalls;
@@ -1532,7 +1591,7 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
       'proxy-groups': Array<{ name: string; icon?: string }>;
       'rule-providers': Record<string, { url: string; format?: string }>;
     };
-    expect(previewDoc['proxy-groups'].find((g) => g.name === '🚀 节点选择')?.icon).toContain('Proxy.png');
+    expect(previewDoc['proxy-groups'].find((g) => g.name === '节点选择')?.icon).toContain('Proxy.png');
     expect(previewDoc['rule-providers']['geosite-openai']?.format).toBe('mrs');
 
     // Create public (/p) and token (/t) publications
@@ -1565,14 +1624,14 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
     const pDoc = parseYaml(await pRes.text()) as {
       'proxy-groups': Array<{ name: string; icon?: string }>;
     };
-    expect(pDoc['proxy-groups'].find((g) => g.name === '🚀 节点选择')?.icon).toContain('Proxy.png');
+    expect(pDoc['proxy-groups'].find((g) => g.name === '节点选择')?.icon).toContain('Proxy.png');
 
     const tRes = await app.request('/t/pub-secret-token/icon-token/mihomo.yaml', {}, env);
     expect(tRes.status).toBe(200);
     const tDoc = parseYaml(await tRes.text()) as {
       'proxy-groups': Array<{ name: string; icon?: string }>;
     };
-    expect(tDoc['proxy-groups'].find((g) => g.name === '🚀 节点选择')?.icon).toContain('Proxy.png');
+    expect(tDoc['proxy-groups'].find((g) => g.name === '节点选择')?.icon).toContain('Proxy.png');
 
     // Configure GitHub mirror in settings -> /p and /t rewrite icon & .mrs URLs cleanly
     const patchSettings = await adminRequest('/api/settings', {
@@ -1587,9 +1646,853 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
       'proxy-groups': Array<{ name: string; icon?: string }>;
       'rule-providers': Record<string, { url: string }>;
     };
-    expect(pMirroredDoc['proxy-groups'].find((g) => g.name === '🚀 节点选择')?.icon).toMatch(
+    expect(pMirroredDoc['proxy-groups'].find((g) => g.name === '节点选择')?.icon).toMatch(
       /^https:\/\/mirror\.example\.com\//,
     );
     expect(pMirroredDoc['rule-providers']['geosite-openai']?.url).toMatch(/^https:\/\/mirror\.example\.com\//);
+  });
+
+  it('inlines real local ruleset payloads for Loon/QX priority rules, resolves split rule URLs, reports missing rulesets, and aligns implicit cardLibrary semantics across preview/publish/probe/lint', async () => {
+    // 1. Ruleset with mixed behaviors + unsupported rule for Loon/QX
+    const createdCat = await createCategory(env, {
+      name: 'G2 Inlined Ruleset',
+      slug: 'g2-inlined-rs',
+      publicLinksEnabled: true,
+      tokenLinksEnabled: false,
+    });
+    const cat = createdCat.categories.find((c) => c.slug === 'g2-inlined-rs')!;
+    await addRule(env, cat.id, { type: 'DOMAIN', value: 'specific.priority.example', enabled: true });
+    await addRule(env, cat.id, {
+      type: 'IP-CIDR',
+      value: '203.0.113.0/24',
+      options: { noResolve: true },
+      enabled: true,
+    });
+    await addRule(env, cat.id, { type: 'SRC-IP-CIDR', value: '10.0.0.0/8', enabled: true });
+
+    const createCard = async (body: Record<string, unknown>) => {
+      const res = await adminRequest('/api/cards', { method: 'POST', body: JSON.stringify(body) });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { card: { id: string } }).card;
+    };
+
+    const broadCard = await createCard({
+      name: 'Broad Priority',
+      stage: 'port',
+      tier: 'L1',
+      category: 'other',
+      group: { type: 'select', candidates: [{ kind: 'builtin', id: 'REJECT' }] },
+      matchers: [
+        { kind: 'inline', conditions: [{ op: 'rule', rule: { type: 'DOMAIN-SUFFIX', value: 'priority.example' } }] },
+      ],
+    });
+    const narrowCard = await createCard({
+      name: 'Narrow Priority',
+      stage: 'app',
+      tier: 'L2',
+      category: 'other',
+      group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+      matchers: [
+        { kind: 'ruleset', ruleSetId: cat.id },
+        {
+          kind: 'inline',
+          conditions: [{ op: 'rule', rule: { type: 'DOMAIN', value: 'inline-extra.priority.example' } }],
+        },
+      ],
+    });
+
+    const tplRes = await adminRequest('/api/templates', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'G2 Loon QX Priority',
+        baseBody: {
+          slots: [],
+          pools: [],
+          cards: [
+            { cardId: broadCard.id, enabled: true },
+            { cardId: narrowCard.id, enabled: true },
+          ],
+          groupMode: 'select',
+          dns: { mode: 'fake-ip' },
+          modules: [],
+          output: 'full',
+          cardLibrary: 'v2',
+          emojiPrefix: false,
+          final: { kind: 'builtin', id: 'DIRECT' },
+        },
+      }),
+    });
+    expect(tplRes.status).toBe(201);
+    const { template } = (await tplRes.json()) as { template: { id: string; baseBody: Record<string, unknown> } };
+
+    // Full-config publication & safe rules-only default publication
+    const fullPubRes = await adminRequest('/api/publications', {
+      method: 'POST',
+      body: JSON.stringify({
+        slug: 'g2-full-priority',
+        templateId: template.id,
+        clients: ['loon', 'quantumult-x'],
+        access: 'public',
+        experimentalFullConfig: true,
+      }),
+    });
+    expect(fullPubRes.status).toBe(201);
+    const safePubRes = await adminRequest('/api/publications', {
+      method: 'POST',
+      body: JSON.stringify({
+        slug: 'g2-safe-priority',
+        templateId: template.id,
+        clients: ['loon', 'quantumult-x'],
+        access: 'public',
+      }),
+    });
+    expect(safePubRes.status).toBe(201);
+
+    for (const client of ['loon', 'quantumult-x'] as const) {
+      const ext = client === 'loon' ? 'loon.conf' : 'qx.conf';
+      const pubHttp = await app.request(`/p/g2-full-priority/${ext}`, {}, env);
+      expect(pubHttp.status).toBe(200);
+      const pubText = await pubHttp.text();
+
+      const previewRes = await adminRequest(
+        `/api/templates/${template.id}/preview?client=${client}&experimentalFullConfig=true`,
+        { method: 'POST', body: JSON.stringify({}) },
+      );
+      expect(previewRes.status).toBe(200);
+      const { preview } = (await previewRes.json()) as {
+        preview: {
+          content: string;
+          report: { items: Array<{ code: string; severity: string }>; stats: { skippedRules: number } };
+        };
+      };
+
+      for (const body of [pubText, preview.content]) {
+        expect(body).not.toContain('# [Inlined Remote');
+        if (client === 'loon') {
+          expect(body.indexOf('DOMAIN,specific.priority.example,Narrow Priority')).toBeGreaterThan(-1);
+          expect(body.indexOf('IP-CIDR,203.0.113.0/24,Narrow Priority,no-resolve')).toBeGreaterThan(-1);
+          expect(body.indexOf('DOMAIN,specific.priority.example,Narrow Priority')).toBeLessThan(
+            body.indexOf('DOMAIN-SUFFIX,priority.example,Broad Priority'),
+          );
+        } else {
+          expect(body.indexOf('host, specific.priority.example, Narrow Priority')).toBeGreaterThan(-1);
+          expect(body.indexOf('ip-cidr, 203.0.113.0/24, Narrow Priority')).toBeGreaterThan(-1);
+          expect(body.indexOf('host, specific.priority.example, Narrow Priority')).toBeLessThan(
+            body.indexOf('host-suffix, priority.example, Broad Priority'),
+          );
+        }
+      }
+      expect(preview.report.stats.skippedRules).toBeGreaterThanOrEqual(1);
+      expect(preview.report.items.some((i) => i.code === 'UNSUPPORTED_RULE_TYPE')).toBe(true);
+
+      // Safe default publication uses .conf/.qx.conf route and omits full INI headers
+      const safeHttp = await app.request(`/p/g2-safe-priority/${ext}`, {}, env);
+      expect(safeHttp.status).toBe(200);
+      expect(await safeHttp.text()).not.toContain('[General]');
+
+      // Behavior-split ruleset endpoint returns 200 and keeps permission checks
+      const suffix = client === 'loon' ? 'loon' : 'qx';
+      const splitHttp = await app.request(`/rules/${cat.slug}_domain-${suffix}.list`, {}, env);
+      expect(splitHttp.status).toBe(200);
+      expect(await splitHttp.text()).toContain('specific.priority.example');
+    }
+
+    // Disabling public links hides split URL on /rules/* (404) while keeping /sub/:token/* accessible (200)
+    await adminRequest(`/api/rulesets/${cat.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ publicLinksEnabled: false, tokenLinksEnabled: true }),
+    });
+    expect((await app.request(`/rules/${cat.slug}_domain-loon.list`, {}, env)).status).toBe(404);
+    expect((await app.request(`/sub/pub-secret-token/${cat.slug}_domain-loon.list`, {}, env)).status).toBe(200);
+    await adminRequest(`/api/rulesets/${cat.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ publicLinksEnabled: true, tokenLinksEnabled: false }),
+    });
+
+    // Disabling required priority ruleset fails explicitly (409 on delivery, error item on preview)
+    await adminRequest(`/api/rulesets/${cat.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: false }) });
+    const errPreviewRes = await adminRequest(
+      `/api/templates/${template.id}/preview?client=loon&experimentalFullConfig=true`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+    expect(errPreviewRes.status).toBe(200);
+    const { preview: errPreview } = (await errPreviewRes.json()) as {
+      preview: { report: { items: Array<{ code: string; severity: string }> } };
+    };
+    expect(errPreview.report.items.some((i) => i.severity === 'error' && i.code === 'MISSING_RULESET_SOURCE')).toBe(
+      true,
+    );
+    expect((await app.request('/p/g2-full-priority/loon.conf', {}, env)).status).toBe(409);
+
+    // 2. Implicit cardLibrary consistency across preview / publish / probe / lint + temp body & emojiPrefix toggle
+    const impBroad = await createCard({
+      name: 'Implicit Broad',
+      tier: 'L1',
+      category: 'other',
+      stage: 'app',
+      group: { type: 'select', candidates: [{ kind: 'builtin', id: 'REJECT' }] },
+      matchers: [
+        { kind: 'inline', conditions: [{ op: 'rule', rule: { type: 'DOMAIN-SUFFIX', value: 'implicit.example' } }] },
+      ],
+    });
+    const impNarrow = await createCard({
+      name: 'Implicit Narrow',
+      tier: 'L2',
+      category: 'other',
+      stage: 'app',
+      group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+      matchers: [
+        { kind: 'inline', conditions: [{ op: 'rule', rule: { type: 'DOMAIN', value: 'narrow.implicit.example' } }] },
+      ],
+    });
+    const impTplRes = await adminRequest('/api/templates', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Implicit Library Template',
+        baseBody: {
+          slots: [],
+          pools: [],
+          cards: [
+            { cardId: impBroad.id, enabled: true },
+            { cardId: impNarrow.id, enabled: true },
+          ],
+          groupMode: 'select',
+          dns: { mode: 'fake-ip' },
+          modules: [],
+          output: 'full',
+          final: { kind: 'builtin', id: 'DIRECT' },
+        },
+      }),
+    });
+    expect(impTplRes.status).toBe(201);
+    const { template: impTpl } = (await impTplRes.json()) as {
+      template: { id: string; baseBody: Record<string, unknown> };
+    };
+    await adminRequest('/api/publications', {
+      method: 'POST',
+      body: JSON.stringify({
+        slug: 'g2-implicit-consistency',
+        templateId: impTpl.id,
+        clients: ['mihomo'],
+        access: 'public',
+      }),
+    });
+
+    const extractRules = (text: string) => text.split('\n').filter((line) => line.includes('implicit.example'));
+    const impPreviewJson = (await (
+      await adminRequest(`/api/templates/${impTpl.id}/preview?client=mihomo`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      })
+    ).json()) as { preview: { content: string } };
+    const impDeliveryText = await (await app.request('/p/g2-implicit-consistency/mihomo.yaml', {}, env)).text();
+    const impProbeJson = (await (
+      await adminRequest(`/api/templates/${impTpl.id}/probe`, {
+        method: 'POST',
+        body: JSON.stringify({ target: 'narrow.implicit.example' }),
+      })
+    ).json()) as { result: { cardName: string } };
+    const impLintJson = (await (
+      await adminRequest(`/api/templates/${impTpl.id}/lint`, { method: 'POST', body: JSON.stringify({}) })
+    ).json()) as { report: { issues: Array<{ code: string }> } };
+
+    expect(extractRules(impPreviewJson.preview.content)).toEqual(extractRules(impDeliveryText));
+    expect(extractRules(impPreviewJson.preview.content)[0]).toContain('narrow.implicit.example');
+    expect(impProbeJson.result.cardName).toBe('Implicit Narrow');
+    expect(impLintJson.report.issues.filter((i) => /shadow|subset/i.test(i.code))).toHaveLength(0);
+
+    // Explicit legacy body aligns preview, probe, and lint to stored order (Broad first)
+    const legacyBody = { ...impTpl.baseBody, cardLibrary: 'legacy' };
+    const legPreviewJson = (await (
+      await adminRequest(`/api/templates/${impTpl.id}/preview?client=mihomo`, {
+        method: 'POST',
+        body: JSON.stringify({ body: legacyBody }),
+      })
+    ).json()) as { preview: { content: string } };
+    const legProbeJson = (await (
+      await adminRequest(`/api/templates/${impTpl.id}/probe`, {
+        method: 'POST',
+        body: JSON.stringify({ target: 'narrow.implicit.example', body: legacyBody }),
+      })
+    ).json()) as { result: { cardName: string } };
+    const legLintJson = (await (
+      await adminRequest(`/api/templates/${impTpl.id}/lint`, {
+        method: 'POST',
+        body: JSON.stringify({ body: legacyBody }),
+      })
+    ).json()) as { report: { issues: Array<{ code: string }> } };
+    expect(extractRules(legPreviewJson.preview.content)[0]).toContain('DOMAIN-SUFFIX,implicit.example');
+    expect(legProbeJson.result.cardName).toBe('Implicit Broad');
+    expect(legLintJson.report.issues.some((i) => /shadow|subset/i.test(i.code))).toBe(true);
+
+    // emojiPrefix toggle keeps rule priority unchanged
+    const emojiPreviewJson = (await (
+      await adminRequest(`/api/templates/${impTpl.id}/preview?client=mihomo`, {
+        method: 'POST',
+        body: JSON.stringify({ body: { ...impTpl.baseBody, emojiPrefix: true } }),
+      })
+    ).json()) as { preview: { content: string } };
+    expect(extractRules(emojiPreviewJson.preview.content)[0]).toContain('narrow.implicit.example');
+  });
+
+  it('enforces ruleset access policy (public/private/blocked/disabled) on pinned/cached inlined publications and loads authorized cached GeoSite/remote payloads for advanced Loon/QX full configs', async () => {
+    // 1. Pinned + cached publications enforce ruleset public/private/blocked/disabled permissions
+    const authCat = (
+      await createCategory(env, {
+        name: 'Auth Policy Set',
+        slug: 'auth-policy-set',
+        publicLinksEnabled: true,
+        tokenLinksEnabled: false,
+      })
+    ).categories.find((c) => c.slug === 'auth-policy-set')!;
+    await addRule(env, authCat.id, { type: 'DOMAIN', value: 'auth-secret.example', enabled: true });
+
+    const createCard = async (body: Record<string, unknown>) => {
+      const res = await adminRequest('/api/cards', { method: 'POST', body: JSON.stringify(body) });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { card: { id: string } }).card;
+    };
+    const broadCard = await createCard({
+      name: 'Auth Broad',
+      stage: 'port',
+      tier: 'L1',
+      category: 'other',
+      group: { type: 'select', candidates: [{ kind: 'builtin', id: 'REJECT' }] },
+      matchers: [{ kind: 'inline', conditions: [{ op: 'rule', rule: { type: 'DOMAIN-SUFFIX', value: 'example' } }] }],
+    });
+    const narrowAuthCard = await createCard({
+      name: 'Auth Narrow',
+      stage: 'app',
+      tier: 'L2',
+      category: 'other',
+      group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+      matchers: [{ kind: 'ruleset', ruleSetId: authCat.id }],
+    });
+    const authTplRes = await adminRequest('/api/templates', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Auth Publication Tpl',
+        baseBody: {
+          slots: [],
+          pools: [],
+          cards: [
+            { cardId: broadCard.id, enabled: true },
+            { cardId: narrowAuthCard.id, enabled: true },
+          ],
+          groupMode: 'select',
+          dns: { mode: 'fake-ip' },
+          modules: [],
+          output: 'full',
+          cardLibrary: 'v2',
+          emojiPrefix: false,
+          final: { kind: 'builtin', id: 'DIRECT' },
+        },
+      }),
+    });
+    expect(authTplRes.status).toBe(201);
+    const { template: authTpl } = (await authTplRes.json()) as { template: { id: string } };
+    const snapRes = await adminRequest(`/api/snapshots?kind=template&objectId=${authTpl.id}`);
+    const pinnedSnapshotId = ((await snapRes.json()) as { snapshots: Array<{ id: string }> }).snapshots.at(-1)!.id;
+
+    await adminRequest('/api/publications', {
+      method: 'POST',
+      body: JSON.stringify({
+        slug: 'auth-inline-public',
+        templateId: authTpl.id,
+        clients: ['loon', 'quantumult-x'],
+        access: 'public',
+        experimentalFullConfig: true,
+        pinnedSnapshotId,
+      }),
+    });
+    await adminRequest('/api/publications', {
+      method: 'POST',
+      body: JSON.stringify({
+        slug: 'auth-inline-token',
+        templateId: authTpl.id,
+        clients: ['loon', 'quantumult-x'],
+        access: 'token',
+        experimentalFullConfig: true,
+        pinnedSnapshotId,
+      }),
+    });
+
+    // Public ruleset -> both /p and /t return 200 and populate SUBSCRIPTION_CACHE
+    const pubPublicInitial = await app.request('/p/auth-inline-public/loon.conf', {}, env);
+    expect(pubPublicInitial.status).toBe(200);
+    expect(await pubPublicInitial.text()).toContain('auth-secret.example');
+    const pubTokenInitial = await app.request('/t/pub-secret-token/auth-inline-token/qx.conf', {}, env);
+    expect(pubTokenInitial.status).toBe(200);
+    expect(await pubTokenInitial.text()).toContain('auth-secret.example');
+
+    // Switch ruleset to private (token-only): cache purged; /p rejects 403, /t succeeds 200, admin preview works
+    await adminRequest(`/api/rulesets/${authCat.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ publicLinksEnabled: false, tokenLinksEnabled: true }),
+    });
+    const pubAfterPriv = await app.request('/p/auth-inline-public/loon.conf', {}, env);
+    expect(pubAfterPriv.status).toBe(403);
+    expect(await pubAfterPriv.text()).not.toContain('auth-secret.example');
+    expect((await app.request('/t/pub-secret-token/auth-inline-token/qx.conf', {}, env)).status).toBe(200);
+    const adminPrivPrev = await adminRequest(
+      `/api/templates/${authTpl.id}/preview?client=loon&experimentalFullConfig=true`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+    expect(((await adminPrivPrev.json()) as { preview: { content: string } }).preview.content).toContain(
+      'auth-secret.example',
+    );
+
+    // Switch ruleset to blocked (both false): cache purged; BOTH /p and /t reject 403, admin preview still sees rules
+    await adminRequest(`/api/rulesets/${authCat.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ publicLinksEnabled: false, tokenLinksEnabled: false }),
+    });
+    expect((await app.request('/p/auth-inline-public/loon.conf', {}, env)).status).toBe(403);
+    expect((await app.request('/t/pub-secret-token/auth-inline-token/qx.conf', {}, env)).status).toBe(403);
+    const adminBlockedPrev = await adminRequest(
+      `/api/templates/${authTpl.id}/preview?client=loon&experimentalFullConfig=true`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+    expect(((await adminBlockedPrev.json()) as { preview: { content: string } }).preview.content).toContain(
+      'auth-secret.example',
+    );
+
+    // Disable ruleset: /p, /t, and admin preview all report error / 409
+    await adminRequest(`/api/rulesets/${authCat.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ publicLinksEnabled: true, tokenLinksEnabled: false, enabled: false }),
+    });
+    expect((await app.request('/p/auth-inline-public/loon.conf', {}, env)).status).toBe(409);
+    expect((await app.request('/t/pub-secret-token/auth-inline-token/qx.conf', {}, env)).status).toBe(409);
+
+    // 2. Non-legacy recommended starter + remote matcher: missing cache -> 409 + preview errors; cached -> 200 with real rules
+    const starterRes = await adminRequest('/api/templates', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Starter Geo Coverage', starterTier: 'recommended' }),
+    });
+    const { template: starterTpl, resolvedBody: starterBody } = (await starterRes.json()) as {
+      template: { id: string };
+      resolvedBody: Parameters<typeof collectReferencedSources>[0];
+    };
+    await adminRequest('/api/publications', {
+      method: 'POST',
+      body: JSON.stringify({
+        slug: 'starter-geo-safe',
+        templateId: starterTpl.id,
+        clients: ['loon', 'quantumult-x'],
+        access: 'public',
+      }),
+    });
+    await adminRequest('/api/publications', {
+      method: 'POST',
+      body: JSON.stringify({
+        slug: 'starter-geo-full',
+        templateId: starterTpl.id,
+        clients: ['loon', 'quantumult-x', 'mihomo'],
+        access: 'public',
+        experimentalFullConfig: true,
+      }),
+    });
+
+    // Safe default & native mihomo keep 200; full Loon/QX fail 409 & preview reports unavailability errors when uncached
+    expect((await app.request('/p/starter-geo-safe/loon.conf', {}, env)).status).toBe(200);
+    expect((await app.request('/p/starter-geo-full/mihomo.yaml', {}, env)).status).toBe(200);
+    expect((await app.request('/p/starter-geo-full/loon.conf', {}, env)).status).toBe(409);
+    expect((await app.request('/p/starter-geo-full/qx.conf', {}, env)).status).toBe(409);
+    const starterErrPrev = await adminRequest(
+      `/api/templates/${starterTpl.id}/preview?client=loon&experimentalFullConfig=true`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+    const starterErrJson = (await starterErrPrev.json()) as {
+      preview: { report: { items: Array<{ code: string; severity: string }> } };
+    };
+    expect(
+      starterErrJson.preview.report.items.filter(
+        (i) => i.severity === 'error' && i.code === 'INLINE_PAYLOAD_UNAVAILABLE',
+      ).length,
+    ).toBeGreaterThanOrEqual(5);
+
+    // Seed cached authorized GeoSite sources + remote URL source in DB
+    const repos = createRepositories(database);
+    const nowIso = new Date().toISOString();
+    const cachedGeoCat = (
+      await createCategory(env, {
+        name: 'Cached Starter Geos',
+        slug: 'cached-starter-geos',
+        publicLinksEnabled: true,
+        tokenLinksEnabled: false,
+      })
+    ).categories.find((c) => c.slug === 'cached-starter-geos')!;
+    const specialGeoDomains = new Map<string, string>([
+      ['category-ads-all', 'ads.starter.example'],
+      ['category-telemetry', 'telemetry.starter.example'],
+      ['category-ads-and-telemetry', 'adtel.starter.example'],
+      ['private', 'lan.starter.example'],
+      ['tailscale', 'ts.starter.example'],
+    ]);
+    const starterGeoRefs = collectReferencedSources(starterBody, BUILTIN_CARDS, BUILTIN_CATALOG, { client: 'loon' });
+    const geoSeeds: Array<[string, string]> = Array.from(
+      new Set([...specialGeoDomains.keys(), ...starterGeoRefs.geositeNames]),
+    ).map((geoName) => [geoName, specialGeoDomains.get(geoName) ?? `${geoName}.starter.example`]);
+    for (const [geoName, domainValue] of geoSeeds) {
+      const srcId = `src-int-geo-${geoName}`;
+      await repos.sources.create({
+        id: srcId,
+        categoryId: cachedGeoCat.id,
+        name: `GeoSite ${geoName}`,
+        url: `https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/${geoName}`,
+        enabled: 1,
+        lastSyncedAt: nowIso,
+        lastStatus: 'ok',
+        lastCount: 1,
+        lastOriginalCount: 1,
+        lastError: null,
+        syncIntervalMinutes: 60,
+        userAgent: 'clash-verge/v2.5.1',
+        sourceType: 'geosite',
+        geositeName: geoName,
+        geoipName: null,
+        ruleOptimization: 'none',
+        coverageDedup: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+      await repos.rules.insertOne(
+        cachedGeoCat.id,
+        {
+          id: `rule-int-geo-${geoName}`,
+          type: 'DOMAIN-SUFFIX',
+          value: domainValue,
+          enabled: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        1,
+        srcId,
+      );
+    }
+    await repos.rulesets.touch(cachedGeoCat.id, nowIso);
+
+    for (const file of ['loon.conf', 'qx.conf']) {
+      const okRes = await app.request(`/p/starter-geo-full/${file}`, {}, env);
+      expect(okRes.status).toBe(200);
+      const text = await okRes.text();
+      expect(text).not.toContain('# [Inlined Remote');
+      for (const [, domainValue] of specialGeoDomains) {
+        expect(text).toContain(domainValue);
+      }
+      // `category-cdn-cn` comes after `GEOIP,CN` so it remains a remote provider rather than inlined
+      expect(text).toContain('geosite-category-cdn-cn');
+      expect(text.indexOf('ads.starter.example')).toBeLessThan(text.indexOf('push.apple.com'));
+    }
+
+    // Remote matcher follows cached source & authorization checks too
+    const remoteUrl = 'https://remote-cache.example/rules.list';
+    const remoteCard = await createCard({
+      name: 'Remote Cached Policy',
+      stage: 'pre-direct',
+      tier: 'L1',
+      category: 'other',
+      group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+      matchers: [{ kind: 'remote', url: remoteUrl, behavior: 'classical', format: 'text' }],
+    });
+    const remoteTplRes = await adminRequest('/api/templates', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Remote Cached Template',
+        baseBody: {
+          slots: [],
+          pools: [],
+          cards: [
+            { cardId: remoteCard.id, enabled: true },
+            { cardId: broadCard.id, enabled: true },
+          ],
+          groupMode: 'select',
+          dns: { mode: 'fake-ip' },
+          modules: [],
+          output: 'full',
+          cardLibrary: 'v2',
+          emojiPrefix: false,
+          final: { kind: 'builtin', id: 'DIRECT' },
+        },
+      }),
+    });
+    const { template: remoteTpl } = (await remoteTplRes.json()) as { template: { id: string } };
+    await adminRequest('/api/publications', {
+      method: 'POST',
+      body: JSON.stringify({
+        slug: 'remote-cached-pub',
+        templateId: remoteTpl.id,
+        clients: ['loon', 'quantumult-x'],
+        access: 'public',
+        experimentalFullConfig: true,
+      }),
+    });
+    expect((await app.request('/p/remote-cached-pub/loon.conf', {}, env)).status).toBe(409);
+
+    const remoteSourceCat = (
+      await createCategory(env, {
+        name: 'Private Remote Source',
+        slug: 'private-remote-source',
+        publicLinksEnabled: false,
+        tokenLinksEnabled: true,
+      })
+    ).categories.find((c) => c.slug === 'private-remote-source')!;
+    await repos.sources.create({
+      id: 'src-int-remote-1',
+      categoryId: remoteSourceCat.id,
+      name: 'Remote List',
+      url: remoteUrl,
+      enabled: 1,
+      lastSyncedAt: nowIso,
+      lastStatus: 'ok',
+      lastCount: 1,
+      lastOriginalCount: 1,
+      lastError: null,
+      syncIntervalMinutes: 60,
+      userAgent: 'clash-verge/v2.5.1',
+      sourceType: 'url',
+      geositeName: null,
+      geoipName: null,
+      ruleOptimization: 'none',
+      coverageDedup: 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await repos.rules.insertOne(
+      remoteSourceCat.id,
+      {
+        id: 'rule-int-remote-1',
+        type: 'DOMAIN',
+        value: 'remote-cached.example',
+        enabled: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      1,
+      'src-int-remote-1',
+    );
+    await repos.rulesets.touch(remoteSourceCat.id, nowIso);
+    expect((await app.request('/p/remote-cached-pub/loon.conf', {}, env)).status).toBe(403);
+
+    await adminRequest(`/api/rulesets/${remoteSourceCat.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ publicLinksEnabled: true, tokenLinksEnabled: false }),
+    });
+    const remoteOk = await app.request('/p/remote-cached-pub/loon.conf', {}, env);
+    expect(remoteOk.status).toBe(200);
+    expect(await remoteOk.text()).toContain('DOMAIN,remote-cached.example,Remote Cached Policy');
+  });
+
+  it('invalidates publication depsVersion across independent caches on mirrored source resync and enforces priority before native GEOIP', async () => {
+    const rawUpstreamUrl = 'https://raw.githubusercontent.com/example-org/rules/main/mirror-sync.list';
+    const mirrorBase = 'https://mirror.sync.example';
+    const mirroredSourceUrl = `${mirrorBase}/${rawUpstreamUrl}`;
+    const patchSettings = await adminRequest('/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ githubMirrorUrl: mirrorBase }),
+    });
+    expect(patchSettings.status).toBe(200);
+
+    const mirrorCat = (
+      await createCategory(env, {
+        name: 'Mirror Sync Cat',
+        slug: 'mirror-sync-cat',
+        publicLinksEnabled: true,
+        tokenLinksEnabled: false,
+      })
+    ).categories.find((c) => c.slug === 'mirror-sync-cat')!;
+
+    let upstreamVersion = 1;
+    const stubFetch = vi.fn(async (input: string | URL | Request) => {
+      const reqUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      expect(reqUrl).toContain('mirror.sync.example');
+      const domain = upstreamVersion === 1 ? 'v1-sync.mirror.example' : 'v2-sync.mirror.example';
+      return new Response(`DOMAIN,${domain}\n`, { status: 200 });
+    });
+    vi.stubGlobal('fetch', stubFetch);
+
+    try {
+      const addSourceRes = await adminRequest(`/api/rulesets/${mirrorCat.id}/sources`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Mirror Rules Source',
+          url: mirroredSourceUrl,
+        }),
+      });
+      expect(addSourceRes.status).toBe(201);
+      const { source } = (await addSourceRes.json()) as { source: { id: string } };
+
+      const syncV1Res = await adminRequest(`/api/rulesets/${mirrorCat.id}/sources/${source.id}/sync`, {
+        method: 'POST',
+        body: '{}',
+      });
+      expect(syncV1Res.status).toBe(200);
+
+      const createCard = async (payload: Record<string, unknown>) => {
+        const res = await adminRequest('/api/cards', { method: 'POST', body: JSON.stringify(payload) });
+        expect(res.status).toBe(201);
+        return ((await res.json()) as { card: { id: string } }).card;
+      };
+
+      const mirrorPriorityCard = await createCard({
+        name: 'Mirror Priority',
+        stage: 'app',
+        tier: 'L2',
+        category: 'other',
+        group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+        matchers: [{ kind: 'remote', url: rawUpstreamUrl, behavior: 'classical', format: 'text' }],
+      });
+      const nativeGeoipCard = await createCard({
+        name: 'Native GeoIP Tail',
+        stage: 'domestic',
+        tier: 'L2',
+        category: 'domestic',
+        group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+        matchers: [{ kind: 'geoip', name: 'cn', noResolve: true }],
+      });
+      const catalogGeoipCard = await createCard({
+        name: 'Catalog GeoIP Tail',
+        stage: 'domestic',
+        tier: 'L2',
+        category: 'domestic',
+        group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+        matchers: [{ kind: 'catalog', entryId: 'domestic-china-ip' }],
+      });
+
+      const createTplAndPub = async (tailCardId: string, pubSlug: string, manualCardOrder = false) => {
+        const tplRes = await adminRequest('/api/templates', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: `GeoIP Priority ${pubSlug}`,
+            baseBody: {
+              slots: [],
+              pools: [],
+              cards: [
+                { cardId: mirrorPriorityCard.id, enabled: true },
+                { cardId: tailCardId, enabled: true },
+              ],
+              groupMode: 'select',
+              dns: { mode: 'fake-ip' },
+              modules: [],
+              output: 'full',
+              cardLibrary: 'v2',
+              emojiPrefix: false,
+              manualCardOrder,
+              final: { kind: 'builtin', id: 'DIRECT' },
+            },
+          }),
+        });
+        expect(tplRes.status).toBe(201);
+        const { template } = (await tplRes.json()) as { template: { id: string } };
+        const pubRes = await adminRequest('/api/publications', {
+          method: 'POST',
+          body: JSON.stringify({
+            slug: pubSlug,
+            templateId: template.id,
+            clients: ['loon', 'quantumult-x', 'mihomo'],
+            access: 'public',
+            experimentalFullConfig: true,
+          }),
+        });
+        expect(pubRes.status).toBe(201);
+        return template.id;
+      };
+
+      const tplNativeId = await createTplAndPub(nativeGeoipCard.id, 'mirror-geoip-native', false);
+      await createTplAndPub(catalogGeoipCard.id, 'mirror-geoip-catalog', true);
+
+      // Simulate two independent runtimes sharing a cache entry store (writer & reader keep separate cache instances)
+      const sharedEntries = new Map<string, { status: number; headers: Array<[string, string]>; body: string }>();
+      class SharedCacheView implements SubscriptionCacheStore {
+        private keyOf(req: Request | string): string {
+          return typeof req === 'string' ? req : req.url;
+        }
+        async match(req: Request | string): Promise<Response | undefined> {
+          const hit = sharedEntries.get(this.keyOf(req));
+          return hit ? new Response(hit.body, { status: hit.status, headers: hit.headers }) : undefined;
+        }
+        async put(req: Request | string, response: Response): Promise<void> {
+          const body = await response.clone().text();
+          sharedEntries.set(this.keyOf(req), {
+            status: response.status,
+            headers: Array.from(response.headers.entries()),
+            body,
+          });
+        }
+        async delete(req: Request | string): Promise<boolean> {
+          return sharedEntries.delete(this.keyOf(req));
+        }
+      }
+      const writerEnv: Env = { ...env, SUBSCRIPTION_CACHE: new SharedCacheView() };
+      const readerEnv: Env = { ...env, SUBSCRIPTION_CACHE: new SharedCacheView() };
+
+      // 1. Reader caches v1 on Loon & QX, verifying priority rule sits before GEOIP,CN
+      const loonV1Res = await app.request('/p/mirror-geoip-native/loon.conf', {}, readerEnv);
+      expect(loonV1Res.status).toBe(200);
+      const loonV1Etag = loonV1Res.headers.get('etag');
+      expect(loonV1Etag).toBeTruthy();
+      const loonV1Text = await loonV1Res.text();
+      expect(loonV1Text).toContain('DOMAIN,v1-sync.mirror.example,Mirror Priority');
+      expect(loonV1Text.indexOf('DOMAIN,v1-sync.mirror.example')).toBeLessThan(loonV1Text.indexOf('GEOIP,CN,'));
+
+      const qxCatalogV1Res = await app.request('/p/mirror-geoip-catalog/qx.conf', {}, readerEnv);
+      expect(qxCatalogV1Res.status).toBe(200);
+      const qxCatalogV1Text = await qxCatalogV1Res.text();
+      expect(qxCatalogV1Text).toContain('host, v1-sync.mirror.example, Mirror Priority');
+      expect(qxCatalogV1Text.indexOf('host, v1-sync.mirror.example')).toBeLessThan(
+        qxCatalogV1Text.indexOf('geoip, cn,'),
+      );
+
+      // 2. Resync upstream to v2 through a separate writer app/env instance (independent cache view)
+      upstreamVersion = 2;
+      const writerApp = createApp();
+      const syncV2Res = await writerApp.request(
+        `/api/rulesets/${mirrorCat.id}/sources/${source.id}/sync`,
+        {
+          method: 'POST',
+          headers: {
+            cookie: adminCookie,
+            origin: 'https://rules.example.com',
+            'content-type': 'application/json',
+          },
+          body: '{}',
+        },
+        writerEnv,
+      );
+      expect(syncV2Res.status).toBe(200);
+
+      // Verify preview & independent reader endpoint immediately advance depsVersion and do NOT return 304 for v1 ETag
+      const previewV2 = await adminRequest(
+        `/api/templates/${tplNativeId}/preview?client=loon&experimentalFullConfig=true`,
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        },
+      );
+      expect(((await previewV2.json()) as { preview: { content: string } }).preview.content).toContain(
+        'v2-sync.mirror.example',
+      );
+
+      const loonV2Res = await app.request(
+        '/p/mirror-geoip-native/loon.conf',
+        { headers: { 'If-None-Match': loonV1Etag! } },
+        readerEnv,
+      );
+      expect(loonV2Res.status).toBe(200);
+      expect(loonV2Res.headers.get('etag')).not.toBe(loonV1Etag);
+      const loonV2Text = await loonV2Res.text();
+      expect(loonV2Text).toContain('DOMAIN,v2-sync.mirror.example,Mirror Priority');
+      expect(loonV2Text).not.toContain('v1-sync.mirror.example');
+      expect(loonV2Text.indexOf('DOMAIN,v2-sync.mirror.example')).toBeLessThan(loonV2Text.indexOf('GEOIP,CN,'));
+
+      const qxCatalogV2Res = await app.request('/p/mirror-geoip-catalog/qx.conf', {}, readerEnv);
+      expect(qxCatalogV2Res.status).toBe(200);
+      const qxCatalogV2Text = await qxCatalogV2Res.text();
+      expect(qxCatalogV2Text).toContain('host, v2-sync.mirror.example, Mirror Priority');
+      expect(qxCatalogV2Text).not.toContain('v1-sync.mirror.example');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

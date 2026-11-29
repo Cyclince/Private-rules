@@ -201,7 +201,7 @@ describe('compileMihomo — NodeSlot, excludeInfo, behavior split, modules, and 
     expect(dns.proxyServerNameserver).toBeUndefined();
 
     const rules = doc.rules as string[];
-    expect(rules[rules.length - 1]).toBe('MATCH,🔒 防泄漏兜底');
+    expect(rules[rules.length - 1]).toBe('MATCH,防泄漏兜底');
   });
 
   it('reports unsupported rule types, downgrades mrs+classical, emits IP-CIDR6, and orders split rulesets domain -> classical -> ipcidr', () => {
@@ -457,7 +457,7 @@ describe('compileMihomo — beta.3 reference template features (T1)', () => {
     const groups = multiDoc['proxy-groups'] as Array<Record<string, unknown>>;
     const mainAirportGroup = groups.find((g) => g.name === '主力机场');
     const backupAirportGroup = groups.find((g) => g.name === '备用机场');
-    const allNodesGroup = groups.find((g) => g.name === '🌐 全部节点');
+    const allNodesGroup = groups.find((g) => g.name === '全部节点');
     expect(mainAirportGroup).toMatchObject({
       type: 'url-test',
       hidden: true,
@@ -480,15 +480,15 @@ describe('compileMihomo — beta.3 reference template features (T1)', () => {
       use: ['slot-main', 'slot-backup'],
     });
 
-    const proxySelect = groups.find((g) => g.name === '🚀 节点选择');
+    const proxySelect = groups.find((g) => g.name === '节点选择');
     expect(proxySelect?.proxies).toContain('主力机场');
     expect(proxySelect?.proxies).toContain('备用机场');
-    expect(proxySelect?.proxies).toContain('🌐 全部节点');
+    expect(proxySelect?.proxies).toContain('全部节点');
 
-    const autoSelect = groups.find((g) => g.name === '⚡ 自动选择');
+    const autoSelect = groups.find((g) => g.name === '自动选择');
     expect(autoSelect?.use).toEqual(['slot-main', 'slot-backup']);
 
-    const hkRegion = groups.find((g) => g.name === '🇭🇰 香港节点');
+    const hkRegion = groups.find((g) => g.name === '香港节点');
     expect(hkRegion?.use).toEqual(['slot-main', 'slot-backup']);
     expect(hkRegion?.hidden).toBe(true);
   });
@@ -518,16 +518,16 @@ describe('compileMihomo — beta.3 reference template features (T1)', () => {
     const doc = parseYaml(compiled.content) as Record<string, unknown>;
     const groups = doc['proxy-groups'] as Array<Record<string, unknown>>;
 
-    const proxySelect = groups.find((g) => g.name === '🚀 节点选择');
+    const proxySelect = groups.find((g) => g.name === '节点选择');
     expect(String(proxySelect?.icon)).toMatch(
       /^https:\/\/ghproxy\.example\.com\/https:\/\/raw\.githubusercontent\.com\/Koolson\/Qure\/master\/IconSet\/Color\/Proxy\.png$/,
     );
 
-    const openaiGroup = groups.find((g) => g.name === '🤖 OpenAI / ChatGPT');
-    expect(String(openaiGroup?.icon)).toContain('Bot.png');
+    const aiGroup = groups.find((g) => g.name === 'AI 服务');
+    expect(String(aiGroup?.icon)).toContain('Bot.png');
 
     // Unrecognized custom group MUST NOT emit icon
-    const mysteryGroup = groups.find((g) => g.name === '🛸 未知神秘分组');
+    const mysteryGroup = groups.find((g) => g.name === '未知神秘分组');
     expect(mysteryGroup).toBeDefined();
     expect(mysteryGroup?.icon).toBeUndefined();
 
@@ -542,12 +542,12 @@ describe('compileMihomo — beta.3 reference template features (T1)', () => {
     });
     const customDoc = parseYaml(customCompiled.content) as Record<string, unknown>;
     const customGroups = customDoc['proxy-groups'] as Array<Record<string, unknown>>;
-    expect(customGroups.find((g) => g.name === '🚀 节点选择')?.icon).toBe(
+    expect(customGroups.find((g) => g.name === '节点选择')?.icon).toBe(
       'https://cdn.example.com/icons/custom-proxy.png',
     );
   });
 
-  it('keeps recommended tier visible groups around 8-12, hides auxiliary/region groups, and reveals region groups when groupMode=region', () => {
+  it('keeps recommended tier visible groups, hides auxiliary/region groups, and reveals region groups when groupMode=region', () => {
     const recTpl = buildStarterTemplate('recommended', { output: 'full' });
     const recCompiled = compileMihomo({
       body: recTpl.baseBody,
@@ -559,11 +559,11 @@ describe('compileMihomo — beta.3 reference template features (T1)', () => {
     const recDoc = parseYaml(recCompiled.content) as Record<string, unknown>;
     const recGroups = recDoc['proxy-groups'] as Array<Record<string, unknown>>;
     const visibleRecGroups = recGroups.filter((g) => g.hidden !== true);
-    expect(visibleRecGroups.length).toBeGreaterThanOrEqual(8);
-    expect(visibleRecGroups.length).toBeLessThanOrEqual(12);
-    expect(recGroups.find((g) => g.name === '🏠 局域网直连')?.hidden).toBe(true);
-    expect(recGroups.find((g) => g.name === '🇨🇳 国内直连')?.hidden).toBe(true);
-    expect(recGroups.find((g) => g.name === '🐟 漏网之鱼')?.hidden).toBeUndefined();
+    expect(visibleRecGroups.length).toBeGreaterThanOrEqual(30);
+    expect(visibleRecGroups.length).toBeLessThanOrEqual(42);
+    expect(recGroups.find((g) => g.name === '局域网直连')?.hidden).toBe(true);
+    expect(recGroups.find((g) => g.name === '国内直连')?.hidden).toBe(true);
+    expect(recGroups.find((g) => g.name === '漏网之鱼')?.hidden).toBeUndefined();
 
     // groupMode=region reveals region groups
     const regionTpl = buildStarterTemplate('all', { output: 'full' });
@@ -582,8 +582,8 @@ describe('compileMihomo — beta.3 reference template features (T1)', () => {
     });
     const regionDoc = parseYaml(regionCompiled.content) as Record<string, unknown>;
     const regionGroups = regionDoc['proxy-groups'] as Array<Record<string, unknown>>;
-    expect(regionGroups.find((g) => g.name === '🇭🇰 香港节点')?.hidden).toBeUndefined();
-    expect(regionGroups.find((g) => g.name === '🇺🇸 美国节点')?.hidden).toBeUndefined();
+    expect(regionGroups.find((g) => g.name === '香港节点')?.hidden).toBeUndefined();
+    expect(regionGroups.find((g) => g.name === '美国节点')?.hidden).toBeUndefined();
   });
 
   it('emits modern mihomo DNS (nameserver-policy, proxy-server-nameserver, respect-rules, no fallback), sniffer, profile, and health-check defaults', () => {
@@ -606,7 +606,7 @@ describe('compileMihomo — beta.3 reference template features (T1)', () => {
     expect(dns.enable).toBe(true);
     expect(dns['enhanced-mode']).toBe('fake-ip');
     expect(dns['respect-rules']).toBe(true);
-    expect(dns['proxy-server-nameserver']).toEqual(['https://dns.alidns.com/dns-query', 'https://doh.pub/dns-query']);
+    expect(dns['proxy-server-nameserver']).toEqual(['223.5.5.5', '119.29.29.29']);
     expect(dns['nameserver-policy']).toEqual({
       'geosite:cn': ['https://dns.alidns.com/dns-query', 'https://doh.pub/dns-query'],
       'geosite:private': ['https://dns.alidns.com/dns-query', 'https://doh.pub/dns-query'],
@@ -792,16 +792,27 @@ describe('compileMihomo — simple complexity starter × (full/minimal) × (sele
         const doc = parseYaml(compiled.content) as Record<string, unknown>;
         const proxyGroups = doc['proxy-groups'] as Array<Record<string, unknown>>;
         const visibleGroups = proxyGroups.filter((g) => g.hidden !== true);
-        expect(visibleGroups.map((g) => g.name)).toEqual(['🚀 代理', '🎯 直连', '🚫 拦截']);
+        expect(visibleGroups.map((g) => g.name)).toEqual([
+          '直连',
+          '拦截',
+          'AI 服务',
+          '国外媒体',
+          'Apple 服务',
+          'Google 服务',
+          '节点选择',
+          '自动选择',
+          '漏网之鱼',
+          '防泄漏兜底',
+        ]);
 
         const rules = doc.rules as string[];
         expect(rules[rules.length - 1]?.startsWith('MATCH,')).toBe(true);
-        const lanIdx = rules.findIndex((r) => r.includes('lan') || r.includes('private'));
-        const adIdx = rules.findIndex((r) => r.includes('ads'));
-        const cnIdx = rules.findIndex((r) => r.includes('geoip-cn') || r.includes('GEOIP,CN'));
-        expect(lanIdx).toBeGreaterThanOrEqual(0);
-        expect(adIdx).toBeGreaterThan(lanIdx);
-        expect(cnIdx).toBeGreaterThan(adIdx);
+        const appleIdx = rules.findIndex((r) => r.includes('geosite-apple'));
+        const googleIdx = rules.findIndex((r) => r.includes('geosite-google'));
+        const aiIdx = rules.findIndex((r) => r.includes('category-ai'));
+        expect(appleIdx).toBeGreaterThanOrEqual(0);
+        expect(googleIdx).toBeGreaterThan(appleIdx);
+        expect(aiIdx).toBeGreaterThan(googleIdx);
 
         expect(compiled.content).toMatchSnapshot();
       });

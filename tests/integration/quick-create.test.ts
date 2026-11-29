@@ -282,8 +282,12 @@ describe('M2a quick-create & preview-subscription integration tests', () => {
             rules: string[];
             'proxy-groups': Array<{ name: string; proxies?: string[] }>;
           };
-          expect(mihomoDoc.rules[0]).toMatch(/^RULE-SET,[^,]+,Emby_Direct$/);
-          expect(mihomoDoc.rules[1]).toMatch(/^RULE-SET,[^,]+,Custom_Reject$/);
+          const embyRuleIdx = mihomoDoc.rules.findIndex((r) => /^RULE-SET,[^,]+,Emby_Direct$/.test(r));
+          const rejectRuleIdx = mihomoDoc.rules.findIndex((r) => /^RULE-SET,[^,]+,Custom_Reject$/.test(r));
+          const appRuleIdx = mihomoDoc.rules.findIndex((r) => /,OpenAI$|,AI 服务$/.test(r));
+          expect(embyRuleIdx).toBeGreaterThanOrEqual(0);
+          expect(rejectRuleIdx).toBeGreaterThan(embyRuleIdx);
+          expect(appRuleIdx).toBeGreaterThan(rejectRuleIdx);
           const embyGroup = mihomoDoc['proxy-groups'].find((g) => g.name === 'Emby_Direct');
           expect(embyGroup?.proxies?.[0]).toBe('DIRECT');
           const rejectGroup = mihomoDoc['proxy-groups'].find((g) => g.name === 'Custom_Reject');
@@ -304,8 +308,13 @@ describe('M2a quick-create & preview-subscription integration tests', () => {
             route: { rules: Array<{ rule_set?: string[]; outbound?: string }> };
             outbounds: Array<{ tag: string; outbounds?: string[] }>;
           };
-          const firstRuleSetRule = singboxDoc.route.rules.find((r) => Array.isArray(r.rule_set));
-          expect(firstRuleSetRule?.outbound).toBe('Emby_Direct');
+          const embySbIdx = singboxDoc.route.rules.findIndex((r) => r.outbound === 'Emby_Direct');
+          const rejectSbIdx = singboxDoc.route.rules.findIndex(
+            (r, idx) =>
+              idx > embySbIdx && (r.outbound === 'Custom_Reject' || (r as { action?: string }).action === 'reject'),
+          );
+          expect(embySbIdx).toBeGreaterThanOrEqual(0);
+          expect(rejectSbIdx).toBeGreaterThan(embySbIdx);
         } finally {
           await harness.cleanup();
         }
@@ -793,8 +802,20 @@ describe('M2a quick-create & preview-subscription integration tests', () => {
           rules: string[];
         };
         const visibleGroups = doc['proxy-groups'].filter((g) => g.hidden !== true).map((g) => g.name);
-        expect(visibleGroups).toEqual(['🚀 代理', '🎯 直连', '🚫 拦截']);
-        expect(doc.rules[0]).toContain('Emby_Direct');
+        expect(visibleGroups).toEqual([
+          '直连',
+          '拦截',
+          'Emby_Direct',
+          'AI 服务',
+          '国外媒体',
+          'Apple 服务',
+          'Google 服务',
+          '节点选择',
+          '自动选择',
+          '漏网之鱼',
+          '防泄漏兜底',
+        ]);
+        expect(doc.rules.some((r) => r.includes('Emby_Direct'))).toBe(true);
       } finally {
         await harness.cleanup();
       }

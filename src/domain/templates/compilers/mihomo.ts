@@ -21,8 +21,10 @@ import { CLIENT_CAPABILITIES, isRemoteFormatSupported, isRuleTypeSupported } fro
 import { buildDefaultIconPack, recognizeGroupIcon } from '../icons';
 import { DEFAULT_HEALTH_CHECK, resolveTemplateCards, type ResolvedTemplateCard } from '../model';
 import { MODULE_AUXILIARY_CARD_IDS, applyEnhancementModules, shouldEmitSniffer } from '../modules';
+import { formatAllNodesGroupName, formatPoolDisplayName } from '../naming';
 import { planRulesetReferences, type PlannedMatcherBinding, type PlannedProvider } from '../planner';
 import { getNormalizedBodyPools } from '../pools';
+import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
 import { evaluatePoolEmptyProtection, poolCompatibilityLocation, resolveStabilityPoolMembers } from './pool-helpers';
 import type {
   CompatibilityItem,
@@ -57,32 +59,89 @@ const DEFAULT_EXPECTED_STATUS = 204;
 const KNOWN_METACUBEX_GEOSITE_MRS = new Set([
   'private',
   'category-ads-all',
+  'category-telemetry',
+  'category-ads-and-telemetry',
   'openai',
+  'anthropic',
+  'google-gemini',
+  'github-copilot',
+  'xai',
+  'perplexity',
   'category-ai-!cn',
+  'category-ai-cn',
+  'category-communication',
+  'category-voip',
   'telegram',
-  'twitter',
   'discord',
+  'whatsapp',
+  'line',
+  'zoom',
+  'category-social-media-!cn',
+  'twitter',
+  'facebook',
+  'instagram',
+  'reddit',
+  'tiktok',
+  'category-media',
+  'category-entertainment',
+  'category-emby',
   'youtube',
   'netflix',
   'disney',
+  'hbo',
+  'primevideo',
+  'apple-tvplus',
+  'twitch',
+  'bahamut',
+  'tvb',
   'bilibili',
   'spotify',
-  'tiktok',
+  'apple-music',
+  'category-games',
+  'category-game-platforms-download',
+  'category-games@cn',
+  'steam',
+  'epicgames',
+  'playstation',
+  'xbox',
+  'nintendo',
+  'category-dev',
+  'category-container',
   'github',
+  'gitlab',
+  'docker',
+  'npmjs',
+  'huggingface',
+  'category-scholar-!cn',
+  'google-scholar',
+  'category-netdisk-!cn',
+  'onedrive',
+  'dropbox',
+  'notion',
   'googlefcm',
   'google',
   'apple',
-  'onedrive',
+  'icloud',
   'microsoft',
-  'steam',
-  'category-games',
+  'category-ecommerce',
+  'category-cryptocurrency',
+  'paypal',
+  'stripe',
+  'binance',
+  'amazon',
+  'ebay',
+  'category-speedtest',
   'speedtest',
+  'category-pt',
+  'category-public-tracker',
+  'category-cdn-cn',
+  'geolocation-!cn',
   'gfw',
   'cn',
 ]);
 
 /** Verified MetaCubeX `.mrs` geoip entries; unknown entries fall back to `GEOIP`. */
-const KNOWN_METACUBEX_GEOIP_MRS = new Set(['private', 'telegram', 'google', 'netflix', 'twitter', 'cn']);
+const KNOWN_METACUBEX_GEOIP_MRS = new Set(['private', 'telegram', 'google', 'netflix', 'twitter', 'facebook', 'cn']);
 
 /** Core hubs that stay visible in mihomo GUI (design §6A.3). */
 const VISIBLE_CORE_HUB_CARD_IDS = new Set(['proxy-select', 'auto-select', 'final-fallback', 'module-dns-leak-final']);
@@ -887,7 +946,9 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
   const effectiveIconPack = input.iconPack !== undefined ? input.iconPack : buildDefaultIconPack(githubMirrorUrl);
   const multiSlot = body.slots.length > 1;
   const isSimpleThreeGroupBody =
-    body.complexity === 'simple' && enabledCards.some((card) => card.cardId === 'direct-select');
+    body.complexity === 'simple' &&
+    usesLegacyRuleOrder(body, enabledCards) &&
+    enabledCards.some((card) => card.cardId === 'direct-select');
   const perProviderVisible =
     !isSimpleThreeGroupBody && multiSlot && (body.combineMode ?? body.wizardMeta?.combineMode) === 'perProvider';
   const useLegacyGeodata = Boolean(body.legacyGeodata);
@@ -956,7 +1017,8 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
   }
 
   for (const pool of bodyPools) {
-    const sanitized = sanitizeMihomoGroupName(pool.name, pool.id);
+    const displayName = formatPoolDisplayName(pool, body.emojiPrefix);
+    const sanitized = sanitizeMihomoGroupName(displayName, pool.id);
     const finalName = allocateUniqueName(
       sanitized,
       usedGroupNames,
@@ -971,7 +1033,7 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
           });
         }
       },
-      pool.name,
+      displayName,
     );
     poolGroupNameById.set(pool.id, finalName);
   }
@@ -982,7 +1044,7 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
       const finalName = allocateUniqueName(sanitized, usedGroupNames, true);
       airportGroupNameBySlotId.set(slot.id, finalName);
     }
-    allNodesGroupName = allocateUniqueName('🌐 全部节点', usedGroupNames, true);
+    allNodesGroupName = allocateUniqueName(formatAllNodesGroupName(body.emojiPrefix), usedGroupNames, true);
   }
 
   // Helper to resolve a PolicyRef into either a policy name or a slot reference
@@ -1043,6 +1105,7 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
   };
 
   const shouldHidePool = (pool: NodePool): boolean => {
+    if (pool.kind === 'region' && body.wizardMeta?.groupMode === 'region') return false;
     if (pool.hidden !== undefined) return pool.hidden;
     if (pool.kind === 'region') {
       return body.wizardMeta?.groupMode !== 'region';
@@ -1487,12 +1550,15 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
   }
 
   // 6. Plan rule-providers & compile rules
+  const legacyCompat = usesLegacyRuleOrder(body, enabledCards);
   const plan = planRulesetReferences({
     cards: enabledCards,
     client: 'mihomo',
     catalogIndex: input.catalogIndex,
     rulesetBehaviors: input.rulesetBehaviors,
+    rulesetSlugs: legacyCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    legacyInlinePriorityCompat: legacyCompat,
   });
 
   for (const warning of plan.warnings) {
@@ -1580,59 +1646,60 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
     }
   };
 
-  for (const card of enabledCards) {
+  const orderedEmissions = orderTemplateRuleEmissions({
+    enabledCards,
+    body,
+    catalogIndex: input.catalogIndex,
+  });
+
+  for (const { card, matcher, matcherIndex } of orderedEmissions) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
+    const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
-    card.effective.matchers.forEach((matcher, matcherIndex) => {
-      const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
+    if (matcher.kind === 'geosite') {
+      emitGeositeRule(matcher.name, policyName);
+      continue;
+    }
 
-      if (matcher.kind === 'geosite') {
-        emitGeositeRule(matcher.name, policyName);
-        return;
-      }
+    if (matcher.kind === 'geoip') {
+      emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
+      continue;
+    }
 
-      if (matcher.kind === 'geoip') {
-        emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
-        return;
-      }
-
-      if (matcher.kind === 'inline') {
-        for (const cond of matcher.conditions) {
-          const compiled = compileTopLevelCondition(cond, policyName, card.cardId, items);
-          if (compiled) {
-            rules.push(compiled.topLevel);
-          } else {
-            skippedRules += 1;
-          }
+    if (matcher.kind === 'inline') {
+      for (const cond of matcher.conditions) {
+        const compiled = compileTopLevelCondition(cond, policyName, card.cardId, items);
+        if (compiled) {
+          rules.push(compiled.topLevel);
+        } else {
+          skippedRules += 1;
         }
-        return;
       }
+      continue;
+    }
 
-      if (matcher.kind === 'catalog' && binding?.resolvedGeo) {
-        if (binding.resolvedGeo.geosite) {
-          emitGeositeRule(binding.resolvedGeo.geosite, policyName);
-        }
-        if (binding.resolvedGeo.geoip) {
-          emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
-        }
-        return;
+    if (matcher.kind === 'catalog' && binding?.resolvedGeo) {
+      if (binding.resolvedGeo.geosite) {
+        emitGeositeRule(binding.resolvedGeo.geosite, policyName);
       }
+      if (binding.resolvedGeo.geoip) {
+        emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
+      }
+      continue;
+    }
 
-      // 'ruleset' | 'catalog' | 'remote' -> emit planned RULE-SET lines in strict evaluation order
-      if (!binding || binding.providerIds.length === 0) return;
-      for (const providerId of binding.providerIds) {
-        const providerKey = ruleProviderKeyById.get(providerId);
-        if (!providerKey) continue;
-        const behavior = ruleProviderBehaviorById.get(providerId);
-        const appendNoResolve = behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false);
-        rules.push(
-          appendNoResolve
-            ? `RULE-SET,${providerKey},${policyName},no-resolve`
-            : `RULE-SET,${providerKey},${policyName}`,
-        );
-      }
-    });
+    // 'ruleset' | 'catalog' | 'remote' -> emit planned RULE-SET lines in strict evaluation order
+    if (!binding || binding.providerIds.length === 0) continue;
+    for (const providerId of binding.providerIds) {
+      const providerKey = ruleProviderKeyById.get(providerId);
+      if (!providerKey) continue;
+      const behavior = ruleProviderBehaviorById.get(providerId);
+      const appendNoResolve = behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false);
+      rules.push(
+        appendNoResolve ? `RULE-SET,${providerKey},${policyName},no-resolve` : `RULE-SET,${providerKey},${policyName}`,
+      );
+    }
   }
 
   // 7. Resolve final catch-all MATCH policy

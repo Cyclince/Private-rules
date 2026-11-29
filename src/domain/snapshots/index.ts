@@ -12,3 +12,11 @@ export {
   type SnapshotFieldChange,
   type SnapshotObjectDiff,
 } from './diff';
+export {
+  encodeStructuredSummary,
+  formatSnapshotSummary,
+  normalizeSnapshotLocale,
+  resolveSnapshotLocaleFromRequest,
+  type SnapshotLocale,
+  type StructuredSnapshotSummary,
+} from './summary';

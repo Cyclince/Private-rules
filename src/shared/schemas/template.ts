@@ -176,7 +176,14 @@ export const templateBodySchema = z.object({
   pools: z.array(nodePoolSchema).optional(),
   /** Legacy region-based node groups retained for backward read compatibility. */
   regionGroups: z.array(regionGroupSchema).optional(),
+  /** Ordered card references in this template. */
   cards: z.array(templateCardRefSchema),
+  /** True once the user manually reorders cards (suppresses §A.1 auto-sorting). */
+  manualCardOrder: z.boolean().optional(),
+  /** Policy group catalog edition: `'legacy'` pins beta.3/1.0.x definitions even if emojiPrefix toggles; `'v2'` selects the G2 catalog. */
+  cardLibrary: z.enum(['legacy', 'v2']).optional(),
+  /** Template-level naming style switch: prepends emoji prefixes when `true`; defaults to `false` on new templates. */
+  emojiPrefix: z.boolean().optional(),
   groupMode: templateGroupModeSchema,
   /** Template complexity tier (`simple` | `advanced` | `pro`, design §2). */
   complexity: complexityTierSchema.optional(),
@@ -387,6 +394,9 @@ export const backupTemplateBodySchema = z
     pools: z.array(nodePoolSchema).optional(),
     regionGroups: z.array(regionGroupSchema).optional(),
     cards: z.array(templateCardRefSchema).optional(),
+    manualCardOrder: z.boolean().optional(),
+    cardLibrary: z.enum(['legacy', 'v2']).optional(),
+    emojiPrefix: z.boolean().optional(),
     groupMode: templateGroupModeSchema.optional(),
     complexity: complexityTierSchema.optional(),
     combineMode: nodeCombineModeSchema.optional(),

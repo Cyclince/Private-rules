@@ -27,7 +27,9 @@ import type {
   TemplateOverlayOp,
   TemplateRecord,
 } from '../../shared/schemas/template';
+import { formatCardDisplayName } from './naming';
 import { getNormalizedBodyPools } from './pools';
+import { LEGACY_BETA3_CARD_IDS } from './rule-order';
 
 export type {
   AppCard,
@@ -89,28 +91,36 @@ export type ResolvedTemplate = {
   missingCardIds: string[];
 };
 
+export const FALLBACK_GROUP_MODE_NOTICE =
+  '故障转移只检测连通性，判断不了能否解锁流媒体或 AI。若主节点失效并自动切换到不支持解锁的地区，ChatGPT、Netflix 等可能提示不可用。';
+
 const BUSINESS_FALLBACK_STAGES = new Set<Stage>(['app', 'proxy-fallback', 'ip']);
+const NON_FALLBACK_HUB_CARD_IDS = new Set(['proxy-select', 'auto-select', 'direct-select', 'reject-select']);
+const SPEED_TEST_GROUP_TYPES = new Set<GroupType>(['url-test', 'fallback', 'load-balance']);
 
 /**
  * Determines whether a card is a business routing group eligible for the
- * template-level `groupMode` (`select` / `fallback`) toggle (design §10.4).
- * Terminal/direct-only groups (e.g. ad-block, LAN direct, domestic direct) stay
- * `select` so health checks never run against REJECT / DIRECT-first groups.
+ * template-level `groupMode` (`select` / `fallback`) toggle (design §10.4, §3.3).
+ * Hub / terminal / direct-only / reject groups stay `select` so health checks never
+ * run against manual selectors, `DIRECT`, or `REJECT`.
  */
-export function isBusinessGroupForModeToggle(card: AppCard): boolean {
+export function isBusinessGroupForModeToggle(card: AppCard, options?: { includeFinalFallback?: boolean }): boolean {
   if (card.hidden) return false;
-  if (!BUSINESS_FALLBACK_STAGES.has(card.stage)) return false;
+  if (NON_FALLBACK_HUB_CARD_IDS.has(card.id)) return false;
+  const allowFinal = Boolean(options?.includeFinalFallback && card.id === 'final-fallback');
+  if (!BUSINESS_FALLBACK_STAGES.has(card.stage) && !allowFinal) return false;
   if (card.group.type !== 'select') return false;
   const firstCandidate = card.group.candidates[0];
   if (firstCandidate?.kind === 'builtin') return false;
   return true;
 }
 
-/** Applies card overrides and template-level `groupMode` to produce the effective card. */
+/** Applies card overrides, naming style, and template-level `groupMode` to produce the effective card. */
 export function resolveCardForTemplate(
   baseCard: AppCard,
   ref: TemplateCardRef,
-  body: Pick<TemplateBody, 'groupMode' | 'general'>,
+  body: Pick<TemplateBody, 'groupMode' | 'general' | 'emojiPrefix' | 'cardLibrary'>,
+  options?: { isV2Library?: boolean },
 ): ResolvedTemplateCard {
   const overrides = ref.overrides;
   const mergedGroup: AppCardGroup = {
@@ -123,10 +133,17 @@ export function resolveCardForTemplate(
       : {}),
   };
 
+  const mergedIcon = overrides?.icon !== undefined ? overrides.icon : baseCard.icon;
+  const mergedName = formatCardDisplayName(ref.cardId, overrides?.name ?? baseCard.name, body.emojiPrefix, {
+    hasNameOverride: Boolean(overrides?.name),
+    icon: mergedIcon,
+    category: baseCard.category,
+  });
+
   const mergedCard: AppCard = {
     ...baseCard,
-    name: overrides?.name ?? baseCard.name,
-    icon: overrides?.icon !== undefined ? overrides.icon : baseCard.icon,
+    name: mergedName,
+    icon: mergedIcon,
     stage: overrides?.stage ?? baseCard.stage,
     group: mergedGroup,
     matchers: overrides?.matchers ? structuredClone(overrides.matchers) : structuredClone(baseCard.matchers),
@@ -134,7 +151,15 @@ export function resolveCardForTemplate(
   };
 
   let effectiveGroupType: GroupType = mergedCard.group.type;
-  if (body.groupMode === 'fallback' && !overrides?.group?.type && isBusinessGroupForModeToggle(mergedCard)) {
+  const isV2Library =
+    options?.isV2Library ??
+    (body.cardLibrary === 'v2' ||
+      (body.cardLibrary !== 'legacy' && baseCard.origin === 'builtin' && !LEGACY_BETA3_CARD_IDS.has(baseCard.id)));
+  if (
+    body.groupMode === 'fallback' &&
+    !overrides?.group?.type &&
+    isBusinessGroupForModeToggle(mergedCard, { includeFinalFallback: isV2Library })
+  ) {
     effectiveGroupType = 'fallback';
     mergedCard.group = {
       ...mergedCard.group,
@@ -144,6 +169,23 @@ export function resolveCardForTemplate(
         intervalSec: body.general?.testIntervalSec ?? DEFAULT_HEALTH_CHECK.intervalSec,
       },
     };
+  }
+
+  // Never allow DIRECT / REJECT / REJECT-DROP inside speed-test / fallback / load-balance groups (§3.3).
+  if (SPEED_TEST_GROUP_TYPES.has(effectiveGroupType) && isV2Library) {
+    const filteredCandidates = mergedCard.group.candidates.filter((c) => c.kind !== 'builtin');
+    if (filteredCandidates.length > 0) {
+      mergedCard.group = {
+        ...mergedCard.group,
+        candidates: filteredCandidates,
+      };
+    } else if (mergedCard.group.candidates.length > 0) {
+      effectiveGroupType = 'select';
+      mergedCard.group = {
+        ...mergedCard.group,
+        type: 'select',
+      };
+    }
   }
 
   return {
@@ -161,13 +203,22 @@ export function resolveTemplateCards(body: TemplateBody, cards: CardLookup): Res
   const resolvedCards: ResolvedTemplateCard[] = [];
   const missingCardIds: string[] = [];
 
+  const isV2Library =
+    body.cardLibrary === 'v2' ||
+    (body.cardLibrary !== 'legacy' &&
+      body.cards.some((ref) => {
+        if (!ref.enabled || ref.cardId.startsWith('module-')) return false;
+        const baseCard = cardMap.get(ref.cardId);
+        return Boolean(baseCard && baseCard.origin === 'builtin' && !LEGACY_BETA3_CARD_IDS.has(baseCard.id));
+      }));
+
   for (const ref of body.cards) {
     const baseCard = cardMap.get(ref.cardId);
     if (!baseCard) {
       missingCardIds.push(ref.cardId);
       continue;
     }
-    resolvedCards.push(resolveCardForTemplate(baseCard, ref, body));
+    resolvedCards.push(resolveCardForTemplate(baseCard, ref, body, { isV2Library }));
   }
 
   return {

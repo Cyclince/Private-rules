@@ -30,7 +30,13 @@ import {
   type EditableBuiltinObject,
 } from '../../domain/builtin-edits';
 import { diffSnapshotObjects, type SnapshotObjectDiff } from '../../domain/snapshots';
-import { computeRebaseDiff, type EnhancementModule, type RebaseDiff } from '../../domain/templates';
+import {
+  computeRebaseDiff,
+  getModuleParamDescriptors,
+  type EnhancementModule,
+  type ModuleParamFieldDescriptor,
+  type RebaseDiff,
+} from '../../domain/templates';
 import type { OutputProfile } from '../../shared/clients';
 import { AppError } from '../../shared/errors';
 import {
@@ -59,12 +65,16 @@ export type BuiltinEditUpstreamDiff = SnapshotObjectDiff & {
   templateDiff?: RebaseDiff;
 };
 
+export type BuiltinEditOpWithOrphaned = BuiltinEditOp & {
+  orphaned: boolean;
+};
+
 export type BuiltinEditView<T = EditableBuiltinObject> = {
   kind: EditableBuiltinKind;
   key: string;
   edited: boolean;
   base: T;
-  ops: BuiltinEditOp[];
+  ops: BuiltinEditOpWithOrphaned[];
   effective: T;
   descriptions: string[];
   upstreamChanged: boolean;
@@ -331,6 +341,31 @@ export async function loadEffectiveBuiltinModules(env: Env): Promise<{
   return { modules, metadataById, editedKeys, updatedAtByKey };
 }
 
+export type ModuleApiItem = BuiltinModuleMetadataRecord & {
+  edited: boolean;
+  updatedAt: string | null;
+  paramsSchema: ModuleParamFieldDescriptor[];
+};
+
+/**
+ * Lists all built-in enhancement modules overlaid by `builtin_edits(kind='module')`,
+ * along with `edited` flag and structured parameter descriptors (`paramsSchema`).
+ */
+export async function listModules(env: Env): Promise<{ modules: ModuleApiItem[] }> {
+  const { modules, metadataById, editedKeys, updatedAtByKey } = await loadEffectiveBuiltinModules(env);
+  const items: ModuleApiItem[] = modules.map((mod) => {
+    const meta = metadataById.get(mod.id) ?? toBuiltinModuleMetadata(mod);
+    return {
+      ...meta,
+      params: meta.params ?? {},
+      edited: editedKeys.has(mod.id),
+      updatedAt: updatedAtByKey.get(mod.id) ?? null,
+      paramsSchema: [...getModuleParamDescriptors(mod.id)],
+    };
+  });
+  return { modules: items };
+}
+
 const MAIN_STARTER_SLUGS = new Set(['starter-less', 'starter-recommended', 'starter-all']);
 
 /**
@@ -449,12 +484,25 @@ function assembleBuiltinEditView<T extends EditableBuiltinObject>(params: {
 }): BuiltinEditView<T> {
   const applied = params.ops.length > 0 ? applyBuiltinEditOps(params.kind, params.base, params.ops) : null;
   const effective = applied && applied.ok ? applied.resolved : structuredClone(params.base);
+  const orphanedByIndex =
+    params.upstreamChanged && params.currentBase && params.ops.length > 0
+      ? new Map(
+          replayBuiltinEditOpsOnUpstream(params.kind, params.currentBase, params.ops).opResults.map((item) => [
+            item.index,
+            item.status === 'orphaned',
+          ]),
+        )
+      : null;
+
   return {
     kind: params.kind,
     key: params.key,
     edited: params.ops.length > 0,
     base: params.base,
-    ops: [...params.ops],
+    ops: params.ops.map((op, index) => ({
+      ...op,
+      orphaned: orphanedByIndex?.get(index) ?? false,
+    })),
     effective,
     descriptions: params.ops.map((op) => describeOp(op, params.base, params.locale)),
     upstreamChanged: params.upstreamChanged,
@@ -537,7 +585,7 @@ export async function applyAndSaveBuiltinEditOps(
       baseBody: existing?.baseBody ?? activeBase,
       effective: prevEffective,
     }),
-    summary: prevOps.length === 0 ? '修改前默认状态' : '修改前自动保存',
+    summary: prevOps.length === 0 ? { key: 'beforeBuiltinDefault' } : { key: 'beforeBuiltinEdit' },
     createdAt: preTimestamp,
   });
 
@@ -556,6 +604,7 @@ export async function applyAndSaveBuiltinEditOps(
 
   // Snapshot AFTER writing builtin_edits
   const effectiveAfterSave = ops.length === 0 ? structuredClone(currentBase) : applied.resolved;
+  const summaryBase = ops.length === 0 ? currentBase : activeBase;
   await recordSnapshot(env, {
     kind: 'builtin-edit',
     objectId,
@@ -568,7 +617,12 @@ export async function applyAndSaveBuiltinEditOps(
       baseBody: ops.length === 0 ? currentBase : activeBase,
       effective: effectiveAfterSave,
     }),
-    summary: summarizeBuiltinEditOps(ops, ops.length === 0 ? currentBase : activeBase, 'zh-CN'),
+    summary: {
+      key: 'i18n',
+      zhCN: summarizeBuiltinEditOps(ops, summaryBase, 'zh-CN'),
+      zhTW: summarizeBuiltinEditOps(ops, summaryBase, 'zh-TW'),
+      en: summarizeBuiltinEditOps(ops, summaryBase, 'en'),
+    },
     createdAt: postTimestamp,
   });
 
@@ -576,7 +630,7 @@ export async function applyAndSaveBuiltinEditOps(
   if (kind === 'pool') {
     const effectivePool = effectiveAfterSave as NodePool;
     const syncRes = await syncTemplatesReferencingPool(env, buildBuiltinPoolRefFromKey(key), {
-      snapshotSummary: `内置节点池「${effectivePool.name}」已修改`,
+      snapshotSummary: { key: 'builtinPoolModified', poolName: effectivePool.name },
       timestamp: postTimestamp,
     });
     updatedTemplateIds = syncRes.updatedTemplateIds;
@@ -653,7 +707,7 @@ export async function deleteBuiltinEdit(env: Env, rawKind: string, key: string):
       baseBody: existing?.baseBody ?? activeBase,
       effective: prevEffective,
     }),
-    summary: '恢复默认前保存',
+    summary: { key: 'beforeResetDefault' },
     createdAt: timestamp,
   });
 
@@ -665,7 +719,12 @@ export async function deleteBuiltinEdit(env: Env, rawKind: string, key: string):
   if (kind === 'pool') {
     const pool = currentBase as NodePool;
     const syncRes = await syncTemplatesReferencingPool(env, buildBuiltinPoolRefFromKey(key), {
-      snapshotSummary: `内置节点池「${pool.name}」已恢复默认`,
+      snapshotSummary: {
+        key: 'i18n',
+        zhCN: `内置节点池「${pool.name}」已恢复默认`,
+        zhTW: `內建節點池「${pool.name}」已恢復預設`,
+        en: `Built-in pool "${pool.name}" reset to defaults`,
+      },
       timestamp,
     });
     updatedTemplateIds = syncRes.updatedTemplateIds;
@@ -720,7 +779,7 @@ export async function adoptUpstreamBuiltinEdit(
       baseBody: existing?.baseBody ?? prevBase,
       effective: prevEffective,
     }),
-    summary: '采用新版默认前自动保存',
+    summary: { key: 'beforeAdoptUpstream' },
     createdAt: preTimestamp,
   });
 
@@ -767,8 +826,13 @@ export async function adoptUpstreamBuiltinEdit(
     }),
     summary:
       replay.survivingOps.length === 0
-        ? '已采用新版默认设置'
-        : summarizeBuiltinEditOps(replay.survivingOps, newBase, 'zh-CN'),
+        ? { key: 'adoptedUpstreamDefault' }
+        : {
+            key: 'i18n',
+            zhCN: summarizeBuiltinEditOps(replay.survivingOps, newBase, 'zh-CN'),
+            zhTW: summarizeBuiltinEditOps(replay.survivingOps, newBase, 'zh-TW'),
+            en: summarizeBuiltinEditOps(replay.survivingOps, newBase, 'en'),
+          },
     createdAt: postTimestamp,
   });
 
@@ -776,7 +840,7 @@ export async function adoptUpstreamBuiltinEdit(
   if (kind === 'pool') {
     const resolvedPool = replay.resolved as NodePool;
     const syncRes = await syncTemplatesReferencingPool(env, buildBuiltinPoolRefFromKey(key), {
-      snapshotSummary: `内置节点池「${resolvedPool.name}」已更新到新版默认`,
+      snapshotSummary: { key: 'builtinPoolUpdatedUpstream', poolName: resolvedPool.name },
       timestamp: postTimestamp,
     });
     updatedTemplateIds = syncRes.updatedTemplateIds;

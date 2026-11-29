@@ -22,10 +22,7 @@ bypass-tun = 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/
 
 [Remote Filter]
 Filter-主力订阅 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
-Filter-🏷️ 低倍率 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:(?:^|[^0-9.])0?\\\\.\\\\d+\\\\s*[xX×倍]|(?:^|[^A-Za-z0-9])[xX×]\\\\s*0?\\\\.\\\\d+|低倍率|低倍|免费|免費|公益|福利|试用|試用|low[ _-]?rate|discount)"
-Filter-🏠 家宽 / 原生 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:家宽|家寬|住宅|商宽|商寬|原生|双ISP|雙ISP|(?:^|[^A-Za-z])(?:ISP|Residential|Home[ _-]?Broadband|Comcast|Verizon|Spectrum|AT&T|Hinet|So-net)(?:$|[^A-Za-z]))"
-Filter-🚄 专线 (IPLC / IEPL) = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:专线|專線|深港|沪港|滬港|沪日|滬日|京德|粤港|粵港|广港|廣港|莞港|过境|過境|CN2\\\\s*GIA|(?:^|[^A-Za-z])(?:IPLC|IEPL|EPL|AIA|Dedicated)(?:$|[^A-Za-z]))"
-Filter-🎮 游戏 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:游戏|遊戲|低延迟|低延遲|全锥形|加速器|(?:^|[^A-Za-z])(?:Gaming|Game|Low[ _-]?Latency|Full[ _-]?Cone|UDP|Steam|PSN|Xbox|Switch|NAT1)(?:$|[^A-Za-z]))"
+Filter-⚡ 全部节点（自动） = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
 Filter-🇭🇰 香港节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇭🇰|香港|深港|沪港|滬港|京港|广港|廣港|港线|港線|港服|Hong[ _-]?Kong|HongKong|Hong-Kong|Hong_Kong|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])|(?<!东|東|空|海)(?<!连云|連雲|防城|张家|張家|高雄)(?<!鹿特丹|新加坡)港(?!口|台))"
 Filter-🇹🇼 台湾节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇹🇼|台湾|台灣|台北|臺北|台中|臺中|高雄|台南|臺南|彰化|桃园|桃園|新北|新竹|中华电信|中華電信|Taiwan|Taipei|Taichung|Kaohsiung|(?<![A-Za-z])(?:Hinet)(?![A-Za-z])|Chunghwa|(?<![A-Za-z])(?:TW|TWN|TPE|KHH)(?![A-Za-z])|(?<!平|后|後|前|电|電|烟|煙|邢|茅|天|站|中|舞|讲|櫃|柜)(?<!电视|電視|控制)台(?!风)|(?<!平)臺)"
 Filter-🇯🇵 日本节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇯🇵|日本|东京|東京|大阪|名古屋|埼玉|北海道|札幌|福冈|福岡|冲绳|沖繩|软银|軟銀|日线|日線|(?<![A-Za-z])(?:Japan)(?![A-Za-z])|(?<![A-Za-z])(?:Tokyo)(?![A-Za-z])|(?<![A-Za-z])(?:Osaka)(?![A-Za-z])|Nagoya|Saitama|Fukuoka|Sapporo|SoftBank|(?<![A-Za-z])(?:KDDI)(?![A-Za-z])|(?<![A-Za-z])(?:IIJ)(?![A-Za-z])|(?<![A-Za-z])(?:JP|JPN|NRT|HND|KIX|TYO|OSA)(?![A-Za-z])|(?<!尼|每|今|次|节|節|生|昨|明)(?<!工作|续费|續費|到期|重置)日(?!志|誌|常|期|历|曆))"
@@ -38,116 +35,274 @@ Filter-🇫🇷 法国节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到�
 Filter-🇳🇱 荷兰节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇳🇱|荷兰|荷蘭|阿姆斯特丹|鹿特丹|Netherlands|Holland|Amsterdam|Rotterdam|(?<![A-Za-z])(?:NL|NLD|AMS)(?![A-Za-z]))"
 Filter-🇨🇦 加拿大节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇨🇦|加拿大|多伦多|多倫多|温哥华|溫哥華|蒙特利尔|蒙特利爾|渥太华|Canada|Toronto|Vancouver|Montreal|Ottawa|(?<![A-Za-z])(?:CA|CAN|YYZ|YVR|YUL)(?![A-Za-z]))"
 Filter-🇦🇺 澳大利亚节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇦🇺|澳大利亚|澳大利亞|澳洲|悉尼|墨尔本|墨爾本|布里斯班|珀斯|Australia|Sydney|Melbourne|Brisbane|(?<![A-Za-z])(?:Perth)(?![A-Za-z])|(?<![A-Za-z])(?:AU|AUS|SYD|MEL)(?![A-Za-z])|(?<!港)澳(?!门|門))"
+Filter-🏷️ 低倍率 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:(?:^|[^0-9.])0?\\\\.\\\\d+\\\\s*[xX×倍]|(?:^|[^A-Za-z0-9])[xX×]\\\\s*0?\\\\.\\\\d+|低倍率|低倍|免费|免費|公益|福利|试用|試用|low[ _-]?rate|discount)"
+Filter-🏠 家宽 / 原生 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:家宽|家寬|住宅|商宽|商寬|原生|双ISP|雙ISP|(?:^|[^A-Za-z])(?:ISP|Residential|Home[ _-]?Broadband|Comcast|Verizon|Spectrum|AT&T|Hinet|So-net)(?:$|[^A-Za-z]))"
+Filter-🚄 专线 (IPLC / IEPL) = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:专线|專線|深港|沪港|滬港|沪日|滬日|京德|粤港|粵港|广港|廣港|莞港|过境|過境|CN2\\\\s*GIA|(?:^|[^A-Za-z])(?:IPLC|IEPL|EPL|AIA|Dedicated)(?:$|[^A-Za-z]))"
+Filter-🎮 游戏 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:游戏|遊戲|低延迟|低延遲|全锥形|加速器|(?:^|[^A-Za-z])(?:Gaming|Game|Low[ _-]?Latency|Full[ _-]?Cone|UDP|Steam|PSN|Xbox|Switch|NAT1)(?:$|[^A-Za-z]))"
 
 [Proxy Group]
-⚡ 自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🚀 节点选择 = select, ⚡ 自动选择, 🔁 故障转移, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, 🇬🇧 英国节点, 🇩🇪 德国节点, 🇫🇷 法国节点, 🇳🇱 荷兰节点, 🇨🇦 加拿大节点, 🇦🇺 澳大利亚节点, 🏷️ 低倍率, 🏠 家宽 / 原生, 🚄 专线 (IPLC / IEPL), 🎮 游戏, Filter-主力订阅, DIRECT
-🏠 局域网直连 = select, DIRECT, 🚀 节点选择
-🧭 常用直连补充 = select, DIRECT, 🚀 节点选择
-🛡️ 广告拦截 = select, REJECT, REJECT-DROP, DIRECT
-🎮 游戏下载直连 = select, DIRECT, 🚀 节点选择
-🔗 局域网与内网穿透直连 = select, DIRECT, 🚀 节点选择
-🤖 OpenAI / ChatGPT = select, 🇺🇸 美国节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇹🇼 台湾节点, 🚀 节点选择
-✨ AI 服务 = select, 🇺🇸 美国节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇹🇼 台湾节点, 🚀 节点选择
-✈️ Telegram = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-𝕏 X / Twitter = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-💬 Discord = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-▶️ YouTube = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🎬 Netflix = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🏰 Disney+ = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-📺 哔哩哔哩港澳台 = select, DIRECT, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🚀 节点选择
-🎵 Spotify = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🎵 TikTok = select, 🇯🇵 日本节点, 🇹🇼 台湾节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🚀 节点选择
-🐙 GitHub = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🔔 Google FCM = select, 🚀 节点选择, DIRECT, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点
-🔍 Google = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🍎 Apple = select, DIRECT, 🚀 节点选择, ⚡ 自动选择
-☁️ OneDrive = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🪟 Microsoft = select, DIRECT, 🚀 节点选择, ⚡ 自动选择
-🎮 Steam = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🕹️ 游戏平台 = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-⏱️ 测速工具 = select, DIRECT, 🚀 节点选择, ⚡ 自动选择
-🌐 GFW 代理 = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点
-🧭 常用服务 IP = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点
-🇨🇳 国内直连 = select, DIRECT, 🚀 节点选择
-🔌 非标准端口 = select, DIRECT, 🚀 节点选择
-🐟 漏网之鱼 = select, 🚀 节点选择, DIRECT, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点
-🏷️ 低倍率 = url-test, Filter-🏷️ 低倍率, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🏠 家宽 / 原生 = url-test, Filter-🏠 家宽 / 原生, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🚄 专线 (IPLC / IEPL) = url-test, Filter-🚄 专线 (IPLC / IEPL), url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🎮 游戏 = url-test, Filter-🎮 游戏, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🔁 故障转移 = fallback, 🚄 专线 (IPLC / IEPL), 🇭🇰 香港节点, 🇸🇬 新加坡节点, 🇯🇵 日本节点, url=https://cp.cloudflare.com/generate_204, interval=300, max-timeout=5000
-🇭🇰 香港节点 = url-test, Filter-🇭🇰 香港节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇹🇼 台湾节点 = url-test, Filter-🇹🇼 台湾节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇯🇵 日本节点 = url-test, Filter-🇯🇵 日本节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇸🇬 新加坡节点 = url-test, Filter-🇸🇬 新加坡节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇺🇸 美国节点 = url-test, Filter-🇺🇸 美国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇰🇷 韩国节点 = url-test, Filter-🇰🇷 韩国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇬🇧 英国节点 = url-test, Filter-🇬🇧 英国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇩🇪 德国节点 = url-test, Filter-🇩🇪 德国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇫🇷 法国节点 = url-test, Filter-🇫🇷 法国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇳🇱 荷兰节点 = url-test, Filter-🇳🇱 荷兰节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇨🇦 加拿大节点 = url-test, Filter-🇨🇦 加拿大节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇦🇺 澳大利亚节点 = url-test, Filter-🇦🇺 澳大利亚节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+禁用 QUIC = select, REJECT, REJECT-DROP
+隐私跟踪拦截 = select, REJECT, REJECT-DROP, DIRECT
+直连 = select, DIRECT, 节点选择
+拦截 = select, REJECT, REJECT-DROP, DIRECT
+游戏下载 = select, DIRECT, 节点选择
+Apple 推送 = select, DIRECT, 节点选择
+广告拦截 = select, REJECT, REJECT-DROP, DIRECT
+追踪拦截 = select, REJECT, REJECT-DROP, DIRECT
+局域网直连 = select, DIRECT, 节点选择
+PT 与 Tracker = select, DIRECT, 节点选择
+游戏下载直连 = select, DIRECT, 节点选择
+Apple 推送直连 = select, DIRECT, 节点选择
+国内应用直连 = select, DIRECT, 节点选择
+局域网与内网穿透直连 = select, DIRECT, 节点选择
+BT / PT 直连 = select, DIRECT, 节点选择
+ChatGPT = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择
+Claude = select, 美国节点, 日本节点, 节点选择, 自动选择
+Gemini = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择
+Copilot = select, 美国节点, 日本节点, 节点选择, 自动选择
+Grok = select, 美国节点, 节点选择, 自动选择
+AI 服务 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择
+国内 AI = select, DIRECT, 节点选择
+Telegram = select, 新加坡节点, 香港节点, 日本节点, 节点选择, 自动选择, DIRECT
+Discord = select, 日本节点, 新加坡节点, 美国节点, 节点选择, 自动选择, DIRECT
+WhatsApp = select, 新加坡节点, 香港节点, 美国节点, 节点选择, 自动选择, DIRECT
+即时通讯 = select, 香港节点, 新加坡节点, 日本节点, 节点选择, 自动选择, DIRECT
+X (Twitter) = select, 日本节点, 美国节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+Facebook / Instagram = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+TikTok = select, 日本节点, 台湾节点, 新加坡节点, 美国节点, 节点选择, 自动选择
+社交媒体 = select, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+YouTube = select, 香港节点, 新加坡节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+Netflix = select, 新加坡节点, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+Disney+ = select, 新加坡节点, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+HBO Max = select, 美国节点, 新加坡节点, 台湾节点, 节点选择, 自动选择, DIRECT
+Prime Video = select, 美国节点, 日本节点, 英国节点, 节点选择, 自动选择, DIRECT
+Apple TV+ = select, 美国节点, 香港节点, 台湾节点, 节点选择, 自动选择, DIRECT
+Spotify = select, 新加坡节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+国外媒体 = select, 香港节点, 新加坡节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+Emby = select, 低倍率, 新加坡节点, 香港节点, 节点选择, 自动选择, DIRECT
+哔哩哔哩港澳台 = select, DIRECT, 香港节点, 台湾节点, 节点选择
+Steam = select, 香港节点, 日本节点, 美国节点, 游戏, 节点选择, 自动选择, DIRECT
+游戏平台 = select, 游戏, 香港节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+GitHub = select, 日本节点, 新加坡节点, 美国节点, 节点选择, 自动选择, DIRECT
+开发者服务 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+Docker Hub = select, 美国节点, 新加坡节点, 低倍率, 节点选择, 自动选择, DIRECT
+容器 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+学术资源 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+OneDrive = select, 新加坡节点, 日本节点, 低倍率, 节点选择, 自动选择, DIRECT
+Notion = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+境外网盘 = select, 美国节点, 新加坡节点, 低倍率, 节点选择, 自动选择, DIRECT
+Apple 服务 = select, DIRECT, 节点选择, 自动选择
+微软服务 = select, DIRECT, 节点选择, 自动选择
+Google FCM = select, 节点选择, DIRECT, 新加坡节点, 香港节点
+Google 服务 = select, 美国节点, 新加坡节点, 日本节点, 节点选择, 自动选择, DIRECT
+PayPal = select, 美国节点, 家宽 / 原生, 节点选择, 自动选择, DIRECT
+Amazon = select, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+国外电商 = select, 美国节点, 日本节点, 香港节点, 节点选择, 自动选择, DIRECT
+加密货币 = select, 新加坡节点, 台湾节点, 日本节点, 节点选择, 自动选择, DIRECT
+测速 = select, DIRECT, 节点选择, 自动选择
+节点选择 = select, 自动选择, 故障转移, 香港节点, 台湾节点, 日本节点, 新加坡节点, 美国节点, 韩国节点, 英国节点, 德国节点, 法国节点, 荷兰节点, 加拿大节点, 澳大利亚节点, 低倍率, 家宽 / 原生, 专线 (IPLC / IEPL), 游戏, Filter-主力订阅, DIRECT
+自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+国外域名兜底 = select, 节点选择, 自动选择
+GFW 兜底 = select, 节点选择, 自动选择
+国内直连 = select, DIRECT, 节点选择
+国内 CDN = select, DIRECT, 节点选择
+非标端口 = select, DIRECT, 节点选择
+漏网之鱼 = select, 节点选择, DIRECT, 自动选择, 香港节点, 台湾节点, 日本节点, 新加坡节点, 美国节点, 韩国节点
+全部节点（自动） = url-test, Filter-⚡ 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+香港节点 = url-test, Filter-🇭🇰 香港节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+台湾节点 = url-test, Filter-🇹🇼 台湾节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+日本节点 = url-test, Filter-🇯🇵 日本节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+新加坡节点 = url-test, Filter-🇸🇬 新加坡节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+美国节点 = url-test, Filter-🇺🇸 美国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+韩国节点 = url-test, Filter-🇰🇷 韩国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+英国节点 = url-test, Filter-🇬🇧 英国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+德国节点 = url-test, Filter-🇩🇪 德国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+法国节点 = url-test, Filter-🇫🇷 法国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+荷兰节点 = url-test, Filter-🇳🇱 荷兰节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+加拿大节点 = url-test, Filter-🇨🇦 加拿大节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+澳大利亚节点 = url-test, Filter-🇦🇺 澳大利亚节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+低倍率 = url-test, Filter-🏷️ 低倍率, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+家宽 / 原生 = url-test, Filter-🏠 家宽 / 原生, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+专线 (IPLC / IEPL) = url-test, Filter-🚄 专线 (IPLC / IEPL), url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+游戏 = url-test, Filter-🎮 游戏, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+故障转移 = fallback, 专线 (IPLC / IEPL), 香港节点, 新加坡节点, 日本节点, 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, max-timeout=5000
 
 [Rule]
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🛡️ 广告拦截
-# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 🎮 游戏下载直连
-DOMAIN-SUFFIX,steamcontent.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,dl.steam.clngaa.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,xz.pphimalayanrt.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.bscstorage.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.eccdnx.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.pinyuncloud.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,epicgames-download1.akamaized.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,fastly-download.epicgames.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,level3.blizzard.com,🎮 游戏下载直连
-# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,tailscale.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,tailscale.io,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,ts.net,🔗 局域网与内网穿透直连
-IP-CIDR,100.64.0.0/10,🔗 局域网与内网穿透直连,no-resolve
-IP-CIDR6,fd7a:115c:a1e0::/48,🔗 局域网与内网穿透直连,no-resolve
-DEST-PORT,41641,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,argotunnel.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,cftunnel.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,cfargotunnel.com,🔗 局域网与内网穿透直连
-DEST-PORT,7844,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,zerotier.com,🔗 局域网与内网穿透直连
-DEST-PORT,9993,🔗 局域网与内网穿透直连
-# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> 🤖 OpenAI / ChatGPT
-# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> ✨ AI 服务
-# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> ✈️ Telegram
-# [Inlined Remote Rule Required] geosite-twitter (https://rules.example.com/rules/geosite-twitter-loon.list) -> 𝕏 X / Twitter
-# [Inlined Remote Rule Required] geosite-discord (https://rules.example.com/rules/geosite-discord-loon.list) -> 💬 Discord
-# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> ▶️ YouTube
-# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> 🎬 Netflix
-# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> 🏰 Disney+
-# [Inlined Remote Rule Required] geosite-bilibili (https://rules.example.com/rules/geosite-bilibili-loon.list) -> 📺 哔哩哔哩港澳台
-# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> 🎵 Spotify
-# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> 🎵 TikTok
-# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> 🐙 GitHub
-# [Inlined Remote Rule Required] geosite-googlefcm (https://rules.example.com/rules/geosite-googlefcm-loon.list) -> 🔔 Google FCM
-# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> 🔍 Google
-# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> 🍎 Apple
-# [Inlined Remote Rule Required] geosite-onedrive (https://rules.example.com/rules/geosite-onedrive-loon.list) -> ☁️ OneDrive
-# [Inlined Remote Rule Required] geosite-microsoft (https://rules.example.com/rules/geosite-microsoft-loon.list) -> 🪟 Microsoft
-# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> 🎮 Steam
-# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 🕹️ 游戏平台
-# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> ⏱️ 测速工具
-# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> 🌐 GFW 代理
-GEOIP,TELEGRAM,🧭 常用服务 IP,no-resolve
-GEOIP,GOOGLE,🧭 常用服务 IP,no-resolve
-GEOIP,NETFLIX,🧭 常用服务 IP,no-resolve
-GEOIP,TWITTER,🧭 常用服务 IP,no-resolve
-# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 🇨🇳 国内直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),🔌 非标准端口
-FINAL,🐟 漏网之鱼
+AND,((PROTOCOL,UDP),(DEST-PORT,443)),禁用 QUIC
+DOMAIN-SUFFIX,google-analytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,analytics.google.com,隐私跟踪拦截
+DOMAIN-SUFFIX,googletagmanager.com,隐私跟踪拦截
+DOMAIN-SUFFIX,doubleclick.net,隐私跟踪拦截
+DOMAIN-SUFFIX,app-measurement.com,隐私跟踪拦截
+DOMAIN-SUFFIX,firebase-settings.crashlytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,crashlytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,adjust.com,隐私跟踪拦截
+DOMAIN-SUFFIX,appsflyer.com,隐私跟踪拦截
+DOMAIN-SUFFIX,branch.io,隐私跟踪拦截
+DOMAIN-SUFFIX,kochava.com,隐私跟踪拦截
+DOMAIN-SUFFIX,mixpanel.com,隐私跟踪拦截
+DOMAIN-SUFFIX,amplitude.com,隐私跟踪拦截
+DOMAIN-SUFFIX,segment.io,隐私跟踪拦截
+DOMAIN-SUFFIX,hotjar.com,隐私跟踪拦截
+DOMAIN-SUFFIX,fullstory.com,隐私跟踪拦截
+DOMAIN-SUFFIX,analytics.tiktok.com,隐私跟踪拦截
+DOMAIN-SUFFIX,cnzz.com,隐私跟踪拦截
+DOMAIN-SUFFIX,hm.baidu.com,隐私跟踪拦截
+DOMAIN-SUFFIX,bugly.qq.com,隐私跟踪拦截
+DOMAIN-SUFFIX,sensorsdata.cn,隐私跟踪拦截
+DOMAIN-SUFFIX,growingio.com,隐私跟踪拦截
+DOMAIN-SUFFIX,talkingdata.com,隐私跟踪拦截
+DOMAIN-SUFFIX,push.apple.com,Apple 推送
+IP-CIDR,17.0.0.0/8,Apple 推送,no-resolve
+# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 广告拦截
+# [Inlined Remote Rule Required] geosite-category-telemetry (https://rules.example.com/rules/geosite-category-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-category-ads-and-telemetry (https://rules.example.com/rules/geosite-category-ads-and-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 局域网直连
+GEOIP,PRIVATE,局域网直连,no-resolve
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载直连
+DOMAIN-SUFFIX,steamcontent.com,游戏下载直连
+DOMAIN-SUFFIX,dl.steam.clngaa.com,游戏下载直连
+DOMAIN-SUFFIX,xz.pphimalayanrt.com,游戏下载直连
+DOMAIN-SUFFIX,st.dl.bscstorage.net,游戏下载直连
+DOMAIN-SUFFIX,st.dl.eccdnx.com,游戏下载直连
+DOMAIN-SUFFIX,st.dl.pinyuncloud.com,游戏下载直连
+DOMAIN-SUFFIX,epicgames-download1.akamaized.net,游戏下载直连
+DOMAIN-SUFFIX,fastly-download.epicgames.com,游戏下载直连
+DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,游戏下载直连
+DOMAIN-SUFFIX,level3.blizzard.com,游戏下载直连
+DOMAIN-SUFFIX,push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,courier.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,gateway.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.io,局域网与内网穿透直连
+DOMAIN-SUFFIX,ts.net,局域网与内网穿透直连
+IP-CIDR,100.64.0.0/10,局域网与内网穿透直连,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,局域网与内网穿透直连,no-resolve
+DEST-PORT,41641,局域网与内网穿透直连
+DOMAIN-SUFFIX,argotunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cftunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cfargotunnel.com,局域网与内网穿透直连
+DEST-PORT,7844,局域网与内网穿透直连
+DOMAIN-SUFFIX,zerotier.com,局域网与内网穿透直连
+DEST-PORT,9993,局域网与内网穿透直连
+PROCESS-NAME,qbittorrent,BT / PT 直连
+PROCESS-NAME,qbittorrent.exe,BT / PT 直连
+PROCESS-NAME,transmission,BT / PT 直连
+PROCESS-NAME,transmission-daemon,BT / PT 直连
+PROCESS-NAME,deluge,BT / PT 直连
+PROCESS-NAME,deluged,BT / PT 直连
+PROCESS-NAME,utorrent,BT / PT 直连
+PROCESS-NAME,utorrent.exe,BT / PT 直连
+PROCESS-NAME,bittorrent,BT / PT 直连
+PROCESS-NAME,bittorrent.exe,BT / PT 直连
+PROCESS-NAME,bitcomet,BT / PT 直连
+PROCESS-NAME,bitcomet.exe,BT / PT 直连
+PROCESS-NAME,tixati,BT / PT 直连
+PROCESS-NAME,vuze,BT / PT 直连
+PROCESS-NAME,aria2c,BT / PT 直连
+PROCESS-NAME,libtorrent,BT / PT 直连
+DEST-PORT,6881,BT / PT 直连
+DEST-PORT,6882,BT / PT 直连
+DEST-PORT,6883,BT / PT 直连
+DEST-PORT,6884,BT / PT 直连
+DEST-PORT,6885,BT / PT 直连
+DEST-PORT,6886,BT / PT 直连
+DEST-PORT,6887,BT / PT 直连
+DEST-PORT,6888,BT / PT 直连
+DEST-PORT,6889,BT / PT 直连
+DEST-PORT,51413,BT / PT 直连
+DEST-PORT,16881,BT / PT 直连
+# [Inlined Remote Rule Required] geosite-category-game-platforms-download (https://rules.example.com/rules/geosite-category-game-platforms-download-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-games-cn (https://rules.example.com/rules/geosite-category-games%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-pt (https://rules.example.com/rules/geosite-category-pt-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-category-public-tracker (https://rules.example.com/rules/geosite-category-public-tracker-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> ChatGPT
+# [Inlined Remote Rule Required] geosite-anthropic (https://rules.example.com/rules/geosite-anthropic-loon.list) -> Claude
+# [Inlined Remote Rule Required] geosite-google-gemini (https://rules.example.com/rules/geosite-google-gemini-loon.list) -> Gemini
+# [Inlined Remote Rule Required] geosite-github-copilot (https://rules.example.com/rules/geosite-github-copilot-loon.list) -> Copilot
+# [Inlined Remote Rule Required] geosite-xai (https://rules.example.com/rules/geosite-xai-loon.list) -> Grok
+# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> Telegram
+# [Inlined Remote Rule Required] geosite-discord (https://rules.example.com/rules/geosite-discord-loon.list) -> Discord
+# [Inlined Remote Rule Required] geosite-whatsapp (https://rules.example.com/rules/geosite-whatsapp-loon.list) -> WhatsApp
+# [Inlined Remote Rule Required] geosite-twitter (https://rules.example.com/rules/geosite-twitter-loon.list) -> X (Twitter)
+# [Inlined Remote Rule Required] geosite-facebook (https://rules.example.com/rules/geosite-facebook-loon.list) -> Facebook / Instagram
+# [Inlined Remote Rule Required] geosite-instagram (https://rules.example.com/rules/geosite-instagram-loon.list) -> Facebook / Instagram
+# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> TikTok
+# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> YouTube
+# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> Netflix
+# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> Disney+
+# [Inlined Remote Rule Required] geosite-hbo (https://rules.example.com/rules/geosite-hbo-loon.list) -> HBO Max
+# [Inlined Remote Rule Required] geosite-primevideo (https://rules.example.com/rules/geosite-primevideo-loon.list) -> Prime Video
+# [Inlined Remote Rule Required] geosite-apple-tvplus (https://rules.example.com/rules/geosite-apple-tvplus-loon.list) -> Apple TV+
+# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> Spotify
+# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> Steam
+# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> GitHub
+# [Inlined Remote Rule Required] geosite-docker (https://rules.example.com/rules/geosite-docker-loon.list) -> Docker Hub
+# [Inlined Remote Rule Required] geosite-onedrive (https://rules.example.com/rules/geosite-onedrive-loon.list) -> OneDrive
+# [Inlined Remote Rule Required] geosite-notion (https://rules.example.com/rules/geosite-notion-loon.list) -> Notion
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-microsoft (https://rules.example.com/rules/geosite-microsoft-loon.list) -> 微软服务
+# [Inlined Remote Rule Required] geosite-googlefcm (https://rules.example.com/rules/geosite-googlefcm-loon.list) -> Google FCM
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-paypal (https://rules.example.com/rules/geosite-paypal-loon.list) -> PayPal
+# [Inlined Remote Rule Required] geosite-amazon (https://rules.example.com/rules/geosite-amazon-loon.list) -> Amazon
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn-2 (https://rules.example.com/rules/geosite-category-ai-cn-loon.list) -> 国内 AI
+# [Inlined Remote Rule Required] geosite-category-communication (https://rules.example.com/rules/geosite-category-communication-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-voip (https://rules.example.com/rules/geosite-category-voip-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-social-media-cn (https://rules.example.com/rules/geosite-category-social-media-!cn-loon.list) -> 社交媒体
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-emby (https://rules.example.com/rules/geosite-category-emby-loon.list) -> Emby
+# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 游戏平台
+# [Inlined Remote Rule Required] geosite-category-dev (https://rules.example.com/rules/geosite-category-dev-loon.list) -> 开发者服务
+# [Inlined Remote Rule Required] geosite-category-container (https://rules.example.com/rules/geosite-category-container-loon.list) -> 容器
+# [Inlined Remote Rule Required] geosite-category-scholar-cn (https://rules.example.com/rules/geosite-category-scholar-!cn-loon.list) -> 学术资源
+# [Inlined Remote Rule Required] geosite-category-netdisk-cn (https://rules.example.com/rules/geosite-category-netdisk-!cn-loon.list) -> 境外网盘
+# [Inlined Remote Rule Required] geosite-category-ecommerce (https://rules.example.com/rules/geosite-category-ecommerce-loon.list) -> 国外电商
+# [Inlined Remote Rule Required] geosite-category-cryptocurrency (https://rules.example.com/rules/geosite-category-cryptocurrency-loon.list) -> 加密货币
+# [Inlined Remote Rule Required] geosite-category-speedtest (https://rules.example.com/rules/geosite-category-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> GFW 兜底
+GEOIP,TELEGRAM,Telegram,no-resolve
+GEOIP,TWITTER,X (Twitter),no-resolve
+GEOIP,FACEBOOK,Facebook / Instagram,no-resolve
+GEOIP,NETFLIX,Netflix,no-resolve
+GEOIP,GOOGLE,Google 服务,no-resolve
+# [Inlined Remote Rule Required] geosite-geolocation-cn (https://rules.example.com/rules/geosite-geolocation-!cn-loon.list) -> 国外域名兜底
+# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 国内直连
+GEOIP,CN,国内直连,no-resolve
+# [Inlined Remote Rule Required] geosite-category-cdn-cn (https://rules.example.com/rules/geosite-category-cdn-cn-loon.list) -> 国内 CDN
+NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),非标端口
+FINAL,漏网之鱼
 "
 `;
 
@@ -158,64 +313,182 @@ exports[`compileLoon — 4 starter tiers × (full/minimal) snapshots > matches s
 # Output: full
 # UPDATED: 2026-01-01T00:00:00.000Z
 
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🛡️ 广告拦截
-# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 🎮 游戏下载直连
-DOMAIN-SUFFIX,steamcontent.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,dl.steam.clngaa.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,xz.pphimalayanrt.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.bscstorage.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.eccdnx.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.pinyuncloud.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,epicgames-download1.akamaized.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,fastly-download.epicgames.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,level3.blizzard.com,🎮 游戏下载直连
-# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,tailscale.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,tailscale.io,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,ts.net,🔗 局域网与内网穿透直连
-IP-CIDR,100.64.0.0/10,🔗 局域网与内网穿透直连,no-resolve
-IP-CIDR6,fd7a:115c:a1e0::/48,🔗 局域网与内网穿透直连,no-resolve
-DEST-PORT,41641,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,argotunnel.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,cftunnel.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,cfargotunnel.com,🔗 局域网与内网穿透直连
-DEST-PORT,7844,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,zerotier.com,🔗 局域网与内网穿透直连
-DEST-PORT,9993,🔗 局域网与内网穿透直连
-# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> 🤖 OpenAI / ChatGPT
-# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> ✨ AI 服务
-# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> ✈️ Telegram
-# [Inlined Remote Rule Required] geosite-twitter (https://rules.example.com/rules/geosite-twitter-loon.list) -> 𝕏 X / Twitter
-# [Inlined Remote Rule Required] geosite-discord (https://rules.example.com/rules/geosite-discord-loon.list) -> 💬 Discord
-# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> ▶️ YouTube
-# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> 🎬 Netflix
-# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> 🏰 Disney+
-# [Inlined Remote Rule Required] geosite-bilibili (https://rules.example.com/rules/geosite-bilibili-loon.list) -> 📺 哔哩哔哩港澳台
-# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> 🎵 Spotify
-# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> 🎵 TikTok
-# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> 🐙 GitHub
-# [Inlined Remote Rule Required] geosite-googlefcm (https://rules.example.com/rules/geosite-googlefcm-loon.list) -> 🔔 Google FCM
-# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> 🔍 Google
-# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> 🍎 Apple
-# [Inlined Remote Rule Required] geosite-onedrive (https://rules.example.com/rules/geosite-onedrive-loon.list) -> ☁️ OneDrive
-# [Inlined Remote Rule Required] geosite-microsoft (https://rules.example.com/rules/geosite-microsoft-loon.list) -> 🪟 Microsoft
-# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> 🎮 Steam
-# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 🕹️ 游戏平台
-# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> ⏱️ 测速工具
-# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> 🌐 GFW 代理
-GEOIP,TELEGRAM,🧭 常用服务 IP,no-resolve
-GEOIP,GOOGLE,🧭 常用服务 IP,no-resolve
-GEOIP,NETFLIX,🧭 常用服务 IP,no-resolve
-GEOIP,TWITTER,🧭 常用服务 IP,no-resolve
-# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 🇨🇳 国内直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),🔌 非标准端口
+AND,((PROTOCOL,UDP),(DEST-PORT,443)),禁用 QUIC
+DOMAIN-SUFFIX,google-analytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,analytics.google.com,隐私跟踪拦截
+DOMAIN-SUFFIX,googletagmanager.com,隐私跟踪拦截
+DOMAIN-SUFFIX,doubleclick.net,隐私跟踪拦截
+DOMAIN-SUFFIX,app-measurement.com,隐私跟踪拦截
+DOMAIN-SUFFIX,firebase-settings.crashlytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,crashlytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,adjust.com,隐私跟踪拦截
+DOMAIN-SUFFIX,appsflyer.com,隐私跟踪拦截
+DOMAIN-SUFFIX,branch.io,隐私跟踪拦截
+DOMAIN-SUFFIX,kochava.com,隐私跟踪拦截
+DOMAIN-SUFFIX,mixpanel.com,隐私跟踪拦截
+DOMAIN-SUFFIX,amplitude.com,隐私跟踪拦截
+DOMAIN-SUFFIX,segment.io,隐私跟踪拦截
+DOMAIN-SUFFIX,hotjar.com,隐私跟踪拦截
+DOMAIN-SUFFIX,fullstory.com,隐私跟踪拦截
+DOMAIN-SUFFIX,analytics.tiktok.com,隐私跟踪拦截
+DOMAIN-SUFFIX,cnzz.com,隐私跟踪拦截
+DOMAIN-SUFFIX,hm.baidu.com,隐私跟踪拦截
+DOMAIN-SUFFIX,bugly.qq.com,隐私跟踪拦截
+DOMAIN-SUFFIX,sensorsdata.cn,隐私跟踪拦截
+DOMAIN-SUFFIX,growingio.com,隐私跟踪拦截
+DOMAIN-SUFFIX,talkingdata.com,隐私跟踪拦截
+DOMAIN-SUFFIX,push.apple.com,Apple 推送
+IP-CIDR,17.0.0.0/8,Apple 推送,no-resolve
+# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 广告拦截
+# [Inlined Remote Rule Required] geosite-category-telemetry (https://rules.example.com/rules/geosite-category-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-category-ads-and-telemetry (https://rules.example.com/rules/geosite-category-ads-and-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 局域网直连
+GEOIP,PRIVATE,局域网直连,no-resolve
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载直连
+DOMAIN-SUFFIX,steamcontent.com,游戏下载直连
+DOMAIN-SUFFIX,dl.steam.clngaa.com,游戏下载直连
+DOMAIN-SUFFIX,xz.pphimalayanrt.com,游戏下载直连
+DOMAIN-SUFFIX,st.dl.bscstorage.net,游戏下载直连
+DOMAIN-SUFFIX,st.dl.eccdnx.com,游戏下载直连
+DOMAIN-SUFFIX,st.dl.pinyuncloud.com,游戏下载直连
+DOMAIN-SUFFIX,epicgames-download1.akamaized.net,游戏下载直连
+DOMAIN-SUFFIX,fastly-download.epicgames.com,游戏下载直连
+DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,游戏下载直连
+DOMAIN-SUFFIX,level3.blizzard.com,游戏下载直连
+DOMAIN-SUFFIX,push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,courier.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,gateway.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.io,局域网与内网穿透直连
+DOMAIN-SUFFIX,ts.net,局域网与内网穿透直连
+IP-CIDR,100.64.0.0/10,局域网与内网穿透直连,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,局域网与内网穿透直连,no-resolve
+DEST-PORT,41641,局域网与内网穿透直连
+DOMAIN-SUFFIX,argotunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cftunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cfargotunnel.com,局域网与内网穿透直连
+DEST-PORT,7844,局域网与内网穿透直连
+DOMAIN-SUFFIX,zerotier.com,局域网与内网穿透直连
+DEST-PORT,9993,局域网与内网穿透直连
+PROCESS-NAME,qbittorrent,BT / PT 直连
+PROCESS-NAME,qbittorrent.exe,BT / PT 直连
+PROCESS-NAME,transmission,BT / PT 直连
+PROCESS-NAME,transmission-daemon,BT / PT 直连
+PROCESS-NAME,deluge,BT / PT 直连
+PROCESS-NAME,deluged,BT / PT 直连
+PROCESS-NAME,utorrent,BT / PT 直连
+PROCESS-NAME,utorrent.exe,BT / PT 直连
+PROCESS-NAME,bittorrent,BT / PT 直连
+PROCESS-NAME,bittorrent.exe,BT / PT 直连
+PROCESS-NAME,bitcomet,BT / PT 直连
+PROCESS-NAME,bitcomet.exe,BT / PT 直连
+PROCESS-NAME,tixati,BT / PT 直连
+PROCESS-NAME,vuze,BT / PT 直连
+PROCESS-NAME,aria2c,BT / PT 直连
+PROCESS-NAME,libtorrent,BT / PT 直连
+DEST-PORT,6881,BT / PT 直连
+DEST-PORT,6882,BT / PT 直连
+DEST-PORT,6883,BT / PT 直连
+DEST-PORT,6884,BT / PT 直连
+DEST-PORT,6885,BT / PT 直连
+DEST-PORT,6886,BT / PT 直连
+DEST-PORT,6887,BT / PT 直连
+DEST-PORT,6888,BT / PT 直连
+DEST-PORT,6889,BT / PT 直连
+DEST-PORT,51413,BT / PT 直连
+DEST-PORT,16881,BT / PT 直连
+# [Inlined Remote Rule Required] geosite-category-game-platforms-download (https://rules.example.com/rules/geosite-category-game-platforms-download-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-games-cn (https://rules.example.com/rules/geosite-category-games%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-pt (https://rules.example.com/rules/geosite-category-pt-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-category-public-tracker (https://rules.example.com/rules/geosite-category-public-tracker-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> ChatGPT
+# [Inlined Remote Rule Required] geosite-anthropic (https://rules.example.com/rules/geosite-anthropic-loon.list) -> Claude
+# [Inlined Remote Rule Required] geosite-google-gemini (https://rules.example.com/rules/geosite-google-gemini-loon.list) -> Gemini
+# [Inlined Remote Rule Required] geosite-github-copilot (https://rules.example.com/rules/geosite-github-copilot-loon.list) -> Copilot
+# [Inlined Remote Rule Required] geosite-xai (https://rules.example.com/rules/geosite-xai-loon.list) -> Grok
+# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> Telegram
+# [Inlined Remote Rule Required] geosite-discord (https://rules.example.com/rules/geosite-discord-loon.list) -> Discord
+# [Inlined Remote Rule Required] geosite-whatsapp (https://rules.example.com/rules/geosite-whatsapp-loon.list) -> WhatsApp
+# [Inlined Remote Rule Required] geosite-twitter (https://rules.example.com/rules/geosite-twitter-loon.list) -> X (Twitter)
+# [Inlined Remote Rule Required] geosite-facebook (https://rules.example.com/rules/geosite-facebook-loon.list) -> Facebook / Instagram
+# [Inlined Remote Rule Required] geosite-instagram (https://rules.example.com/rules/geosite-instagram-loon.list) -> Facebook / Instagram
+# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> TikTok
+# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> YouTube
+# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> Netflix
+# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> Disney+
+# [Inlined Remote Rule Required] geosite-hbo (https://rules.example.com/rules/geosite-hbo-loon.list) -> HBO Max
+# [Inlined Remote Rule Required] geosite-primevideo (https://rules.example.com/rules/geosite-primevideo-loon.list) -> Prime Video
+# [Inlined Remote Rule Required] geosite-apple-tvplus (https://rules.example.com/rules/geosite-apple-tvplus-loon.list) -> Apple TV+
+# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> Spotify
+# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> Steam
+# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> GitHub
+# [Inlined Remote Rule Required] geosite-docker (https://rules.example.com/rules/geosite-docker-loon.list) -> Docker Hub
+# [Inlined Remote Rule Required] geosite-onedrive (https://rules.example.com/rules/geosite-onedrive-loon.list) -> OneDrive
+# [Inlined Remote Rule Required] geosite-notion (https://rules.example.com/rules/geosite-notion-loon.list) -> Notion
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-microsoft (https://rules.example.com/rules/geosite-microsoft-loon.list) -> 微软服务
+# [Inlined Remote Rule Required] geosite-googlefcm (https://rules.example.com/rules/geosite-googlefcm-loon.list) -> Google FCM
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-paypal (https://rules.example.com/rules/geosite-paypal-loon.list) -> PayPal
+# [Inlined Remote Rule Required] geosite-amazon (https://rules.example.com/rules/geosite-amazon-loon.list) -> Amazon
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn-2 (https://rules.example.com/rules/geosite-category-ai-cn-loon.list) -> 国内 AI
+# [Inlined Remote Rule Required] geosite-category-communication (https://rules.example.com/rules/geosite-category-communication-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-voip (https://rules.example.com/rules/geosite-category-voip-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-social-media-cn (https://rules.example.com/rules/geosite-category-social-media-!cn-loon.list) -> 社交媒体
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-emby (https://rules.example.com/rules/geosite-category-emby-loon.list) -> Emby
+# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 游戏平台
+# [Inlined Remote Rule Required] geosite-category-dev (https://rules.example.com/rules/geosite-category-dev-loon.list) -> 开发者服务
+# [Inlined Remote Rule Required] geosite-category-container (https://rules.example.com/rules/geosite-category-container-loon.list) -> 容器
+# [Inlined Remote Rule Required] geosite-category-scholar-cn (https://rules.example.com/rules/geosite-category-scholar-!cn-loon.list) -> 学术资源
+# [Inlined Remote Rule Required] geosite-category-netdisk-cn (https://rules.example.com/rules/geosite-category-netdisk-!cn-loon.list) -> 境外网盘
+# [Inlined Remote Rule Required] geosite-category-ecommerce (https://rules.example.com/rules/geosite-category-ecommerce-loon.list) -> 国外电商
+# [Inlined Remote Rule Required] geosite-category-cryptocurrency (https://rules.example.com/rules/geosite-category-cryptocurrency-loon.list) -> 加密货币
+# [Inlined Remote Rule Required] geosite-category-speedtest (https://rules.example.com/rules/geosite-category-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> GFW 兜底
+GEOIP,TELEGRAM,Telegram,no-resolve
+GEOIP,TWITTER,X (Twitter),no-resolve
+GEOIP,FACEBOOK,Facebook / Instagram,no-resolve
+GEOIP,NETFLIX,Netflix,no-resolve
+GEOIP,GOOGLE,Google 服务,no-resolve
+# [Inlined Remote Rule Required] geosite-geolocation-cn (https://rules.example.com/rules/geosite-geolocation-!cn-loon.list) -> 国外域名兜底
+# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 国内直连
+GEOIP,CN,国内直连,no-resolve
+# [Inlined Remote Rule Required] geosite-category-cdn-cn (https://rules.example.com/rules/geosite-category-cdn-cn-loon.list) -> 国内 CDN
+NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),非标端口
 
-# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,🐟 漏网之鱼
+# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,漏网之鱼
 "
 `;
 
@@ -228,10 +501,7 @@ exports[`compileLoon — 4 starter tiers × (full/minimal) snapshots > matches s
 
 [Remote Filter]
 Filter-主力订阅 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
-Filter-🏷️ 低倍率 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:(?:^|[^0-9.])0?\\\\.\\\\d+\\\\s*[xX×倍]|(?:^|[^A-Za-z0-9])[xX×]\\\\s*0?\\\\.\\\\d+|低倍率|低倍|免费|免費|公益|福利|试用|試用|low[ _-]?rate|discount)"
-Filter-🏠 家宽 / 原生 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:家宽|家寬|住宅|商宽|商寬|原生|双ISP|雙ISP|(?:^|[^A-Za-z])(?:ISP|Residential|Home[ _-]?Broadband|Comcast|Verizon|Spectrum|AT&T|Hinet|So-net)(?:$|[^A-Za-z]))"
-Filter-🚄 专线 (IPLC / IEPL) = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:专线|專線|深港|沪港|滬港|沪日|滬日|京德|粤港|粵港|广港|廣港|莞港|过境|過境|CN2\\\\s*GIA|(?:^|[^A-Za-z])(?:IPLC|IEPL|EPL|AIA|Dedicated)(?:$|[^A-Za-z]))"
-Filter-🎮 游戏 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:游戏|遊戲|低延迟|低延遲|全锥形|加速器|(?:^|[^A-Za-z])(?:Gaming|Game|Low[ _-]?Latency|Full[ _-]?Cone|UDP|Steam|PSN|Xbox|Switch|NAT1)(?:$|[^A-Za-z]))"
+Filter-⚡ 全部节点（自动） = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
 Filter-🇭🇰 香港节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇭🇰|香港|深港|沪港|滬港|京港|广港|廣港|港线|港線|港服|Hong[ _-]?Kong|HongKong|Hong-Kong|Hong_Kong|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])|(?<!东|東|空|海)(?<!连云|連雲|防城|张家|張家|高雄)(?<!鹿特丹|新加坡)港(?!口|台))"
 Filter-🇹🇼 台湾节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇹🇼|台湾|台灣|台北|臺北|台中|臺中|高雄|台南|臺南|彰化|桃园|桃園|新北|新竹|中华电信|中華電信|Taiwan|Taipei|Taichung|Kaohsiung|(?<![A-Za-z])(?:Hinet)(?![A-Za-z])|Chunghwa|(?<![A-Za-z])(?:TW|TWN|TPE|KHH)(?![A-Za-z])|(?<!平|后|後|前|电|電|烟|煙|邢|茅|天|站|中|舞|讲|櫃|柜)(?<!电视|電視|控制)台(?!风)|(?<!平)臺)"
 Filter-🇯🇵 日本节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇯🇵|日本|东京|東京|大阪|名古屋|埼玉|北海道|札幌|福冈|福岡|冲绳|沖繩|软银|軟銀|日线|日線|(?<![A-Za-z])(?:Japan)(?![A-Za-z])|(?<![A-Za-z])(?:Tokyo)(?![A-Za-z])|(?<![A-Za-z])(?:Osaka)(?![A-Za-z])|Nagoya|Saitama|Fukuoka|Sapporo|SoftBank|(?<![A-Za-z])(?:KDDI)(?![A-Za-z])|(?<![A-Za-z])(?:IIJ)(?![A-Za-z])|(?<![A-Za-z])(?:JP|JPN|NRT|HND|KIX|TYO|OSA)(?![A-Za-z])|(?<!尼|每|今|次|节|節|生|昨|明)(?<!工作|续费|續費|到期|重置)日(?!志|誌|常|期|历|曆))"
@@ -244,116 +514,274 @@ Filter-🇫🇷 法国节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到�
 Filter-🇳🇱 荷兰节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇳🇱|荷兰|荷蘭|阿姆斯特丹|鹿特丹|Netherlands|Holland|Amsterdam|Rotterdam|(?<![A-Za-z])(?:NL|NLD|AMS)(?![A-Za-z]))"
 Filter-🇨🇦 加拿大节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇨🇦|加拿大|多伦多|多倫多|温哥华|溫哥華|蒙特利尔|蒙特利爾|渥太华|Canada|Toronto|Vancouver|Montreal|Ottawa|(?<![A-Za-z])(?:CA|CAN|YYZ|YVR|YUL)(?![A-Za-z]))"
 Filter-🇦🇺 澳大利亚节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇦🇺|澳大利亚|澳大利亞|澳洲|悉尼|墨尔本|墨爾本|布里斯班|珀斯|Australia|Sydney|Melbourne|Brisbane|(?<![A-Za-z])(?:Perth)(?![A-Za-z])|(?<![A-Za-z])(?:AU|AUS|SYD|MEL)(?![A-Za-z])|(?<!港)澳(?!门|門))"
+Filter-🏷️ 低倍率 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:(?:^|[^0-9.])0?\\\\.\\\\d+\\\\s*[xX×倍]|(?:^|[^A-Za-z0-9])[xX×]\\\\s*0?\\\\.\\\\d+|低倍率|低倍|免费|免費|公益|福利|试用|試用|low[ _-]?rate|discount)"
+Filter-🏠 家宽 / 原生 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:家宽|家寬|住宅|商宽|商寬|原生|双ISP|雙ISP|(?:^|[^A-Za-z])(?:ISP|Residential|Home[ _-]?Broadband|Comcast|Verizon|Spectrum|AT&T|Hinet|So-net)(?:$|[^A-Za-z]))"
+Filter-🚄 专线 (IPLC / IEPL) = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:专线|專線|深港|沪港|滬港|沪日|滬日|京德|粤港|粵港|广港|廣港|莞港|过境|過境|CN2\\\\s*GIA|(?:^|[^A-Za-z])(?:IPLC|IEPL|EPL|AIA|Dedicated)(?:$|[^A-Za-z]))"
+Filter-🎮 游戏 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:游戏|遊戲|低延迟|低延遲|全锥形|加速器|(?:^|[^A-Za-z])(?:Gaming|Game|Low[ _-]?Latency|Full[ _-]?Cone|UDP|Steam|PSN|Xbox|Switch|NAT1)(?:$|[^A-Za-z]))"
 
 [Proxy Group]
-⚡ 自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🚀 节点选择 = select, ⚡ 自动选择, 🔁 故障转移, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, 🇬🇧 英国节点, 🇩🇪 德国节点, 🇫🇷 法国节点, 🇳🇱 荷兰节点, 🇨🇦 加拿大节点, 🇦🇺 澳大利亚节点, 🏷️ 低倍率, 🏠 家宽 / 原生, 🚄 专线 (IPLC / IEPL), 🎮 游戏, Filter-主力订阅, DIRECT
-🏠 局域网直连 = select, DIRECT, 🚀 节点选择
-🧭 常用直连补充 = select, DIRECT, 🚀 节点选择
-🛡️ 广告拦截 = select, REJECT, REJECT-DROP, DIRECT
-🎮 游戏下载直连 = select, DIRECT, 🚀 节点选择
-🔗 局域网与内网穿透直连 = select, DIRECT, 🚀 节点选择
-🤖 OpenAI / ChatGPT = select, 🇺🇸 美国节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇹🇼 台湾节点, 🚀 节点选择
-✨ AI 服务 = select, 🇺🇸 美国节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇹🇼 台湾节点, 🚀 节点选择
-✈️ Telegram = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-𝕏 X / Twitter = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-💬 Discord = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-▶️ YouTube = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🎬 Netflix = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🏰 Disney+ = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-📺 哔哩哔哩港澳台 = select, DIRECT, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🚀 节点选择
-🎵 Spotify = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🎵 TikTok = select, 🇯🇵 日本节点, 🇹🇼 台湾节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🚀 节点选择
-🐙 GitHub = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🔔 Google FCM = select, 🚀 节点选择, DIRECT, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点
-🔍 Google = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🍎 Apple = select, DIRECT, 🚀 节点选择, ⚡ 自动选择
-☁️ OneDrive = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🪟 Microsoft = select, DIRECT, 🚀 节点选择, ⚡ 自动选择
-🎮 Steam = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-🕹️ 游戏平台 = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点, DIRECT
-⏱️ 测速工具 = select, DIRECT, 🚀 节点选择, ⚡ 自动选择
-🌐 GFW 代理 = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点
-🧭 常用服务 IP = select, 🚀 节点选择, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点
-🇨🇳 国内直连 = select, DIRECT, 🚀 节点选择
-🔌 非标准端口 = select, DIRECT, 🚀 节点选择
-🐟 漏网之鱼 = select, 🚀 节点选择, DIRECT, ⚡ 自动选择, 🇭🇰 香港节点, 🇹🇼 台湾节点, 🇯🇵 日本节点, 🇸🇬 新加坡节点, 🇺🇸 美国节点, 🇰🇷 韩国节点
-🏷️ 低倍率 = url-test, Filter-🏷️ 低倍率, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🏠 家宽 / 原生 = url-test, Filter-🏠 家宽 / 原生, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🚄 专线 (IPLC / IEPL) = url-test, Filter-🚄 专线 (IPLC / IEPL), url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🎮 游戏 = url-test, Filter-🎮 游戏, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🔁 故障转移 = fallback, 🚄 专线 (IPLC / IEPL), 🇭🇰 香港节点, 🇸🇬 新加坡节点, 🇯🇵 日本节点, url=https://cp.cloudflare.com/generate_204, interval=300, max-timeout=5000
-🇭🇰 香港节点 = url-test, Filter-🇭🇰 香港节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇹🇼 台湾节点 = url-test, Filter-🇹🇼 台湾节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇯🇵 日本节点 = url-test, Filter-🇯🇵 日本节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇸🇬 新加坡节点 = url-test, Filter-🇸🇬 新加坡节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇺🇸 美国节点 = url-test, Filter-🇺🇸 美国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇰🇷 韩国节点 = url-test, Filter-🇰🇷 韩国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇬🇧 英国节点 = url-test, Filter-🇬🇧 英国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇩🇪 德国节点 = url-test, Filter-🇩🇪 德国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇫🇷 法国节点 = url-test, Filter-🇫🇷 法国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇳🇱 荷兰节点 = url-test, Filter-🇳🇱 荷兰节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇨🇦 加拿大节点 = url-test, Filter-🇨🇦 加拿大节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🇦🇺 澳大利亚节点 = url-test, Filter-🇦🇺 澳大利亚节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+禁用 QUIC = select, REJECT, REJECT-DROP
+隐私跟踪拦截 = select, REJECT, REJECT-DROP, DIRECT
+直连 = select, DIRECT, 节点选择
+拦截 = select, REJECT, REJECT-DROP, DIRECT
+游戏下载 = select, DIRECT, 节点选择
+Apple 推送 = select, DIRECT, 节点选择
+广告拦截 = select, REJECT, REJECT-DROP, DIRECT
+追踪拦截 = select, REJECT, REJECT-DROP, DIRECT
+局域网直连 = select, DIRECT, 节点选择
+PT 与 Tracker = select, DIRECT, 节点选择
+游戏下载直连 = select, DIRECT, 节点选择
+Apple 推送直连 = select, DIRECT, 节点选择
+国内应用直连 = select, DIRECT, 节点选择
+局域网与内网穿透直连 = select, DIRECT, 节点选择
+BT / PT 直连 = select, DIRECT, 节点选择
+ChatGPT = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择
+Claude = select, 美国节点, 日本节点, 节点选择, 自动选择
+Gemini = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择
+Copilot = select, 美国节点, 日本节点, 节点选择, 自动选择
+Grok = select, 美国节点, 节点选择, 自动选择
+AI 服务 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择
+国内 AI = select, DIRECT, 节点选择
+Telegram = select, 新加坡节点, 香港节点, 日本节点, 节点选择, 自动选择, DIRECT
+Discord = select, 日本节点, 新加坡节点, 美国节点, 节点选择, 自动选择, DIRECT
+WhatsApp = select, 新加坡节点, 香港节点, 美国节点, 节点选择, 自动选择, DIRECT
+即时通讯 = select, 香港节点, 新加坡节点, 日本节点, 节点选择, 自动选择, DIRECT
+X (Twitter) = select, 日本节点, 美国节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+Facebook / Instagram = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+TikTok = select, 日本节点, 台湾节点, 新加坡节点, 美国节点, 节点选择, 自动选择
+社交媒体 = select, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+YouTube = select, 香港节点, 新加坡节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+Netflix = select, 新加坡节点, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+Disney+ = select, 新加坡节点, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+HBO Max = select, 美国节点, 新加坡节点, 台湾节点, 节点选择, 自动选择, DIRECT
+Prime Video = select, 美国节点, 日本节点, 英国节点, 节点选择, 自动选择, DIRECT
+Apple TV+ = select, 美国节点, 香港节点, 台湾节点, 节点选择, 自动选择, DIRECT
+Spotify = select, 新加坡节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+国外媒体 = select, 香港节点, 新加坡节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+Emby = select, 低倍率, 新加坡节点, 香港节点, 节点选择, 自动选择, DIRECT
+哔哩哔哩港澳台 = select, DIRECT, 香港节点, 台湾节点, 节点选择
+Steam = select, 香港节点, 日本节点, 美国节点, 游戏, 节点选择, 自动选择, DIRECT
+游戏平台 = select, 游戏, 香港节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+GitHub = select, 日本节点, 新加坡节点, 美国节点, 节点选择, 自动选择, DIRECT
+开发者服务 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+Docker Hub = select, 美国节点, 新加坡节点, 低倍率, 节点选择, 自动选择, DIRECT
+容器 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+学术资源 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+OneDrive = select, 新加坡节点, 日本节点, 低倍率, 节点选择, 自动选择, DIRECT
+Notion = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+境外网盘 = select, 美国节点, 新加坡节点, 低倍率, 节点选择, 自动选择, DIRECT
+Apple 服务 = select, DIRECT, 节点选择, 自动选择
+微软服务 = select, DIRECT, 节点选择, 自动选择
+Google FCM = select, 节点选择, DIRECT, 新加坡节点, 香港节点
+Google 服务 = select, 美国节点, 新加坡节点, 日本节点, 节点选择, 自动选择, DIRECT
+PayPal = select, 美国节点, 家宽 / 原生, 节点选择, 自动选择, DIRECT
+Amazon = select, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+国外电商 = select, 美国节点, 日本节点, 香港节点, 节点选择, 自动选择, DIRECT
+加密货币 = select, 新加坡节点, 台湾节点, 日本节点, 节点选择, 自动选择, DIRECT
+测速 = select, DIRECT, 节点选择, 自动选择
+节点选择 = select, 自动选择, 故障转移, 香港节点, 台湾节点, 日本节点, 新加坡节点, 美国节点, 韩国节点, 英国节点, 德国节点, 法国节点, 荷兰节点, 加拿大节点, 澳大利亚节点, 低倍率, 家宽 / 原生, 专线 (IPLC / IEPL), 游戏, Filter-主力订阅, DIRECT
+自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+国外域名兜底 = select, 节点选择, 自动选择
+GFW 兜底 = select, 节点选择, 自动选择
+国内直连 = select, DIRECT, 节点选择
+国内 CDN = select, DIRECT, 节点选择
+非标端口 = select, DIRECT, 节点选择
+漏网之鱼 = select, 节点选择, DIRECT, 自动选择, 香港节点, 台湾节点, 日本节点, 新加坡节点, 美国节点, 韩国节点
+全部节点（自动） = url-test, Filter-⚡ 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+香港节点 = url-test, Filter-🇭🇰 香港节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+台湾节点 = url-test, Filter-🇹🇼 台湾节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+日本节点 = url-test, Filter-🇯🇵 日本节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+新加坡节点 = url-test, Filter-🇸🇬 新加坡节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+美国节点 = url-test, Filter-🇺🇸 美国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+韩国节点 = url-test, Filter-🇰🇷 韩国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+英国节点 = url-test, Filter-🇬🇧 英国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+德国节点 = url-test, Filter-🇩🇪 德国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+法国节点 = url-test, Filter-🇫🇷 法国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+荷兰节点 = url-test, Filter-🇳🇱 荷兰节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+加拿大节点 = url-test, Filter-🇨🇦 加拿大节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+澳大利亚节点 = url-test, Filter-🇦🇺 澳大利亚节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+低倍率 = url-test, Filter-🏷️ 低倍率, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+家宽 / 原生 = url-test, Filter-🏠 家宽 / 原生, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+专线 (IPLC / IEPL) = url-test, Filter-🚄 专线 (IPLC / IEPL), url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+游戏 = url-test, Filter-🎮 游戏, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+故障转移 = fallback, 专线 (IPLC / IEPL), 香港节点, 新加坡节点, 日本节点, 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, max-timeout=5000
 
 [Rule]
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🛡️ 广告拦截
-# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 🎮 游戏下载直连
-DOMAIN-SUFFIX,steamcontent.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,dl.steam.clngaa.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,xz.pphimalayanrt.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.bscstorage.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.eccdnx.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.pinyuncloud.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,epicgames-download1.akamaized.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,fastly-download.epicgames.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,level3.blizzard.com,🎮 游戏下载直连
-# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,tailscale.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,tailscale.io,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,ts.net,🔗 局域网与内网穿透直连
-IP-CIDR,100.64.0.0/10,🔗 局域网与内网穿透直连,no-resolve
-IP-CIDR6,fd7a:115c:a1e0::/48,🔗 局域网与内网穿透直连,no-resolve
-DEST-PORT,41641,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,argotunnel.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,cftunnel.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,cfargotunnel.com,🔗 局域网与内网穿透直连
-DEST-PORT,7844,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,zerotier.com,🔗 局域网与内网穿透直连
-DEST-PORT,9993,🔗 局域网与内网穿透直连
-# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> 🤖 OpenAI / ChatGPT
-# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> ✨ AI 服务
-# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> ✈️ Telegram
-# [Inlined Remote Rule Required] geosite-twitter (https://rules.example.com/rules/geosite-twitter-loon.list) -> 𝕏 X / Twitter
-# [Inlined Remote Rule Required] geosite-discord (https://rules.example.com/rules/geosite-discord-loon.list) -> 💬 Discord
-# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> ▶️ YouTube
-# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> 🎬 Netflix
-# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> 🏰 Disney+
-# [Inlined Remote Rule Required] geosite-bilibili (https://rules.example.com/rules/geosite-bilibili-loon.list) -> 📺 哔哩哔哩港澳台
-# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> 🎵 Spotify
-# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> 🎵 TikTok
-# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> 🐙 GitHub
-# [Inlined Remote Rule Required] geosite-googlefcm (https://rules.example.com/rules/geosite-googlefcm-loon.list) -> 🔔 Google FCM
-# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> 🔍 Google
-# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> 🍎 Apple
-# [Inlined Remote Rule Required] geosite-onedrive (https://rules.example.com/rules/geosite-onedrive-loon.list) -> ☁️ OneDrive
-# [Inlined Remote Rule Required] geosite-microsoft (https://rules.example.com/rules/geosite-microsoft-loon.list) -> 🪟 Microsoft
-# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> 🎮 Steam
-# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 🕹️ 游戏平台
-# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> ⏱️ 测速工具
-# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> 🌐 GFW 代理
-GEOIP,TELEGRAM,🧭 常用服务 IP,no-resolve
-GEOIP,GOOGLE,🧭 常用服务 IP,no-resolve
-GEOIP,NETFLIX,🧭 常用服务 IP,no-resolve
-GEOIP,TWITTER,🧭 常用服务 IP,no-resolve
-# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 🇨🇳 国内直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),🔌 非标准端口
-FINAL,🐟 漏网之鱼
+AND,((PROTOCOL,UDP),(DEST-PORT,443)),禁用 QUIC
+DOMAIN-SUFFIX,google-analytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,analytics.google.com,隐私跟踪拦截
+DOMAIN-SUFFIX,googletagmanager.com,隐私跟踪拦截
+DOMAIN-SUFFIX,doubleclick.net,隐私跟踪拦截
+DOMAIN-SUFFIX,app-measurement.com,隐私跟踪拦截
+DOMAIN-SUFFIX,firebase-settings.crashlytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,crashlytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,adjust.com,隐私跟踪拦截
+DOMAIN-SUFFIX,appsflyer.com,隐私跟踪拦截
+DOMAIN-SUFFIX,branch.io,隐私跟踪拦截
+DOMAIN-SUFFIX,kochava.com,隐私跟踪拦截
+DOMAIN-SUFFIX,mixpanel.com,隐私跟踪拦截
+DOMAIN-SUFFIX,amplitude.com,隐私跟踪拦截
+DOMAIN-SUFFIX,segment.io,隐私跟踪拦截
+DOMAIN-SUFFIX,hotjar.com,隐私跟踪拦截
+DOMAIN-SUFFIX,fullstory.com,隐私跟踪拦截
+DOMAIN-SUFFIX,analytics.tiktok.com,隐私跟踪拦截
+DOMAIN-SUFFIX,cnzz.com,隐私跟踪拦截
+DOMAIN-SUFFIX,hm.baidu.com,隐私跟踪拦截
+DOMAIN-SUFFIX,bugly.qq.com,隐私跟踪拦截
+DOMAIN-SUFFIX,sensorsdata.cn,隐私跟踪拦截
+DOMAIN-SUFFIX,growingio.com,隐私跟踪拦截
+DOMAIN-SUFFIX,talkingdata.com,隐私跟踪拦截
+DOMAIN-SUFFIX,push.apple.com,Apple 推送
+IP-CIDR,17.0.0.0/8,Apple 推送,no-resolve
+# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 广告拦截
+# [Inlined Remote Rule Required] geosite-category-telemetry (https://rules.example.com/rules/geosite-category-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-category-ads-and-telemetry (https://rules.example.com/rules/geosite-category-ads-and-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 局域网直连
+GEOIP,PRIVATE,局域网直连,no-resolve
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载直连
+DOMAIN-SUFFIX,steamcontent.com,游戏下载直连
+DOMAIN-SUFFIX,dl.steam.clngaa.com,游戏下载直连
+DOMAIN-SUFFIX,xz.pphimalayanrt.com,游戏下载直连
+DOMAIN-SUFFIX,st.dl.bscstorage.net,游戏下载直连
+DOMAIN-SUFFIX,st.dl.eccdnx.com,游戏下载直连
+DOMAIN-SUFFIX,st.dl.pinyuncloud.com,游戏下载直连
+DOMAIN-SUFFIX,epicgames-download1.akamaized.net,游戏下载直连
+DOMAIN-SUFFIX,fastly-download.epicgames.com,游戏下载直连
+DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,游戏下载直连
+DOMAIN-SUFFIX,level3.blizzard.com,游戏下载直连
+DOMAIN-SUFFIX,push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,courier.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,gateway.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.io,局域网与内网穿透直连
+DOMAIN-SUFFIX,ts.net,局域网与内网穿透直连
+IP-CIDR,100.64.0.0/10,局域网与内网穿透直连,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,局域网与内网穿透直连,no-resolve
+DEST-PORT,41641,局域网与内网穿透直连
+DOMAIN-SUFFIX,argotunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cftunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cfargotunnel.com,局域网与内网穿透直连
+DEST-PORT,7844,局域网与内网穿透直连
+DOMAIN-SUFFIX,zerotier.com,局域网与内网穿透直连
+DEST-PORT,9993,局域网与内网穿透直连
+PROCESS-NAME,qbittorrent,BT / PT 直连
+PROCESS-NAME,qbittorrent.exe,BT / PT 直连
+PROCESS-NAME,transmission,BT / PT 直连
+PROCESS-NAME,transmission-daemon,BT / PT 直连
+PROCESS-NAME,deluge,BT / PT 直连
+PROCESS-NAME,deluged,BT / PT 直连
+PROCESS-NAME,utorrent,BT / PT 直连
+PROCESS-NAME,utorrent.exe,BT / PT 直连
+PROCESS-NAME,bittorrent,BT / PT 直连
+PROCESS-NAME,bittorrent.exe,BT / PT 直连
+PROCESS-NAME,bitcomet,BT / PT 直连
+PROCESS-NAME,bitcomet.exe,BT / PT 直连
+PROCESS-NAME,tixati,BT / PT 直连
+PROCESS-NAME,vuze,BT / PT 直连
+PROCESS-NAME,aria2c,BT / PT 直连
+PROCESS-NAME,libtorrent,BT / PT 直连
+DEST-PORT,6881,BT / PT 直连
+DEST-PORT,6882,BT / PT 直连
+DEST-PORT,6883,BT / PT 直连
+DEST-PORT,6884,BT / PT 直连
+DEST-PORT,6885,BT / PT 直连
+DEST-PORT,6886,BT / PT 直连
+DEST-PORT,6887,BT / PT 直连
+DEST-PORT,6888,BT / PT 直连
+DEST-PORT,6889,BT / PT 直连
+DEST-PORT,51413,BT / PT 直连
+DEST-PORT,16881,BT / PT 直连
+# [Inlined Remote Rule Required] geosite-category-game-platforms-download (https://rules.example.com/rules/geosite-category-game-platforms-download-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-games-cn (https://rules.example.com/rules/geosite-category-games%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-pt (https://rules.example.com/rules/geosite-category-pt-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-category-public-tracker (https://rules.example.com/rules/geosite-category-public-tracker-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> ChatGPT
+# [Inlined Remote Rule Required] geosite-anthropic (https://rules.example.com/rules/geosite-anthropic-loon.list) -> Claude
+# [Inlined Remote Rule Required] geosite-google-gemini (https://rules.example.com/rules/geosite-google-gemini-loon.list) -> Gemini
+# [Inlined Remote Rule Required] geosite-github-copilot (https://rules.example.com/rules/geosite-github-copilot-loon.list) -> Copilot
+# [Inlined Remote Rule Required] geosite-xai (https://rules.example.com/rules/geosite-xai-loon.list) -> Grok
+# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> Telegram
+# [Inlined Remote Rule Required] geosite-discord (https://rules.example.com/rules/geosite-discord-loon.list) -> Discord
+# [Inlined Remote Rule Required] geosite-whatsapp (https://rules.example.com/rules/geosite-whatsapp-loon.list) -> WhatsApp
+# [Inlined Remote Rule Required] geosite-twitter (https://rules.example.com/rules/geosite-twitter-loon.list) -> X (Twitter)
+# [Inlined Remote Rule Required] geosite-facebook (https://rules.example.com/rules/geosite-facebook-loon.list) -> Facebook / Instagram
+# [Inlined Remote Rule Required] geosite-instagram (https://rules.example.com/rules/geosite-instagram-loon.list) -> Facebook / Instagram
+# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> TikTok
+# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> YouTube
+# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> Netflix
+# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> Disney+
+# [Inlined Remote Rule Required] geosite-hbo (https://rules.example.com/rules/geosite-hbo-loon.list) -> HBO Max
+# [Inlined Remote Rule Required] geosite-primevideo (https://rules.example.com/rules/geosite-primevideo-loon.list) -> Prime Video
+# [Inlined Remote Rule Required] geosite-apple-tvplus (https://rules.example.com/rules/geosite-apple-tvplus-loon.list) -> Apple TV+
+# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> Spotify
+# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> Steam
+# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> GitHub
+# [Inlined Remote Rule Required] geosite-docker (https://rules.example.com/rules/geosite-docker-loon.list) -> Docker Hub
+# [Inlined Remote Rule Required] geosite-onedrive (https://rules.example.com/rules/geosite-onedrive-loon.list) -> OneDrive
+# [Inlined Remote Rule Required] geosite-notion (https://rules.example.com/rules/geosite-notion-loon.list) -> Notion
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-microsoft (https://rules.example.com/rules/geosite-microsoft-loon.list) -> 微软服务
+# [Inlined Remote Rule Required] geosite-googlefcm (https://rules.example.com/rules/geosite-googlefcm-loon.list) -> Google FCM
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-paypal (https://rules.example.com/rules/geosite-paypal-loon.list) -> PayPal
+# [Inlined Remote Rule Required] geosite-amazon (https://rules.example.com/rules/geosite-amazon-loon.list) -> Amazon
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn-2 (https://rules.example.com/rules/geosite-category-ai-cn-loon.list) -> 国内 AI
+# [Inlined Remote Rule Required] geosite-category-communication (https://rules.example.com/rules/geosite-category-communication-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-voip (https://rules.example.com/rules/geosite-category-voip-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-social-media-cn (https://rules.example.com/rules/geosite-category-social-media-!cn-loon.list) -> 社交媒体
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-emby (https://rules.example.com/rules/geosite-category-emby-loon.list) -> Emby
+# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 游戏平台
+# [Inlined Remote Rule Required] geosite-category-dev (https://rules.example.com/rules/geosite-category-dev-loon.list) -> 开发者服务
+# [Inlined Remote Rule Required] geosite-category-container (https://rules.example.com/rules/geosite-category-container-loon.list) -> 容器
+# [Inlined Remote Rule Required] geosite-category-scholar-cn (https://rules.example.com/rules/geosite-category-scholar-!cn-loon.list) -> 学术资源
+# [Inlined Remote Rule Required] geosite-category-netdisk-cn (https://rules.example.com/rules/geosite-category-netdisk-!cn-loon.list) -> 境外网盘
+# [Inlined Remote Rule Required] geosite-category-ecommerce (https://rules.example.com/rules/geosite-category-ecommerce-loon.list) -> 国外电商
+# [Inlined Remote Rule Required] geosite-category-cryptocurrency (https://rules.example.com/rules/geosite-category-cryptocurrency-loon.list) -> 加密货币
+# [Inlined Remote Rule Required] geosite-category-speedtest (https://rules.example.com/rules/geosite-category-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> GFW 兜底
+GEOIP,TELEGRAM,Telegram,no-resolve
+GEOIP,TWITTER,X (Twitter),no-resolve
+GEOIP,FACEBOOK,Facebook / Instagram,no-resolve
+GEOIP,NETFLIX,Netflix,no-resolve
+GEOIP,GOOGLE,Google 服务,no-resolve
+# [Inlined Remote Rule Required] geosite-geolocation-cn (https://rules.example.com/rules/geosite-geolocation-!cn-loon.list) -> 国外域名兜底
+# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 国内直连
+GEOIP,CN,国内直连,no-resolve
+# [Inlined Remote Rule Required] geosite-category-cdn-cn (https://rules.example.com/rules/geosite-category-cdn-cn-loon.list) -> 国内 CDN
+NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),非标端口
+FINAL,漏网之鱼
 "
 `;
 
@@ -364,64 +792,182 @@ exports[`compileLoon — 4 starter tiers × (full/minimal) snapshots > matches s
 # Output: minimal
 # UPDATED: 2026-01-01T00:00:00.000Z
 
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🛡️ 广告拦截
-# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 🎮 游戏下载直连
-DOMAIN-SUFFIX,steamcontent.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,dl.steam.clngaa.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,xz.pphimalayanrt.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.bscstorage.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.eccdnx.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,st.dl.pinyuncloud.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,epicgames-download1.akamaized.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,fastly-download.epicgames.com,🎮 游戏下载直连
-DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,🎮 游戏下载直连
-DOMAIN-SUFFIX,level3.blizzard.com,🎮 游戏下载直连
-# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,tailscale.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,tailscale.io,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,ts.net,🔗 局域网与内网穿透直连
-IP-CIDR,100.64.0.0/10,🔗 局域网与内网穿透直连,no-resolve
-IP-CIDR6,fd7a:115c:a1e0::/48,🔗 局域网与内网穿透直连,no-resolve
-DEST-PORT,41641,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,argotunnel.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,cftunnel.com,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,cfargotunnel.com,🔗 局域网与内网穿透直连
-DEST-PORT,7844,🔗 局域网与内网穿透直连
-DOMAIN-SUFFIX,zerotier.com,🔗 局域网与内网穿透直连
-DEST-PORT,9993,🔗 局域网与内网穿透直连
-# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> 🤖 OpenAI / ChatGPT
-# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> ✨ AI 服务
-# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> ✈️ Telegram
-# [Inlined Remote Rule Required] geosite-twitter (https://rules.example.com/rules/geosite-twitter-loon.list) -> 𝕏 X / Twitter
-# [Inlined Remote Rule Required] geosite-discord (https://rules.example.com/rules/geosite-discord-loon.list) -> 💬 Discord
-# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> ▶️ YouTube
-# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> 🎬 Netflix
-# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> 🏰 Disney+
-# [Inlined Remote Rule Required] geosite-bilibili (https://rules.example.com/rules/geosite-bilibili-loon.list) -> 📺 哔哩哔哩港澳台
-# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> 🎵 Spotify
-# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> 🎵 TikTok
-# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> 🐙 GitHub
-# [Inlined Remote Rule Required] geosite-googlefcm (https://rules.example.com/rules/geosite-googlefcm-loon.list) -> 🔔 Google FCM
-# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> 🔍 Google
-# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> 🍎 Apple
-# [Inlined Remote Rule Required] geosite-onedrive (https://rules.example.com/rules/geosite-onedrive-loon.list) -> ☁️ OneDrive
-# [Inlined Remote Rule Required] geosite-microsoft (https://rules.example.com/rules/geosite-microsoft-loon.list) -> 🪟 Microsoft
-# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> 🎮 Steam
-# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 🕹️ 游戏平台
-# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> ⏱️ 测速工具
-# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> 🌐 GFW 代理
-GEOIP,TELEGRAM,🧭 常用服务 IP,no-resolve
-GEOIP,GOOGLE,🧭 常用服务 IP,no-resolve
-GEOIP,NETFLIX,🧭 常用服务 IP,no-resolve
-GEOIP,TWITTER,🧭 常用服务 IP,no-resolve
-# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 🇨🇳 国内直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),🔌 非标准端口
+AND,((PROTOCOL,UDP),(DEST-PORT,443)),禁用 QUIC
+DOMAIN-SUFFIX,google-analytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,analytics.google.com,隐私跟踪拦截
+DOMAIN-SUFFIX,googletagmanager.com,隐私跟踪拦截
+DOMAIN-SUFFIX,doubleclick.net,隐私跟踪拦截
+DOMAIN-SUFFIX,app-measurement.com,隐私跟踪拦截
+DOMAIN-SUFFIX,firebase-settings.crashlytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,crashlytics.com,隐私跟踪拦截
+DOMAIN-SUFFIX,adjust.com,隐私跟踪拦截
+DOMAIN-SUFFIX,appsflyer.com,隐私跟踪拦截
+DOMAIN-SUFFIX,branch.io,隐私跟踪拦截
+DOMAIN-SUFFIX,kochava.com,隐私跟踪拦截
+DOMAIN-SUFFIX,mixpanel.com,隐私跟踪拦截
+DOMAIN-SUFFIX,amplitude.com,隐私跟踪拦截
+DOMAIN-SUFFIX,segment.io,隐私跟踪拦截
+DOMAIN-SUFFIX,hotjar.com,隐私跟踪拦截
+DOMAIN-SUFFIX,fullstory.com,隐私跟踪拦截
+DOMAIN-SUFFIX,analytics.tiktok.com,隐私跟踪拦截
+DOMAIN-SUFFIX,cnzz.com,隐私跟踪拦截
+DOMAIN-SUFFIX,hm.baidu.com,隐私跟踪拦截
+DOMAIN-SUFFIX,bugly.qq.com,隐私跟踪拦截
+DOMAIN-SUFFIX,sensorsdata.cn,隐私跟踪拦截
+DOMAIN-SUFFIX,growingio.com,隐私跟踪拦截
+DOMAIN-SUFFIX,talkingdata.com,隐私跟踪拦截
+DOMAIN-SUFFIX,push.apple.com,Apple 推送
+IP-CIDR,17.0.0.0/8,Apple 推送,no-resolve
+# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 广告拦截
+# [Inlined Remote Rule Required] geosite-category-telemetry (https://rules.example.com/rules/geosite-category-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-category-ads-and-telemetry (https://rules.example.com/rules/geosite-category-ads-and-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 局域网直连
+GEOIP,PRIVATE,局域网直连,no-resolve
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载直连
+DOMAIN-SUFFIX,steamcontent.com,游戏下载直连
+DOMAIN-SUFFIX,dl.steam.clngaa.com,游戏下载直连
+DOMAIN-SUFFIX,xz.pphimalayanrt.com,游戏下载直连
+DOMAIN-SUFFIX,st.dl.bscstorage.net,游戏下载直连
+DOMAIN-SUFFIX,st.dl.eccdnx.com,游戏下载直连
+DOMAIN-SUFFIX,st.dl.pinyuncloud.com,游戏下载直连
+DOMAIN-SUFFIX,epicgames-download1.akamaized.net,游戏下载直连
+DOMAIN-SUFFIX,fastly-download.epicgames.com,游戏下载直连
+DOMAIN-SUFFIX,blzddist1-a.akamaihd.net,游戏下载直连
+DOMAIN-SUFFIX,level3.blizzard.com,游戏下载直连
+DOMAIN-SUFFIX,push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,courier.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,gateway.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.io,局域网与内网穿透直连
+DOMAIN-SUFFIX,ts.net,局域网与内网穿透直连
+IP-CIDR,100.64.0.0/10,局域网与内网穿透直连,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,局域网与内网穿透直连,no-resolve
+DEST-PORT,41641,局域网与内网穿透直连
+DOMAIN-SUFFIX,argotunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cftunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cfargotunnel.com,局域网与内网穿透直连
+DEST-PORT,7844,局域网与内网穿透直连
+DOMAIN-SUFFIX,zerotier.com,局域网与内网穿透直连
+DEST-PORT,9993,局域网与内网穿透直连
+PROCESS-NAME,qbittorrent,BT / PT 直连
+PROCESS-NAME,qbittorrent.exe,BT / PT 直连
+PROCESS-NAME,transmission,BT / PT 直连
+PROCESS-NAME,transmission-daemon,BT / PT 直连
+PROCESS-NAME,deluge,BT / PT 直连
+PROCESS-NAME,deluged,BT / PT 直连
+PROCESS-NAME,utorrent,BT / PT 直连
+PROCESS-NAME,utorrent.exe,BT / PT 直连
+PROCESS-NAME,bittorrent,BT / PT 直连
+PROCESS-NAME,bittorrent.exe,BT / PT 直连
+PROCESS-NAME,bitcomet,BT / PT 直连
+PROCESS-NAME,bitcomet.exe,BT / PT 直连
+PROCESS-NAME,tixati,BT / PT 直连
+PROCESS-NAME,vuze,BT / PT 直连
+PROCESS-NAME,aria2c,BT / PT 直连
+PROCESS-NAME,libtorrent,BT / PT 直连
+DEST-PORT,6881,BT / PT 直连
+DEST-PORT,6882,BT / PT 直连
+DEST-PORT,6883,BT / PT 直连
+DEST-PORT,6884,BT / PT 直连
+DEST-PORT,6885,BT / PT 直连
+DEST-PORT,6886,BT / PT 直连
+DEST-PORT,6887,BT / PT 直连
+DEST-PORT,6888,BT / PT 直连
+DEST-PORT,6889,BT / PT 直连
+DEST-PORT,51413,BT / PT 直连
+DEST-PORT,16881,BT / PT 直连
+# [Inlined Remote Rule Required] geosite-category-game-platforms-download (https://rules.example.com/rules/geosite-category-game-platforms-download-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-games-cn (https://rules.example.com/rules/geosite-category-games%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-pt (https://rules.example.com/rules/geosite-category-pt-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-category-public-tracker (https://rules.example.com/rules/geosite-category-public-tracker-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> ChatGPT
+# [Inlined Remote Rule Required] geosite-anthropic (https://rules.example.com/rules/geosite-anthropic-loon.list) -> Claude
+# [Inlined Remote Rule Required] geosite-google-gemini (https://rules.example.com/rules/geosite-google-gemini-loon.list) -> Gemini
+# [Inlined Remote Rule Required] geosite-github-copilot (https://rules.example.com/rules/geosite-github-copilot-loon.list) -> Copilot
+# [Inlined Remote Rule Required] geosite-xai (https://rules.example.com/rules/geosite-xai-loon.list) -> Grok
+# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> Telegram
+# [Inlined Remote Rule Required] geosite-discord (https://rules.example.com/rules/geosite-discord-loon.list) -> Discord
+# [Inlined Remote Rule Required] geosite-whatsapp (https://rules.example.com/rules/geosite-whatsapp-loon.list) -> WhatsApp
+# [Inlined Remote Rule Required] geosite-twitter (https://rules.example.com/rules/geosite-twitter-loon.list) -> X (Twitter)
+# [Inlined Remote Rule Required] geosite-facebook (https://rules.example.com/rules/geosite-facebook-loon.list) -> Facebook / Instagram
+# [Inlined Remote Rule Required] geosite-instagram (https://rules.example.com/rules/geosite-instagram-loon.list) -> Facebook / Instagram
+# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> TikTok
+# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> YouTube
+# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> Netflix
+# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> Disney+
+# [Inlined Remote Rule Required] geosite-hbo (https://rules.example.com/rules/geosite-hbo-loon.list) -> HBO Max
+# [Inlined Remote Rule Required] geosite-primevideo (https://rules.example.com/rules/geosite-primevideo-loon.list) -> Prime Video
+# [Inlined Remote Rule Required] geosite-apple-tvplus (https://rules.example.com/rules/geosite-apple-tvplus-loon.list) -> Apple TV+
+# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> Spotify
+# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> Steam
+# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> GitHub
+# [Inlined Remote Rule Required] geosite-docker (https://rules.example.com/rules/geosite-docker-loon.list) -> Docker Hub
+# [Inlined Remote Rule Required] geosite-onedrive (https://rules.example.com/rules/geosite-onedrive-loon.list) -> OneDrive
+# [Inlined Remote Rule Required] geosite-notion (https://rules.example.com/rules/geosite-notion-loon.list) -> Notion
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-microsoft (https://rules.example.com/rules/geosite-microsoft-loon.list) -> 微软服务
+# [Inlined Remote Rule Required] geosite-googlefcm (https://rules.example.com/rules/geosite-googlefcm-loon.list) -> Google FCM
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-paypal (https://rules.example.com/rules/geosite-paypal-loon.list) -> PayPal
+# [Inlined Remote Rule Required] geosite-amazon (https://rules.example.com/rules/geosite-amazon-loon.list) -> Amazon
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn-2 (https://rules.example.com/rules/geosite-category-ai-cn-loon.list) -> 国内 AI
+# [Inlined Remote Rule Required] geosite-category-communication (https://rules.example.com/rules/geosite-category-communication-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-voip (https://rules.example.com/rules/geosite-category-voip-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-social-media-cn (https://rules.example.com/rules/geosite-category-social-media-!cn-loon.list) -> 社交媒体
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-emby (https://rules.example.com/rules/geosite-category-emby-loon.list) -> Emby
+# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 游戏平台
+# [Inlined Remote Rule Required] geosite-category-dev (https://rules.example.com/rules/geosite-category-dev-loon.list) -> 开发者服务
+# [Inlined Remote Rule Required] geosite-category-container (https://rules.example.com/rules/geosite-category-container-loon.list) -> 容器
+# [Inlined Remote Rule Required] geosite-category-scholar-cn (https://rules.example.com/rules/geosite-category-scholar-!cn-loon.list) -> 学术资源
+# [Inlined Remote Rule Required] geosite-category-netdisk-cn (https://rules.example.com/rules/geosite-category-netdisk-!cn-loon.list) -> 境外网盘
+# [Inlined Remote Rule Required] geosite-category-ecommerce (https://rules.example.com/rules/geosite-category-ecommerce-loon.list) -> 国外电商
+# [Inlined Remote Rule Required] geosite-category-cryptocurrency (https://rules.example.com/rules/geosite-category-cryptocurrency-loon.list) -> 加密货币
+# [Inlined Remote Rule Required] geosite-category-speedtest (https://rules.example.com/rules/geosite-category-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> GFW 兜底
+GEOIP,TELEGRAM,Telegram,no-resolve
+GEOIP,TWITTER,X (Twitter),no-resolve
+GEOIP,FACEBOOK,Facebook / Instagram,no-resolve
+GEOIP,NETFLIX,Netflix,no-resolve
+GEOIP,GOOGLE,Google 服务,no-resolve
+# [Inlined Remote Rule Required] geosite-geolocation-cn (https://rules.example.com/rules/geosite-geolocation-!cn-loon.list) -> 国外域名兜底
+# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 国内直连
+GEOIP,CN,国内直连,no-resolve
+# [Inlined Remote Rule Required] geosite-category-cdn-cn (https://rules.example.com/rules/geosite-category-cdn-cn-loon.list) -> 国内 CDN
+NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),非标端口
 
-# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,🐟 漏网之鱼
+# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,漏网之鱼
 "
 `;
 
@@ -447,28 +993,55 @@ bypass-tun = 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/
 
 [Remote Filter]
 Filter-主力订阅 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
+Filter-⚡ 全部节点（自动） = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
 
 [Proxy Group]
-⚡ 自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🚀 节点选择 = select, ⚡ 自动选择, Filter-主力订阅, DIRECT
-🏠 局域网直连 = select, DIRECT, 🚀 节点选择
-🤖 OpenAI / ChatGPT = select, 🚀 节点选择, ⚡ 自动选择
-✨ AI 服务 = select, 🚀 节点选择, ⚡ 自动选择
-🌐 GFW 代理 = select, 🚀 节点选择, ⚡ 自动选择
-🇨🇳 国内直连 = select, DIRECT, 🚀 节点选择
-🐟 漏网之鱼 = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
+直连 = select, DIRECT, 节点选择
+拦截 = select, REJECT, REJECT-DROP, DIRECT
+国内应用直连 = select, DIRECT, 节点选择
+AI 服务 = select, 节点选择, 自动选择
+国外媒体 = select, 节点选择, 自动选择, DIRECT
+Apple 服务 = select, DIRECT, 节点选择, 自动选择
+Google 服务 = select, 节点选择, 自动选择, DIRECT
+节点选择 = select, 全部节点（自动）, 自动选择, Filter-主力订阅, DIRECT
+自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+漏网之鱼 = select, 节点选择, DIRECT, 自动选择
+全部节点（自动） = url-test, Filter-⚡ 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
 
 [Rule]
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-FINAL,🐟 漏网之鱼
-
-[Remote Rule]
-https://rules.example.com/rules/geosite-private-loon.list, policy=🏠 局域网直连, tag=geosite-private-lan-direct, enabled=true
-https://rules.example.com/rules/geosite-openai-loon.list, policy=🤖 OpenAI / ChatGPT, tag=geosite-openai-openai, enabled=true
-https://rules.example.com/rules/geosite-category-ai-!cn-loon.list, policy=✨ AI 服务, tag=geosite-category-ai-cn-ai-services, enabled=true
-https://rules.example.com/rules/geosite-gfw-loon.list, policy=🌐 GFW 代理, tag=geosite-gfw-gfw-proxy, enabled=true
-https://rules.example.com/rules/geosite-cn-loon.list, policy=🇨🇳 国内直连, tag=geosite-cn-domestic-direct, enabled=true
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+GEOIP,GOOGLE,Google 服务,no-resolve
+FINAL,漏网之鱼
 "
 `;
 
@@ -479,17 +1052,40 @@ exports[`compileLoon — 4 starter tiers × (full/minimal) snapshots > matches s
 # Output: full
 # UPDATED: 2026-01-01T00:00:00.000Z
 
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-GEOIP,CN,🇨🇳 国内直连,no-resolve
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+GEOIP,GOOGLE,Google 服务,no-resolve
 
-# [Remote Rule] 以下远程规则列表请按需在 Loon 远程规则中添加：
-# https://rules.example.com/rules/geosite-private-loon.list, policy=🏠 局域网直连, tag=geosite-private-lan-direct, enabled=true
-# https://rules.example.com/rules/geosite-openai-loon.list, policy=🤖 OpenAI / ChatGPT, tag=geosite-openai-openai, enabled=true
-# https://rules.example.com/rules/geosite-category-ai-!cn-loon.list, policy=✨ AI 服务, tag=geosite-category-ai-cn-ai-services, enabled=true
-# https://rules.example.com/rules/geosite-gfw-loon.list, policy=🌐 GFW 代理, tag=geosite-gfw-gfw-proxy, enabled=true
-# https://rules.example.com/rules/geosite-cn-loon.list, policy=🇨🇳 国内直连, tag=geosite-cn-domestic-direct, enabled=true
-
-# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,🐟 漏网之鱼
+# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,漏网之鱼
 "
 `;
 
@@ -502,28 +1098,55 @@ exports[`compileLoon — 4 starter tiers × (full/minimal) snapshots > matches s
 
 [Remote Filter]
 Filter-主力订阅 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
+Filter-⚡ 全部节点（自动） = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
 
 [Proxy Group]
-⚡ 自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🚀 节点选择 = select, ⚡ 自动选择, Filter-主力订阅, DIRECT
-🏠 局域网直连 = select, DIRECT, 🚀 节点选择
-🤖 OpenAI / ChatGPT = select, 🚀 节点选择, ⚡ 自动选择
-✨ AI 服务 = select, 🚀 节点选择, ⚡ 自动选择
-🌐 GFW 代理 = select, 🚀 节点选择, ⚡ 自动选择
-🇨🇳 国内直连 = select, DIRECT, 🚀 节点选择
-🐟 漏网之鱼 = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
+直连 = select, DIRECT, 节点选择
+拦截 = select, REJECT, REJECT-DROP, DIRECT
+国内应用直连 = select, DIRECT, 节点选择
+AI 服务 = select, 节点选择, 自动选择
+国外媒体 = select, 节点选择, 自动选择, DIRECT
+Apple 服务 = select, DIRECT, 节点选择, 自动选择
+Google 服务 = select, 节点选择, 自动选择, DIRECT
+节点选择 = select, 全部节点（自动）, 自动选择, Filter-主力订阅, DIRECT
+自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+漏网之鱼 = select, 节点选择, DIRECT, 自动选择
+全部节点（自动） = url-test, Filter-⚡ 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
 
 [Rule]
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-FINAL,🐟 漏网之鱼
-
-[Remote Rule]
-https://rules.example.com/rules/geosite-private-loon.list, policy=🏠 局域网直连, tag=geosite-private-lan-direct, enabled=true
-https://rules.example.com/rules/geosite-openai-loon.list, policy=🤖 OpenAI / ChatGPT, tag=geosite-openai-openai, enabled=true
-https://rules.example.com/rules/geosite-category-ai-!cn-loon.list, policy=✨ AI 服务, tag=geosite-category-ai-cn-ai-services, enabled=true
-https://rules.example.com/rules/geosite-gfw-loon.list, policy=🌐 GFW 代理, tag=geosite-gfw-gfw-proxy, enabled=true
-https://rules.example.com/rules/geosite-cn-loon.list, policy=🇨🇳 国内直连, tag=geosite-cn-domestic-direct, enabled=true
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+GEOIP,GOOGLE,Google 服务,no-resolve
+FINAL,漏网之鱼
 "
 `;
 
@@ -534,17 +1157,40 @@ exports[`compileLoon — 4 starter tiers × (full/minimal) snapshots > matches s
 # Output: minimal
 # UPDATED: 2026-01-01T00:00:00.000Z
 
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-GEOIP,CN,🇨🇳 国内直连,no-resolve
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+GEOIP,GOOGLE,Google 服务,no-resolve
 
-# [Remote Rule] 以下远程规则列表请按需在 Loon 远程规则中添加：
-# https://rules.example.com/rules/geosite-private-loon.list, policy=🏠 局域网直连, tag=geosite-private-lan-direct, enabled=true
-# https://rules.example.com/rules/geosite-openai-loon.list, policy=🤖 OpenAI / ChatGPT, tag=geosite-openai-openai, enabled=true
-# https://rules.example.com/rules/geosite-category-ai-!cn-loon.list, policy=✨ AI 服务, tag=geosite-category-ai-cn-ai-services, enabled=true
-# https://rules.example.com/rules/geosite-gfw-loon.list, policy=🌐 GFW 代理, tag=geosite-gfw-gfw-proxy, enabled=true
-# https://rules.example.com/rules/geosite-cn-loon.list, policy=🇨🇳 国内直连, tag=geosite-cn-domestic-direct, enabled=true
-
-# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,🐟 漏网之鱼
+# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,漏网之鱼
 "
 `;
 
@@ -570,51 +1216,159 @@ bypass-tun = 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/
 
 [Remote Filter]
 Filter-主力订阅 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
+Filter-⚡ 全部节点（自动） = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
+Filter-🇭🇰 香港节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇭🇰|香港|深港|沪港|滬港|京港|广港|廣港|港线|港線|港服|Hong[ _-]?Kong|HongKong|Hong-Kong|Hong_Kong|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])|(?<!东|東|空|海)(?<!连云|連雲|防城|张家|張家|高雄)(?<!鹿特丹|新加坡)港(?!口|台))"
+Filter-🇹🇼 台湾节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇹🇼|台湾|台灣|台北|臺北|台中|臺中|高雄|台南|臺南|彰化|桃园|桃園|新北|新竹|中华电信|中華電信|Taiwan|Taipei|Taichung|Kaohsiung|(?<![A-Za-z])(?:Hinet)(?![A-Za-z])|Chunghwa|(?<![A-Za-z])(?:TW|TWN|TPE|KHH)(?![A-Za-z])|(?<!平|后|後|前|电|電|烟|煙|邢|茅|天|站|中|舞|讲|櫃|柜)(?<!电视|電視|控制)台(?!风)|(?<!平)臺)"
+Filter-🇯🇵 日本节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇯🇵|日本|东京|東京|大阪|名古屋|埼玉|北海道|札幌|福冈|福岡|冲绳|沖繩|软银|軟銀|日线|日線|(?<![A-Za-z])(?:Japan)(?![A-Za-z])|(?<![A-Za-z])(?:Tokyo)(?![A-Za-z])|(?<![A-Za-z])(?:Osaka)(?![A-Za-z])|Nagoya|Saitama|Fukuoka|Sapporo|SoftBank|(?<![A-Za-z])(?:KDDI)(?![A-Za-z])|(?<![A-Za-z])(?:IIJ)(?![A-Za-z])|(?<![A-Za-z])(?:JP|JPN|NRT|HND|KIX|TYO|OSA)(?![A-Za-z])|(?<!尼|每|今|次|节|節|生|昨|明)(?<!工作|续费|續費|到期|重置)日(?!志|誌|常|期|历|曆))"
+Filter-🇸🇬 新加坡节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇸🇬|新加坡|狮城|獅城|坡县|坡縣|星加坡|新线|新線|Singapore|Singtel|(?<![A-Za-z])(?:SG|SGP|SIN)(?![A-Za-z])|(?<!更|最|全|刷|重|创|創)新(?!西兰|西蘭|疆|北|竹|品|手|节点|節點|地址|域名|用户|用戶))"
+Filter-🇺🇸 美国节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇺🇸|美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|聖何塞|硅谷|矽谷|西雅图|西雅圖|旧金山|舊金山|纽约|紐約|芝加哥|达拉斯|達拉斯|凤凰城|鳳凰城|迈阿密|邁阿密|亚特兰大|亞特蘭大|华盛顿|華盛頓|波特兰|波特蘭|拉斯维加斯|德克萨斯|德克薩斯|德州|加州|弗吉尼亚|俄勒冈|United[ _-]?States|UnitedStates|America|Los[ _-]?Angeles|San[ _-]?Jose|Silicon[ _-]?Valley|Seattle|San[ _-]?Francisco|New[ _-]?York|Chicago|Dallas|Phoenix|(?<![A-Za-z])(?:Miami)(?![A-Za-z])|Atlanta|Ashburn|Portland|Las[ _-]?Vegas|Denver|(?<![A-Za-z])(?:Texas)(?![A-Za-z])|California|Virginia|Oregon|(?<![A-Za-z])(?:US|USA|LAX|SJC|SFO|SEA|JFK|EWR|ORD|DFW|MIA|IAD|PHX|ATL)(?![A-Za-z])|(?<!南|拉|完|欧|歐|审|審|赞|讚|精)美(?!洲|元|食|女|妙))"
+Filter-🇰🇷 韩国节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇰🇷|韩国|韓國|首尔|首爾|春川|釜山|仁川|南韩|南韓|South[ _-]?Korea|(?<![A-Za-z])(?:Korea)(?![A-Za-z])|(?<![A-Za-z])(?:Seoul)(?![A-Za-z])|Chuncheon|(?<![A-Za-z])(?:Busan)(?![A-Za-z])|Incheon|(?<![A-Za-z])(?:KR|KOR|ICN|SEL)(?![A-Za-z])|(?<!北)韩|(?<!北)韓)"
 
 [Proxy Group]
-⚡ 自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🚀 节点选择 = select, ⚡ 自动选择, Filter-主力订阅, DIRECT
-🏠 局域网直连 = select, DIRECT, 🚀 节点选择
-🧭 常用直连补充 = select, DIRECT, 🚀 节点选择
-🛡️ 广告拦截 = select, REJECT, REJECT-DROP, DIRECT
-🤖 OpenAI / ChatGPT = select, 🚀 节点选择, ⚡ 自动选择
-✨ AI 服务 = select, 🚀 节点选择, ⚡ 自动选择
-✈️ Telegram = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-▶️ YouTube = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-🎬 Netflix = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-🏰 Disney+ = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-🎵 Spotify = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-🎵 TikTok = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-⏱️ 测速工具 = select, DIRECT, 🚀 节点选择, ⚡ 自动选择
-🌐 GFW 代理 = select, 🚀 节点选择, ⚡ 自动选择
-🧭 常用服务 IP = select, 🚀 节点选择, ⚡ 自动选择
-🇨🇳 国内直连 = select, DIRECT, 🚀 节点选择
-🔌 非标准端口 = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-🐟 漏网之鱼 = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
+禁用 QUIC = select, REJECT, REJECT-DROP
+直连 = select, DIRECT, 节点选择
+拦截 = select, REJECT, REJECT-DROP, DIRECT
+游戏下载 = select, DIRECT, 节点选择
+广告拦截 = select, REJECT, REJECT-DROP, DIRECT
+追踪拦截 = select, REJECT, REJECT-DROP, DIRECT
+局域网直连 = select, DIRECT, 节点选择
+PT 与 Tracker = select, DIRECT, 节点选择
+Apple 推送直连 = select, DIRECT, 节点选择
+国内应用直连 = select, DIRECT, 节点选择
+局域网与内网穿透直连 = select, DIRECT, 节点选择
+ChatGPT = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择
+AI 服务 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择
+国内 AI = select, DIRECT, 节点选择
+Telegram = select, 新加坡节点, 香港节点, 日本节点, 节点选择, 自动选择, DIRECT
+即时通讯 = select, 香港节点, 新加坡节点, 日本节点, 节点选择, 自动选择, DIRECT
+TikTok = select, 日本节点, 台湾节点, 新加坡节点, 美国节点, 节点选择, 自动选择
+社交媒体 = select, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+YouTube = select, 香港节点, 新加坡节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+Netflix = select, 新加坡节点, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+Disney+ = select, 新加坡节点, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+Spotify = select, 新加坡节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+国外媒体 = select, 香港节点, 新加坡节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+Emby = select, 新加坡节点, 香港节点, 节点选择, 自动选择, DIRECT
+Steam = select, 香港节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+游戏平台 = select, 香港节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+GitHub = select, 日本节点, 新加坡节点, 美国节点, 节点选择, 自动选择, DIRECT
+开发者服务 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+容器 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+学术资源 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+境外网盘 = select, 美国节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+Apple 服务 = select, DIRECT, 节点选择, 自动选择
+Google 服务 = select, 美国节点, 新加坡节点, 日本节点, 节点选择, 自动选择, DIRECT
+国外电商 = select, 美国节点, 日本节点, 香港节点, 节点选择, 自动选择, DIRECT
+加密货币 = select, 新加坡节点, 台湾节点, 日本节点, 节点选择, 自动选择, DIRECT
+测速 = select, DIRECT, 节点选择, 自动选择
+节点选择 = select, 自动选择, 全部节点（自动）, 香港节点, 台湾节点, 日本节点, 新加坡节点, 美国节点, 韩国节点, Filter-主力订阅, DIRECT
+自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+国外域名兜底 = select, 节点选择, 自动选择
+GFW 兜底 = select, 节点选择, 自动选择
+国内直连 = select, DIRECT, 节点选择
+国内 CDN = select, DIRECT, 节点选择
+漏网之鱼 = select, 节点选择, DIRECT, 自动选择, 香港节点, 台湾节点, 日本节点, 新加坡节点, 美国节点, 韩国节点
+全部节点（自动） = url-test, Filter-⚡ 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+香港节点 = url-test, Filter-🇭🇰 香港节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+台湾节点 = url-test, Filter-🇹🇼 台湾节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+日本节点 = url-test, Filter-🇯🇵 日本节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+新加坡节点 = url-test, Filter-🇸🇬 新加坡节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+美国节点 = url-test, Filter-🇺🇸 美国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+韩国节点 = url-test, Filter-🇰🇷 韩国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
 
 [Rule]
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🛡️ 广告拦截
-# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> 🤖 OpenAI / ChatGPT
-# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> ✨ AI 服务
-# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> ✈️ Telegram
-# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> ▶️ YouTube
-# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> 🎬 Netflix
-# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> 🏰 Disney+
-# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> 🎵 Spotify
-# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> 🎵 TikTok
-# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> ⏱️ 测速工具
-# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> 🌐 GFW 代理
-GEOIP,TELEGRAM,🧭 常用服务 IP,no-resolve
-GEOIP,GOOGLE,🧭 常用服务 IP,no-resolve
-GEOIP,NETFLIX,🧭 常用服务 IP,no-resolve
-GEOIP,TWITTER,🧭 常用服务 IP,no-resolve
-# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 🇨🇳 国内直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),🔌 非标准端口
-FINAL,🐟 漏网之鱼
+AND,((PROTOCOL,UDP),(DEST-PORT,443)),禁用 QUIC
+# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 广告拦截
+# [Inlined Remote Rule Required] geosite-category-telemetry (https://rules.example.com/rules/geosite-category-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-category-ads-and-telemetry (https://rules.example.com/rules/geosite-category-ads-and-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 局域网直连
+GEOIP,PRIVATE,局域网直连,no-resolve
+DOMAIN-SUFFIX,push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,courier.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,gateway.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.io,局域网与内网穿透直连
+DOMAIN-SUFFIX,ts.net,局域网与内网穿透直连
+IP-CIDR,100.64.0.0/10,局域网与内网穿透直连,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,局域网与内网穿透直连,no-resolve
+DEST-PORT,41641,局域网与内网穿透直连
+DOMAIN-SUFFIX,argotunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cftunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cfargotunnel.com,局域网与内网穿透直连
+DEST-PORT,7844,局域网与内网穿透直连
+DOMAIN-SUFFIX,zerotier.com,局域网与内网穿透直连
+DEST-PORT,9993,局域网与内网穿透直连
+# [Inlined Remote Rule Required] geosite-category-game-platforms-download (https://rules.example.com/rules/geosite-category-game-platforms-download-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-games-cn (https://rules.example.com/rules/geosite-category-games%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-pt (https://rules.example.com/rules/geosite-category-pt-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-category-public-tracker (https://rules.example.com/rules/geosite-category-public-tracker-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> ChatGPT
+# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> Telegram
+# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> TikTok
+# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> YouTube
+# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> Netflix
+# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> Disney+
+# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> Spotify
+# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> Steam
+# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> GitHub
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn-2 (https://rules.example.com/rules/geosite-category-ai-cn-loon.list) -> 国内 AI
+# [Inlined Remote Rule Required] geosite-category-communication (https://rules.example.com/rules/geosite-category-communication-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-voip (https://rules.example.com/rules/geosite-category-voip-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-social-media-cn (https://rules.example.com/rules/geosite-category-social-media-!cn-loon.list) -> 社交媒体
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-emby (https://rules.example.com/rules/geosite-category-emby-loon.list) -> Emby
+# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 游戏平台
+# [Inlined Remote Rule Required] geosite-category-dev (https://rules.example.com/rules/geosite-category-dev-loon.list) -> 开发者服务
+# [Inlined Remote Rule Required] geosite-category-container (https://rules.example.com/rules/geosite-category-container-loon.list) -> 容器
+# [Inlined Remote Rule Required] geosite-category-scholar-cn (https://rules.example.com/rules/geosite-category-scholar-!cn-loon.list) -> 学术资源
+# [Inlined Remote Rule Required] geosite-category-netdisk-cn (https://rules.example.com/rules/geosite-category-netdisk-!cn-loon.list) -> 境外网盘
+# [Inlined Remote Rule Required] geosite-category-ecommerce (https://rules.example.com/rules/geosite-category-ecommerce-loon.list) -> 国外电商
+# [Inlined Remote Rule Required] geosite-category-cryptocurrency (https://rules.example.com/rules/geosite-category-cryptocurrency-loon.list) -> 加密货币
+# [Inlined Remote Rule Required] geosite-category-speedtest (https://rules.example.com/rules/geosite-category-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> GFW 兜底
+GEOIP,TELEGRAM,Telegram,no-resolve
+GEOIP,NETFLIX,Netflix,no-resolve
+GEOIP,GOOGLE,Google 服务,no-resolve
+# [Inlined Remote Rule Required] geosite-geolocation-cn (https://rules.example.com/rules/geosite-geolocation-!cn-loon.list) -> 国外域名兜底
+# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 国内直连
+GEOIP,CN,国内直连,no-resolve
+FINAL,漏网之鱼
+
+[Remote Rule]
+https://rules.example.com/rules/geosite-category-cdn-cn-loon.list, policy=国内 CDN, tag=geosite-category-cdn-cn-domestic-cdn, enabled=true
 "
 `;
 
@@ -625,29 +1379,99 @@ exports[`compileLoon — 4 starter tiers × (full/minimal) snapshots > matches s
 # Output: full
 # UPDATED: 2026-01-01T00:00:00.000Z
 
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🛡️ 广告拦截
-# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> 🤖 OpenAI / ChatGPT
-# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> ✨ AI 服务
-# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> ✈️ Telegram
-# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> ▶️ YouTube
-# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> 🎬 Netflix
-# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> 🏰 Disney+
-# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> 🎵 Spotify
-# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> 🎵 TikTok
-# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> ⏱️ 测速工具
-# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> 🌐 GFW 代理
-GEOIP,TELEGRAM,🧭 常用服务 IP,no-resolve
-GEOIP,GOOGLE,🧭 常用服务 IP,no-resolve
-GEOIP,NETFLIX,🧭 常用服务 IP,no-resolve
-GEOIP,TWITTER,🧭 常用服务 IP,no-resolve
-# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 🇨🇳 国内直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),🔌 非标准端口
+AND,((PROTOCOL,UDP),(DEST-PORT,443)),禁用 QUIC
+# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 广告拦截
+# [Inlined Remote Rule Required] geosite-category-telemetry (https://rules.example.com/rules/geosite-category-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-category-ads-and-telemetry (https://rules.example.com/rules/geosite-category-ads-and-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 局域网直连
+GEOIP,PRIVATE,局域网直连,no-resolve
+DOMAIN-SUFFIX,push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,courier.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,gateway.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.io,局域网与内网穿透直连
+DOMAIN-SUFFIX,ts.net,局域网与内网穿透直连
+IP-CIDR,100.64.0.0/10,局域网与内网穿透直连,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,局域网与内网穿透直连,no-resolve
+DEST-PORT,41641,局域网与内网穿透直连
+DOMAIN-SUFFIX,argotunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cftunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cfargotunnel.com,局域网与内网穿透直连
+DEST-PORT,7844,局域网与内网穿透直连
+DOMAIN-SUFFIX,zerotier.com,局域网与内网穿透直连
+DEST-PORT,9993,局域网与内网穿透直连
+# [Inlined Remote Rule Required] geosite-category-game-platforms-download (https://rules.example.com/rules/geosite-category-game-platforms-download-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-games-cn (https://rules.example.com/rules/geosite-category-games%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-pt (https://rules.example.com/rules/geosite-category-pt-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-category-public-tracker (https://rules.example.com/rules/geosite-category-public-tracker-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> ChatGPT
+# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> Telegram
+# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> TikTok
+# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> YouTube
+# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> Netflix
+# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> Disney+
+# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> Spotify
+# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> Steam
+# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> GitHub
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn-2 (https://rules.example.com/rules/geosite-category-ai-cn-loon.list) -> 国内 AI
+# [Inlined Remote Rule Required] geosite-category-communication (https://rules.example.com/rules/geosite-category-communication-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-voip (https://rules.example.com/rules/geosite-category-voip-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-social-media-cn (https://rules.example.com/rules/geosite-category-social-media-!cn-loon.list) -> 社交媒体
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-emby (https://rules.example.com/rules/geosite-category-emby-loon.list) -> Emby
+# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 游戏平台
+# [Inlined Remote Rule Required] geosite-category-dev (https://rules.example.com/rules/geosite-category-dev-loon.list) -> 开发者服务
+# [Inlined Remote Rule Required] geosite-category-container (https://rules.example.com/rules/geosite-category-container-loon.list) -> 容器
+# [Inlined Remote Rule Required] geosite-category-scholar-cn (https://rules.example.com/rules/geosite-category-scholar-!cn-loon.list) -> 学术资源
+# [Inlined Remote Rule Required] geosite-category-netdisk-cn (https://rules.example.com/rules/geosite-category-netdisk-!cn-loon.list) -> 境外网盘
+# [Inlined Remote Rule Required] geosite-category-ecommerce (https://rules.example.com/rules/geosite-category-ecommerce-loon.list) -> 国外电商
+# [Inlined Remote Rule Required] geosite-category-cryptocurrency (https://rules.example.com/rules/geosite-category-cryptocurrency-loon.list) -> 加密货币
+# [Inlined Remote Rule Required] geosite-category-speedtest (https://rules.example.com/rules/geosite-category-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> GFW 兜底
+GEOIP,TELEGRAM,Telegram,no-resolve
+GEOIP,NETFLIX,Netflix,no-resolve
+GEOIP,GOOGLE,Google 服务,no-resolve
+# [Inlined Remote Rule Required] geosite-geolocation-cn (https://rules.example.com/rules/geosite-geolocation-!cn-loon.list) -> 国外域名兜底
+# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 国内直连
+GEOIP,CN,国内直连,no-resolve
 
-# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,🐟 漏网之鱼
+# [Remote Rule] 以下远程规则列表请按需在 Loon 远程规则中添加：
+# https://rules.example.com/rules/geosite-category-cdn-cn-loon.list, policy=国内 CDN, tag=geosite-category-cdn-cn-domestic-cdn, enabled=true
+
+# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,漏网之鱼
 "
 `;
 
@@ -660,51 +1484,159 @@ exports[`compileLoon — 4 starter tiers × (full/minimal) snapshots > matches s
 
 [Remote Filter]
 Filter-主力订阅 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
+Filter-⚡ 全部节点（自动） = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
+Filter-🇭🇰 香港节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇭🇰|香港|深港|沪港|滬港|京港|广港|廣港|港线|港線|港服|Hong[ _-]?Kong|HongKong|Hong-Kong|Hong_Kong|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])|(?<!东|東|空|海)(?<!连云|連雲|防城|张家|張家|高雄)(?<!鹿特丹|新加坡)港(?!口|台))"
+Filter-🇹🇼 台湾节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇹🇼|台湾|台灣|台北|臺北|台中|臺中|高雄|台南|臺南|彰化|桃园|桃園|新北|新竹|中华电信|中華電信|Taiwan|Taipei|Taichung|Kaohsiung|(?<![A-Za-z])(?:Hinet)(?![A-Za-z])|Chunghwa|(?<![A-Za-z])(?:TW|TWN|TPE|KHH)(?![A-Za-z])|(?<!平|后|後|前|电|電|烟|煙|邢|茅|天|站|中|舞|讲|櫃|柜)(?<!电视|電視|控制)台(?!风)|(?<!平)臺)"
+Filter-🇯🇵 日本节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇯🇵|日本|东京|東京|大阪|名古屋|埼玉|北海道|札幌|福冈|福岡|冲绳|沖繩|软银|軟銀|日线|日線|(?<![A-Za-z])(?:Japan)(?![A-Za-z])|(?<![A-Za-z])(?:Tokyo)(?![A-Za-z])|(?<![A-Za-z])(?:Osaka)(?![A-Za-z])|Nagoya|Saitama|Fukuoka|Sapporo|SoftBank|(?<![A-Za-z])(?:KDDI)(?![A-Za-z])|(?<![A-Za-z])(?:IIJ)(?![A-Za-z])|(?<![A-Za-z])(?:JP|JPN|NRT|HND|KIX|TYO|OSA)(?![A-Za-z])|(?<!尼|每|今|次|节|節|生|昨|明)(?<!工作|续费|續費|到期|重置)日(?!志|誌|常|期|历|曆))"
+Filter-🇸🇬 新加坡节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇸🇬|新加坡|狮城|獅城|坡县|坡縣|星加坡|新线|新線|Singapore|Singtel|(?<![A-Za-z])(?:SG|SGP|SIN)(?![A-Za-z])|(?<!更|最|全|刷|重|创|創)新(?!西兰|西蘭|疆|北|竹|品|手|节点|節點|地址|域名|用户|用戶))"
+Filter-🇺🇸 美国节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇺🇸|美国|美國|美西|美东|美東|洛杉矶|洛杉磯|圣何塞|聖何塞|硅谷|矽谷|西雅图|西雅圖|旧金山|舊金山|纽约|紐約|芝加哥|达拉斯|達拉斯|凤凰城|鳳凰城|迈阿密|邁阿密|亚特兰大|亞特蘭大|华盛顿|華盛頓|波特兰|波特蘭|拉斯维加斯|德克萨斯|德克薩斯|德州|加州|弗吉尼亚|俄勒冈|United[ _-]?States|UnitedStates|America|Los[ _-]?Angeles|San[ _-]?Jose|Silicon[ _-]?Valley|Seattle|San[ _-]?Francisco|New[ _-]?York|Chicago|Dallas|Phoenix|(?<![A-Za-z])(?:Miami)(?![A-Za-z])|Atlanta|Ashburn|Portland|Las[ _-]?Vegas|Denver|(?<![A-Za-z])(?:Texas)(?![A-Za-z])|California|Virginia|Oregon|(?<![A-Za-z])(?:US|USA|LAX|SJC|SFO|SEA|JFK|EWR|ORD|DFW|MIA|IAD|PHX|ATL)(?![A-Za-z])|(?<!南|拉|完|欧|歐|审|審|赞|讚|精)美(?!洲|元|食|女|妙))"
+Filter-🇰🇷 韩国节点 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*(?:🇰🇷|韩国|韓國|首尔|首爾|春川|釜山|仁川|南韩|南韓|South[ _-]?Korea|(?<![A-Za-z])(?:Korea)(?![A-Za-z])|(?<![A-Za-z])(?:Seoul)(?![A-Za-z])|Chuncheon|(?<![A-Za-z])(?:Busan)(?![A-Za-z])|Incheon|(?<![A-Za-z])(?:KR|KOR|ICN|SEL)(?![A-Za-z])|(?<!北)韩|(?<!北)韓)"
 
 [Proxy Group]
-⚡ 自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
-🚀 节点选择 = select, ⚡ 自动选择, Filter-主力订阅, DIRECT
-🏠 局域网直连 = select, DIRECT, 🚀 节点选择
-🧭 常用直连补充 = select, DIRECT, 🚀 节点选择
-🛡️ 广告拦截 = select, REJECT, REJECT-DROP, DIRECT
-🤖 OpenAI / ChatGPT = select, 🚀 节点选择, ⚡ 自动选择
-✨ AI 服务 = select, 🚀 节点选择, ⚡ 自动选择
-✈️ Telegram = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-▶️ YouTube = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-🎬 Netflix = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-🏰 Disney+ = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-🎵 Spotify = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-🎵 TikTok = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-⏱️ 测速工具 = select, DIRECT, 🚀 节点选择, ⚡ 自动选择
-🌐 GFW 代理 = select, 🚀 节点选择, ⚡ 自动选择
-🧭 常用服务 IP = select, 🚀 节点选择, ⚡ 自动选择
-🇨🇳 国内直连 = select, DIRECT, 🚀 节点选择
-🔌 非标准端口 = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
-🐟 漏网之鱼 = select, 🚀 节点选择, ⚡ 自动选择, DIRECT
+禁用 QUIC = select, REJECT, REJECT-DROP
+直连 = select, DIRECT, 节点选择
+拦截 = select, REJECT, REJECT-DROP, DIRECT
+游戏下载 = select, DIRECT, 节点选择
+广告拦截 = select, REJECT, REJECT-DROP, DIRECT
+追踪拦截 = select, REJECT, REJECT-DROP, DIRECT
+局域网直连 = select, DIRECT, 节点选择
+PT 与 Tracker = select, DIRECT, 节点选择
+Apple 推送直连 = select, DIRECT, 节点选择
+国内应用直连 = select, DIRECT, 节点选择
+局域网与内网穿透直连 = select, DIRECT, 节点选择
+ChatGPT = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择
+AI 服务 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择
+国内 AI = select, DIRECT, 节点选择
+Telegram = select, 新加坡节点, 香港节点, 日本节点, 节点选择, 自动选择, DIRECT
+即时通讯 = select, 香港节点, 新加坡节点, 日本节点, 节点选择, 自动选择, DIRECT
+TikTok = select, 日本节点, 台湾节点, 新加坡节点, 美国节点, 节点选择, 自动选择
+社交媒体 = select, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+YouTube = select, 香港节点, 新加坡节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+Netflix = select, 新加坡节点, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+Disney+ = select, 新加坡节点, 香港节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+Spotify = select, 新加坡节点, 美国节点, 日本节点, 节点选择, 自动选择, DIRECT
+国外媒体 = select, 香港节点, 新加坡节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+Emby = select, 新加坡节点, 香港节点, 节点选择, 自动选择, DIRECT
+Steam = select, 香港节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+游戏平台 = select, 香港节点, 日本节点, 美国节点, 节点选择, 自动选择, DIRECT
+GitHub = select, 日本节点, 新加坡节点, 美国节点, 节点选择, 自动选择, DIRECT
+开发者服务 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+容器 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+学术资源 = select, 美国节点, 日本节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+境外网盘 = select, 美国节点, 新加坡节点, 节点选择, 自动选择, DIRECT
+Apple 服务 = select, DIRECT, 节点选择, 自动选择
+Google 服务 = select, 美国节点, 新加坡节点, 日本节点, 节点选择, 自动选择, DIRECT
+国外电商 = select, 美国节点, 日本节点, 香港节点, 节点选择, 自动选择, DIRECT
+加密货币 = select, 新加坡节点, 台湾节点, 日本节点, 节点选择, 自动选择, DIRECT
+测速 = select, DIRECT, 节点选择, 自动选择
+节点选择 = select, 自动选择, 全部节点（自动）, 香港节点, 台湾节点, 日本节点, 新加坡节点, 美国节点, 韩国节点, Filter-主力订阅, DIRECT
+自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+国外域名兜底 = select, 节点选择, 自动选择
+GFW 兜底 = select, 节点选择, 自动选择
+国内直连 = select, DIRECT, 节点选择
+国内 CDN = select, DIRECT, 节点选择
+漏网之鱼 = select, 节点选择, DIRECT, 自动选择, 香港节点, 台湾节点, 日本节点, 新加坡节点, 美国节点, 韩国节点
+全部节点（自动） = url-test, Filter-⚡ 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+香港节点 = url-test, Filter-🇭🇰 香港节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+台湾节点 = url-test, Filter-🇹🇼 台湾节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+日本节点 = url-test, Filter-🇯🇵 日本节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+新加坡节点 = url-test, Filter-🇸🇬 新加坡节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+美国节点 = url-test, Filter-🇺🇸 美国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+韩国节点 = url-test, Filter-🇰🇷 韩国节点, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
 
 [Rule]
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🛡️ 广告拦截
-# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> 🤖 OpenAI / ChatGPT
-# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> ✨ AI 服务
-# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> ✈️ Telegram
-# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> ▶️ YouTube
-# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> 🎬 Netflix
-# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> 🏰 Disney+
-# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> 🎵 Spotify
-# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> 🎵 TikTok
-# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> ⏱️ 测速工具
-# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> 🌐 GFW 代理
-GEOIP,TELEGRAM,🧭 常用服务 IP,no-resolve
-GEOIP,GOOGLE,🧭 常用服务 IP,no-resolve
-GEOIP,NETFLIX,🧭 常用服务 IP,no-resolve
-GEOIP,TWITTER,🧭 常用服务 IP,no-resolve
-# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 🇨🇳 国内直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),🔌 非标准端口
-FINAL,🐟 漏网之鱼
+AND,((PROTOCOL,UDP),(DEST-PORT,443)),禁用 QUIC
+# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 广告拦截
+# [Inlined Remote Rule Required] geosite-category-telemetry (https://rules.example.com/rules/geosite-category-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-category-ads-and-telemetry (https://rules.example.com/rules/geosite-category-ads-and-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 局域网直连
+GEOIP,PRIVATE,局域网直连,no-resolve
+DOMAIN-SUFFIX,push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,courier.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,gateway.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.io,局域网与内网穿透直连
+DOMAIN-SUFFIX,ts.net,局域网与内网穿透直连
+IP-CIDR,100.64.0.0/10,局域网与内网穿透直连,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,局域网与内网穿透直连,no-resolve
+DEST-PORT,41641,局域网与内网穿透直连
+DOMAIN-SUFFIX,argotunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cftunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cfargotunnel.com,局域网与内网穿透直连
+DEST-PORT,7844,局域网与内网穿透直连
+DOMAIN-SUFFIX,zerotier.com,局域网与内网穿透直连
+DEST-PORT,9993,局域网与内网穿透直连
+# [Inlined Remote Rule Required] geosite-category-game-platforms-download (https://rules.example.com/rules/geosite-category-game-platforms-download-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-games-cn (https://rules.example.com/rules/geosite-category-games%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-pt (https://rules.example.com/rules/geosite-category-pt-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-category-public-tracker (https://rules.example.com/rules/geosite-category-public-tracker-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> ChatGPT
+# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> Telegram
+# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> TikTok
+# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> YouTube
+# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> Netflix
+# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> Disney+
+# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> Spotify
+# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> Steam
+# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> GitHub
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn-2 (https://rules.example.com/rules/geosite-category-ai-cn-loon.list) -> 国内 AI
+# [Inlined Remote Rule Required] geosite-category-communication (https://rules.example.com/rules/geosite-category-communication-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-voip (https://rules.example.com/rules/geosite-category-voip-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-social-media-cn (https://rules.example.com/rules/geosite-category-social-media-!cn-loon.list) -> 社交媒体
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-emby (https://rules.example.com/rules/geosite-category-emby-loon.list) -> Emby
+# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 游戏平台
+# [Inlined Remote Rule Required] geosite-category-dev (https://rules.example.com/rules/geosite-category-dev-loon.list) -> 开发者服务
+# [Inlined Remote Rule Required] geosite-category-container (https://rules.example.com/rules/geosite-category-container-loon.list) -> 容器
+# [Inlined Remote Rule Required] geosite-category-scholar-cn (https://rules.example.com/rules/geosite-category-scholar-!cn-loon.list) -> 学术资源
+# [Inlined Remote Rule Required] geosite-category-netdisk-cn (https://rules.example.com/rules/geosite-category-netdisk-!cn-loon.list) -> 境外网盘
+# [Inlined Remote Rule Required] geosite-category-ecommerce (https://rules.example.com/rules/geosite-category-ecommerce-loon.list) -> 国外电商
+# [Inlined Remote Rule Required] geosite-category-cryptocurrency (https://rules.example.com/rules/geosite-category-cryptocurrency-loon.list) -> 加密货币
+# [Inlined Remote Rule Required] geosite-category-speedtest (https://rules.example.com/rules/geosite-category-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> GFW 兜底
+GEOIP,TELEGRAM,Telegram,no-resolve
+GEOIP,NETFLIX,Netflix,no-resolve
+GEOIP,GOOGLE,Google 服务,no-resolve
+# [Inlined Remote Rule Required] geosite-geolocation-cn (https://rules.example.com/rules/geosite-geolocation-!cn-loon.list) -> 国外域名兜底
+# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 国内直连
+GEOIP,CN,国内直连,no-resolve
+FINAL,漏网之鱼
+
+[Remote Rule]
+https://rules.example.com/rules/geosite-category-cdn-cn-loon.list, policy=国内 CDN, tag=geosite-category-cdn-cn-domestic-cdn, enabled=true
 "
 `;
 
@@ -715,36 +1647,106 @@ exports[`compileLoon — 4 starter tiers × (full/minimal) snapshots > matches s
 # Output: minimal
 # UPDATED: 2026-01-01T00:00:00.000Z
 
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] catalog-domestic-direct-custom (https://raw.githubusercontent.com/Aethersailor/Custom_OpenClash_Rules/main/rule/Custom_Direct.list) -> 🧭 常用直连补充
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🛡️ 广告拦截
-# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> 🤖 OpenAI / ChatGPT
-# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> ✨ AI 服务
-# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> ✈️ Telegram
-# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> ▶️ YouTube
-# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> 🎬 Netflix
-# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> 🏰 Disney+
-# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> 🎵 Spotify
-# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> 🎵 TikTok
-# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> ⏱️ 测速工具
-# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> 🌐 GFW 代理
-GEOIP,TELEGRAM,🧭 常用服务 IP,no-resolve
-GEOIP,GOOGLE,🧭 常用服务 IP,no-resolve
-GEOIP,NETFLIX,🧭 常用服务 IP,no-resolve
-GEOIP,TWITTER,🧭 常用服务 IP,no-resolve
-# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 🇨🇳 国内直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-NOT,((OR,((DEST-PORT,80),(DEST-PORT,443)))),🔌 非标准端口
+AND,((PROTOCOL,UDP),(DEST-PORT,443)),禁用 QUIC
+# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 广告拦截
+# [Inlined Remote Rule Required] geosite-category-telemetry (https://rules.example.com/rules/geosite-category-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-category-ads-and-telemetry (https://rules.example.com/rules/geosite-category-ads-and-telemetry-loon.list) -> 追踪拦截
+# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 局域网直连
+GEOIP,PRIVATE,局域网直连,no-resolve
+DOMAIN-SUFFIX,push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,courier.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,gateway.push.apple.com,Apple 推送直连
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-tailscale (https://rules.example.com/rules/geosite-tailscale-loon.list) -> 局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,tailscale.io,局域网与内网穿透直连
+DOMAIN-SUFFIX,ts.net,局域网与内网穿透直连
+IP-CIDR,100.64.0.0/10,局域网与内网穿透直连,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,局域网与内网穿透直连,no-resolve
+DEST-PORT,41641,局域网与内网穿透直连
+DOMAIN-SUFFIX,argotunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cftunnel.com,局域网与内网穿透直连
+DOMAIN-SUFFIX,cfargotunnel.com,局域网与内网穿透直连
+DEST-PORT,7844,局域网与内网穿透直连
+DOMAIN-SUFFIX,zerotier.com,局域网与内网穿透直连
+DEST-PORT,9993,局域网与内网穿透直连
+# [Inlined Remote Rule Required] geosite-category-game-platforms-download (https://rules.example.com/rules/geosite-category-game-platforms-download-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-games-cn (https://rules.example.com/rules/geosite-category-games%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-steam-cn (https://rules.example.com/rules/geosite-steam%40cn-loon.list) -> 游戏下载
+# [Inlined Remote Rule Required] geosite-category-pt (https://rules.example.com/rules/geosite-category-pt-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-category-public-tracker (https://rules.example.com/rules/geosite-category-public-tracker-loon.list) -> PT 与 Tracker
+# [Inlined Remote Rule Required] geosite-openai (https://rules.example.com/rules/geosite-openai-loon.list) -> ChatGPT
+# [Inlined Remote Rule Required] geosite-telegram (https://rules.example.com/rules/geosite-telegram-loon.list) -> Telegram
+# [Inlined Remote Rule Required] geosite-tiktok (https://rules.example.com/rules/geosite-tiktok-loon.list) -> TikTok
+# [Inlined Remote Rule Required] geosite-youtube (https://rules.example.com/rules/geosite-youtube-loon.list) -> YouTube
+# [Inlined Remote Rule Required] geosite-netflix (https://rules.example.com/rules/geosite-netflix-loon.list) -> Netflix
+# [Inlined Remote Rule Required] geosite-disney (https://rules.example.com/rules/geosite-disney-loon.list) -> Disney+
+# [Inlined Remote Rule Required] geosite-spotify (https://rules.example.com/rules/geosite-spotify-loon.list) -> Spotify
+# [Inlined Remote Rule Required] geosite-steam (https://rules.example.com/rules/geosite-steam-loon.list) -> Steam
+# [Inlined Remote Rule Required] geosite-github (https://rules.example.com/rules/geosite-github-loon.list) -> GitHub
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn-2 (https://rules.example.com/rules/geosite-category-ai-cn-loon.list) -> 国内 AI
+# [Inlined Remote Rule Required] geosite-category-communication (https://rules.example.com/rules/geosite-category-communication-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-voip (https://rules.example.com/rules/geosite-category-voip-loon.list) -> 即时通讯
+# [Inlined Remote Rule Required] geosite-category-social-media-cn (https://rules.example.com/rules/geosite-category-social-media-!cn-loon.list) -> 社交媒体
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-emby (https://rules.example.com/rules/geosite-category-emby-loon.list) -> Emby
+# [Inlined Remote Rule Required] geosite-category-games (https://rules.example.com/rules/geosite-category-games-loon.list) -> 游戏平台
+# [Inlined Remote Rule Required] geosite-category-dev (https://rules.example.com/rules/geosite-category-dev-loon.list) -> 开发者服务
+# [Inlined Remote Rule Required] geosite-category-container (https://rules.example.com/rules/geosite-category-container-loon.list) -> 容器
+# [Inlined Remote Rule Required] geosite-category-scholar-cn (https://rules.example.com/rules/geosite-category-scholar-!cn-loon.list) -> 学术资源
+# [Inlined Remote Rule Required] geosite-category-netdisk-cn (https://rules.example.com/rules/geosite-category-netdisk-!cn-loon.list) -> 境外网盘
+# [Inlined Remote Rule Required] geosite-category-ecommerce (https://rules.example.com/rules/geosite-category-ecommerce-loon.list) -> 国外电商
+# [Inlined Remote Rule Required] geosite-category-cryptocurrency (https://rules.example.com/rules/geosite-category-cryptocurrency-loon.list) -> 加密货币
+# [Inlined Remote Rule Required] geosite-category-speedtest (https://rules.example.com/rules/geosite-category-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-speedtest (https://rules.example.com/rules/geosite-speedtest-loon.list) -> 测速
+# [Inlined Remote Rule Required] geosite-gfw (https://rules.example.com/rules/geosite-gfw-loon.list) -> GFW 兜底
+GEOIP,TELEGRAM,Telegram,no-resolve
+GEOIP,NETFLIX,Netflix,no-resolve
+GEOIP,GOOGLE,Google 服务,no-resolve
+# [Inlined Remote Rule Required] geosite-geolocation-cn (https://rules.example.com/rules/geosite-geolocation-!cn-loon.list) -> 国外域名兜底
+# [Inlined Remote Rule Required] geosite-cn (https://rules.example.com/rules/geosite-cn-loon.list) -> 国内直连
+GEOIP,CN,国内直连,no-resolve
 
-# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,🐟 漏网之鱼
+# [Remote Rule] 以下远程规则列表请按需在 Loon 远程规则中添加：
+# https://rules.example.com/rules/geosite-category-cdn-cn-loon.list, policy=国内 CDN, tag=geosite-category-cdn-cn-domestic-cdn, enabled=true
+
+# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,漏网之鱼
 "
 `;
 
 exports[`compileLoon — simple complexity starter × (full/minimal) snapshots > matches snapshot for simple / full (experimental full config) 1`] = `
 "# Generated by Private Rules (Loon)
 # Mode: Experimental Full Config (未经真机验证 — 导入完整配置可能覆盖已有节点订阅)
-# Template: 极简
+# Template: 简易
 # Output: full
 # UPDATED: 2026-01-01T00:00:00.000Z
 
@@ -766,101 +1768,103 @@ Filter-主力订阅 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网
 Filter-⚡ 全部节点（自动） = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
 
 [Proxy Group]
-🚀 代理 = select, ⚡ 全部节点（自动）, Filter-主力订阅, DIRECT
-🎯 直连 = select, DIRECT, 🚀 代理
-🏠 局域网直连 = select, DIRECT, 🚀 代理
-🚫 拦截 = select, REJECT, REJECT-DROP, DIRECT
-📱 国内应用直连 = select, DIRECT, 🚀 代理
-🇨🇳 国内直连 = select, DIRECT, 🚀 代理
-⚡ 全部节点（自动） = url-test, Filter-⚡ 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+直连 = select, DIRECT, 节点选择
+拦截 = select, REJECT, REJECT-DROP, DIRECT
+国内应用直连 = select, DIRECT, 节点选择
+AI 服务 = select, 节点选择, 自动选择
+国外媒体 = select, 节点选择, 自动选择, DIRECT
+Apple 服务 = select, DIRECT, 节点选择, 自动选择
+Google 服务 = select, 节点选择, 自动选择, DIRECT
+节点选择 = select, 全部节点（自动）, 自动选择, Filter-主力订阅, DIRECT
+自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+漏网之鱼 = select, 节点选择, DIRECT, 自动选择
+全部节点（自动） = url-test, Filter-⚡ 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
 
 [Rule]
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🚫 拦截
-DOMAIN-SUFFIX,weixin.qq.com,📱 国内应用直连
-DOMAIN-SUFFIX,wx.qq.com,📱 国内应用直连
-DOMAIN-SUFFIX,weixinbridge.com,📱 国内应用直连
-DOMAIN-SUFFIX,servicewechat.com,📱 国内应用直连
-DOMAIN-SUFFIX,wechat.com,📱 国内应用直连
-DOMAIN-SUFFIX,qpic.cn,📱 国内应用直连
-DOMAIN-SUFFIX,qlogo.cn,📱 国内应用直连
-DOMAIN-SUFFIX,tenpay.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipay.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipayobjects.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipay.cn,📱 国内应用直连
-DOMAIN-SUFFIX,icbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,ccb.com,📱 国内应用直连
-DOMAIN-SUFFIX,abchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,boc.cn,📱 国内应用直连
-DOMAIN-SUFFIX,bankofchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,bankcomm.com,📱 国内应用直连
-DOMAIN-SUFFIX,cmbchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,spdb.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cib.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cmbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cebbank.com,📱 国内应用直连
-DOMAIN-SUFFIX,psbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,citicbank.com,📱 国内应用直连
-DOMAIN-SUFFIX,95516.com,📱 国内应用直连
-DOMAIN-SUFFIX,unionpay.com,📱 国内应用直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-FINAL,🚀 代理
-
-[Remote Rule]
-https://rules.example.com/rules/geosite-cn-loon.list, policy=🇨🇳 国内直连, tag=geosite-cn-domestic-direct, enabled=true
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+GEOIP,GOOGLE,Google 服务,no-resolve
+FINAL,漏网之鱼
 "
 `;
 
 exports[`compileLoon — simple complexity starter × (full/minimal) snapshots > matches snapshot for simple / full (safe rules-only default) 1`] = `
 "# Generated by Private Rules (Loon)
 # Mode: Rules-Only Remote Resource (Safe Default — 仅规则资源，不覆盖已有节点订阅)
-# Template: 极简
+# Template: 简易
 # Output: full
 # UPDATED: 2026-01-01T00:00:00.000Z
 
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🚫 拦截
-DOMAIN-SUFFIX,weixin.qq.com,📱 国内应用直连
-DOMAIN-SUFFIX,wx.qq.com,📱 国内应用直连
-DOMAIN-SUFFIX,weixinbridge.com,📱 国内应用直连
-DOMAIN-SUFFIX,servicewechat.com,📱 国内应用直连
-DOMAIN-SUFFIX,wechat.com,📱 国内应用直连
-DOMAIN-SUFFIX,qpic.cn,📱 国内应用直连
-DOMAIN-SUFFIX,qlogo.cn,📱 国内应用直连
-DOMAIN-SUFFIX,tenpay.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipay.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipayobjects.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipay.cn,📱 国内应用直连
-DOMAIN-SUFFIX,icbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,ccb.com,📱 国内应用直连
-DOMAIN-SUFFIX,abchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,boc.cn,📱 国内应用直连
-DOMAIN-SUFFIX,bankofchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,bankcomm.com,📱 国内应用直连
-DOMAIN-SUFFIX,cmbchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,spdb.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cib.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cmbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cebbank.com,📱 国内应用直连
-DOMAIN-SUFFIX,psbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,citicbank.com,📱 国内应用直连
-DOMAIN-SUFFIX,95516.com,📱 国内应用直连
-DOMAIN-SUFFIX,unionpay.com,📱 国内应用直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+GEOIP,GOOGLE,Google 服务,no-resolve
 
-# [Remote Rule] 以下远程规则列表请按需在 Loon 远程规则中添加：
-# https://rules.example.com/rules/geosite-cn-loon.list, policy=🇨🇳 国内直连, tag=geosite-cn-domestic-direct, enabled=true
-
-# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,🚀 代理
+# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,漏网之鱼
 "
 `;
 
 exports[`compileLoon — simple complexity starter × (full/minimal) snapshots > matches snapshot for simple / minimal (experimental full config) 1`] = `
 "# Generated by Private Rules (Loon)
 # Mode: Experimental Full Config (未经真机验证 — 导入完整配置可能覆盖已有节点订阅)
-# Template: 极简
+# Template: 简易
 # Output: minimal
 # UPDATED: 2026-01-01T00:00:00.000Z
 
@@ -869,93 +1873,95 @@ Filter-主力订阅 = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网
 Filter-⚡ 全部节点（自动） = NameRegex, FilterKey="(?i)^(?!.*(?:(?:流量|到期|官网|官網|剩余|剩餘|过期|過期|重置|套餐|公告|群组|群組|失联|失聯|网址|網址|最新域名|订阅|訂閱|客服|续费|續費|频道|頻道|防失联|Traffic|Expire|Expired|Reset|Website|Official|Remaining|Bandwidth|Support|Channel))).*$"
 
 [Proxy Group]
-🚀 代理 = select, ⚡ 全部节点（自动）, Filter-主力订阅, DIRECT
-🎯 直连 = select, DIRECT, 🚀 代理
-🏠 局域网直连 = select, DIRECT, 🚀 代理
-🚫 拦截 = select, REJECT, REJECT-DROP, DIRECT
-📱 国内应用直连 = select, DIRECT, 🚀 代理
-🇨🇳 国内直连 = select, DIRECT, 🚀 代理
-⚡ 全部节点（自动） = url-test, Filter-⚡ 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+直连 = select, DIRECT, 节点选择
+拦截 = select, REJECT, REJECT-DROP, DIRECT
+国内应用直连 = select, DIRECT, 节点选择
+AI 服务 = select, 节点选择, 自动选择
+国外媒体 = select, 节点选择, 自动选择, DIRECT
+Apple 服务 = select, DIRECT, 节点选择, 自动选择
+Google 服务 = select, 节点选择, 自动选择, DIRECT
+节点选择 = select, 全部节点（自动）, 自动选择, Filter-主力订阅, DIRECT
+自动选择 = url-test, Filter-主力订阅, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
+漏网之鱼 = select, 节点选择, DIRECT, 自动选择
+全部节点（自动） = url-test, Filter-⚡ 全部节点（自动）, url=https://cp.cloudflare.com/generate_204, interval=300, tolerance=50
 
 [Rule]
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🚫 拦截
-DOMAIN-SUFFIX,weixin.qq.com,📱 国内应用直连
-DOMAIN-SUFFIX,wx.qq.com,📱 国内应用直连
-DOMAIN-SUFFIX,weixinbridge.com,📱 国内应用直连
-DOMAIN-SUFFIX,servicewechat.com,📱 国内应用直连
-DOMAIN-SUFFIX,wechat.com,📱 国内应用直连
-DOMAIN-SUFFIX,qpic.cn,📱 国内应用直连
-DOMAIN-SUFFIX,qlogo.cn,📱 国内应用直连
-DOMAIN-SUFFIX,tenpay.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipay.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipayobjects.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipay.cn,📱 国内应用直连
-DOMAIN-SUFFIX,icbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,ccb.com,📱 国内应用直连
-DOMAIN-SUFFIX,abchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,boc.cn,📱 国内应用直连
-DOMAIN-SUFFIX,bankofchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,bankcomm.com,📱 国内应用直连
-DOMAIN-SUFFIX,cmbchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,spdb.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cib.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cmbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cebbank.com,📱 国内应用直连
-DOMAIN-SUFFIX,psbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,citicbank.com,📱 国内应用直连
-DOMAIN-SUFFIX,95516.com,📱 国内应用直连
-DOMAIN-SUFFIX,unionpay.com,📱 国内应用直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
-FINAL,🚀 代理
-
-[Remote Rule]
-https://rules.example.com/rules/geosite-cn-loon.list, policy=🇨🇳 国内直连, tag=geosite-cn-domestic-direct, enabled=true
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+GEOIP,GOOGLE,Google 服务,no-resolve
+FINAL,漏网之鱼
 "
 `;
 
 exports[`compileLoon — simple complexity starter × (full/minimal) snapshots > matches snapshot for simple / minimal (safe rules-only default) 1`] = `
 "# Generated by Private Rules (Loon)
 # Mode: Rules-Only Remote Resource (Safe Default — 仅规则资源，不覆盖已有节点订阅)
-# Template: 极简
+# Template: 简易
 # Output: minimal
 # UPDATED: 2026-01-01T00:00:00.000Z
 
-# [Inlined Remote Rule Required] geosite-private (https://rules.example.com/rules/geosite-private-loon.list) -> 🏠 局域网直连
-GEOIP,PRIVATE,🏠 局域网直连,no-resolve
-# [Inlined Remote Rule Required] geosite-category-ads-all (https://rules.example.com/rules/geosite-category-ads-all-loon.list) -> 🚫 拦截
-DOMAIN-SUFFIX,weixin.qq.com,📱 国内应用直连
-DOMAIN-SUFFIX,wx.qq.com,📱 国内应用直连
-DOMAIN-SUFFIX,weixinbridge.com,📱 国内应用直连
-DOMAIN-SUFFIX,servicewechat.com,📱 国内应用直连
-DOMAIN-SUFFIX,wechat.com,📱 国内应用直连
-DOMAIN-SUFFIX,qpic.cn,📱 国内应用直连
-DOMAIN-SUFFIX,qlogo.cn,📱 国内应用直连
-DOMAIN-SUFFIX,tenpay.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipay.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipayobjects.com,📱 国内应用直连
-DOMAIN-SUFFIX,alipay.cn,📱 国内应用直连
-DOMAIN-SUFFIX,icbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,ccb.com,📱 国内应用直连
-DOMAIN-SUFFIX,abchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,boc.cn,📱 国内应用直连
-DOMAIN-SUFFIX,bankofchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,bankcomm.com,📱 国内应用直连
-DOMAIN-SUFFIX,cmbchina.com,📱 国内应用直连
-DOMAIN-SUFFIX,spdb.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cib.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cmbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,cebbank.com,📱 国内应用直连
-DOMAIN-SUFFIX,psbc.com.cn,📱 国内应用直连
-DOMAIN-SUFFIX,citicbank.com,📱 国内应用直连
-DOMAIN-SUFFIX,95516.com,📱 国内应用直连
-DOMAIN-SUFFIX,unionpay.com,📱 国内应用直连
-GEOIP,CN,🇨🇳 国内直连,no-resolve
+DOMAIN-SUFFIX,weixin.qq.com,国内应用直连
+DOMAIN-SUFFIX,wx.qq.com,国内应用直连
+DOMAIN-SUFFIX,weixinbridge.com,国内应用直连
+DOMAIN-SUFFIX,servicewechat.com,国内应用直连
+DOMAIN-SUFFIX,wechat.com,国内应用直连
+DOMAIN-SUFFIX,qpic.cn,国内应用直连
+DOMAIN-SUFFIX,qlogo.cn,国内应用直连
+DOMAIN-SUFFIX,tenpay.com,国内应用直连
+DOMAIN-SUFFIX,alipay.com,国内应用直连
+DOMAIN-SUFFIX,alipayobjects.com,国内应用直连
+DOMAIN-SUFFIX,alipay.cn,国内应用直连
+DOMAIN-SUFFIX,icbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,ccb.com,国内应用直连
+DOMAIN-SUFFIX,abchina.com,国内应用直连
+DOMAIN-SUFFIX,boc.cn,国内应用直连
+DOMAIN-SUFFIX,bankofchina.com,国内应用直连
+DOMAIN-SUFFIX,bankcomm.com,国内应用直连
+DOMAIN-SUFFIX,cmbchina.com,国内应用直连
+DOMAIN-SUFFIX,spdb.com.cn,国内应用直连
+DOMAIN-SUFFIX,cib.com.cn,国内应用直连
+DOMAIN-SUFFIX,cmbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,cebbank.com,国内应用直连
+DOMAIN-SUFFIX,psbc.com.cn,国内应用直连
+DOMAIN-SUFFIX,citicbank.com,国内应用直连
+DOMAIN-SUFFIX,95516.com,国内应用直连
+DOMAIN-SUFFIX,unionpay.com,国内应用直连
+# [Inlined Remote Rule Required] geosite-apple (https://rules.example.com/rules/geosite-apple-loon.list) -> Apple 服务
+# [Inlined Remote Rule Required] geosite-google (https://rules.example.com/rules/geosite-google-loon.list) -> Google 服务
+# [Inlined Remote Rule Required] geosite-category-ai-cn (https://rules.example.com/rules/geosite-category-ai-!cn-loon.list) -> AI 服务
+# [Inlined Remote Rule Required] geosite-category-media (https://rules.example.com/rules/geosite-category-media-loon.list) -> 国外媒体
+# [Inlined Remote Rule Required] geosite-category-entertainment (https://rules.example.com/rules/geosite-category-entertainment-loon.list) -> 国外媒体
+GEOIP,GOOGLE,Google 服务,no-resolve
 
-# [Remote Rule] 以下远程规则列表请按需在 Loon 远程规则中添加：
-# https://rules.example.com/rules/geosite-cn-loon.list, policy=🇨🇳 国内直连, tag=geosite-cn-domestic-direct, enabled=true
-
-# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,🚀 代理
+# Default Final Policy (请在 Loon 主配置 [Rule] 中保持兜底策略): FINAL,漏网之鱼
 "
 `;

@@ -8,10 +8,12 @@ import {
   type RuleSourceFilter,
 } from '../../data/repositories';
 import {
+  classifyRuleBehavior,
   formatCategoryFile,
   rulesetCompatibilityReport,
   subscriptionFileCandidates,
   type FormattedSubscriptionFile,
+  type RulesetBehavior,
   type RulesetCompatibilityEntry,
 } from '../../domain/formatters';
 import { RuleConflictIndex } from '../../domain/rules/conflicts';
@@ -20,6 +22,7 @@ import { id, slugify, validateCategoryName } from '../../domain/rules/slug';
 import { sourceNameFromSubscriptionUrl } from '../../lib/github-mirror';
 import { AppError } from '../../shared/errors';
 import { summarizeRuleKindCounts, type RuleKindCounts } from '../../shared/rule-groups';
+import { rulesetAccessState } from '../../shared/ruleset-access';
 import type { RuleOptions } from '../../shared/schemas/rule';
 import type { Env } from '../../types';
 import {
@@ -153,6 +156,85 @@ export async function getRulesetCompatibility(env: Env, categoryId: string): Pro
   return rulesetCompatibilityReport(category);
 }
 
+export type RulesetContentAccess = 'public' | 'token' | 'admin';
+
+/**
+ * Checks whether a ruleset row is enabled and authorized under `access`.
+ * - `admin`: authorized whenever enabled (diagnostics/preview).
+ * - `public`: authorized only when `rulesetAccessState` resolves to `'public'`.
+ * - `token`: authorized for `'private'` (`tokenLinksEnabled`) and `'public'` rulesets
+ *   when inlined in token-protected publications; `strictLinkMatch: true` preserves
+ *   the standalone `/sub/:token/:file` 1.0.x rule (`'private'` only).
+ */
+export function isRulesetAuthorizedForAccess(
+  row: Pick<RuleSetRow, 'enabled' | 'publicLinksEnabled' | 'tokenLinksEnabled'>,
+  access: RulesetContentAccess,
+  options?: { strictLinkMatch?: boolean },
+): boolean {
+  if (row.enabled === 0) return false;
+  if (access === 'admin') return true;
+  const state = rulesetAccessState({
+    publicLinksEnabled: row.publicLinksEnabled !== 0,
+    tokenLinksEnabled: row.tokenLinksEnabled !== 0,
+  });
+  if (access === 'public') return state === 'public';
+  return options?.strictLinkMatch ? state === 'private' : state === 'private' || state === 'public';
+}
+
+export type AuthorizedRulesetLoadResult =
+  | { status: 'disabled' }
+  | { status: 'denied' }
+  | {
+      status: 'ok';
+      activeRules: DomainRule[];
+      categoryRules: DomainRule[];
+      sources: RuleSource[];
+    };
+
+/**
+ * Shared application-layer loader that enforces ruleset enablement and access
+ * policy (`public` / `token` / `blocked` / `admin`) before returning active rules.
+ */
+export async function loadAuthorizedRulesetRules(
+  repos: ReturnType<typeof createRepositories>,
+  row: RuleSetRow,
+  access: RulesetContentAccess,
+  options?: { strictLinkMatch?: boolean },
+): Promise<AuthorizedRulesetLoadResult> {
+  if (row.enabled === 0) return { status: 'disabled' };
+  if (!isRulesetAuthorizedForAccess(row, access, options)) return { status: 'denied' };
+
+  const [categoryRules, sources] = await Promise.all([
+    repos.rules.listByCategory(row.id),
+    repos.sources.listByCategory(row.id),
+  ]);
+  const disabledSourceIds = new Set(sources.filter((s) => !s.enabled).map((s) => s.id));
+  const activeRules = categoryRules.filter(
+    (rule) => rule.enabled && (!rule.sourceId || !disabledSourceIds.has(rule.sourceId)),
+  );
+  return { status: 'ok', activeRules, categoryRules, sources };
+}
+
+const BEHAVIOR_SPLIT_KEY_SUFFIX_RE = /^(.+)_(domain|classical|ipcidr)$/i;
+
+async function findEnabledRulesetByKey(
+  repos: ReturnType<typeof createRepositories>,
+  key: string,
+): Promise<RuleSetRow | null> {
+  const bySlug = await repos.rulesets.findBySlug(key, { enabledOnly: true });
+  if (bySlug) return bySlug;
+
+  const byId = await repos.rulesets.findById(key);
+  if (byId && byId.enabled !== 0) return byId;
+
+  const enabledRows = (await repos.rulesets.listAll()).filter((row) => row.enabled !== 0);
+  const exact = enabledRows.find((row) => slugify(row.slug || row.name) === key);
+  if (exact) return exact;
+
+  const lowerKey = key.toLowerCase();
+  return enabledRows.find((row) => slugify(row.slug || row.name).toLowerCase() === lowerKey) ?? null;
+}
+
 /**
  * Resolves and formats a single subscription file by querying only the matched
  * category's rules and sources (avoiding a full-table scan across all rulesets).
@@ -168,6 +250,7 @@ export async function getSubscriptionFile(
   const repos = createRepositories(env.DB);
   let matchedRow: RuleSetRow | null = null;
   let matchedFormatter = candidates[0].formatter;
+  let splitBehaviorFilter: RulesetBehavior | null = null;
 
   for (const candidate of candidates) {
     const row = await repos.rulesets.findBySlug(candidate.slug, { enabledOnly: true });
@@ -178,50 +261,53 @@ export async function getSubscriptionFile(
     }
   }
   if (!matchedRow) {
-    // Fallback for legacy rows whose stored `slug` wasn't normalized via `slugify`
-    // (e.g., pre-1.0.4 or backup-imported non-ASCII / spaced slugs where 1.0.7's
-    // `baseName` resolves via `slugify(category.slug || category.name)`).
-    const enabledRows = (await repos.rulesets.listAll()).filter((row) => row.enabled !== 0);
+    // Fallback for legacy non-ASCII / unnormalized slugs, and behavior-split planner URLs
+    // such as `<slug>_domain-loon.list` / `<id>_classical-qx.list`.
     for (const candidate of candidates) {
-      const exact = enabledRows.find((row) => slugify(row.slug || row.name) === candidate.slug);
-      if (exact) {
-        matchedRow = exact;
-        matchedFormatter = candidate.formatter;
-        break;
+      const splitMatch = BEHAVIOR_SPLIT_KEY_SUFFIX_RE.exec(candidate.slug);
+      if (splitMatch) {
+        const baseKey = splitMatch[1]!;
+        const behavior = splitMatch[2]!.toLowerCase() as RulesetBehavior;
+        const splitRow = await findEnabledRulesetByKey(repos, baseKey);
+        if (splitRow) {
+          matchedRow = splitRow;
+          matchedFormatter = candidate.formatter;
+          splitBehaviorFilter = behavior;
+          break;
+        }
       }
-      const lowerCandidate = candidate.slug.toLowerCase();
-      const insensitive = enabledRows.find((row) => slugify(row.slug || row.name).toLowerCase() === lowerCandidate);
-      if (insensitive) {
-        matchedRow = insensitive;
+
+      const fallbackRow = await findEnabledRulesetByKey(repos, candidate.slug);
+      if (fallbackRow) {
+        matchedRow = fallbackRow;
         matchedFormatter = candidate.formatter;
         break;
       }
     }
   }
-  if (!matchedRow || matchedRow.enabled === 0) return null;
+  if (!matchedRow) return null;
 
-  const publicLinksEnabled = matchedRow.publicLinksEnabled !== 0;
-  const tokenLinksEnabled = matchedRow.tokenLinksEnabled !== 0;
-  if (access === 'public' && (tokenLinksEnabled || !publicLinksEnabled)) return null;
-  if (access === 'token' && !tokenLinksEnabled) return null;
+  const loaded = await loadAuthorizedRulesetRules(repos, matchedRow, access, { strictLinkMatch: true });
+  if (loaded.status !== 'ok') return null;
 
-  const [categoryRules, categorySources, settings] = await Promise.all([
-    repos.rules.listByCategory(matchedRow.id),
-    repos.sources.listByCategory(matchedRow.id),
-    repos.settings.getAll(),
-  ]);
-
-  const sourceById = new Map(categorySources.map((source) => [source.id, source]));
-  const rulesByCategory = attachSourcesToRules(categoryRules, sourceById);
-  const category = buildCategory(matchedRow, rulesByCategory.get(matchedRow.id) ?? [], categorySources);
+  const settings = await repos.settings.getAll();
+  const sourceById = new Map(loaded.sources.map((source) => [source.id, source]));
+  const rulesByCategory = attachSourcesToRules(loaded.categoryRules, sourceById);
+  const category = buildCategory(matchedRow, rulesByCategory.get(matchedRow.id) ?? [], loaded.sources);
+  const filteredCategory: RuleCategory = splitBehaviorFilter
+    ? {
+        ...category,
+        rules: category.rules.filter((rule) => classifyRuleBehavior({ type: rule.type }) === splitBehaviorFilter),
+      }
+    : category;
   const data: RulesData = {
     version: 1,
-    updatedAt: category.updatedAt,
+    updatedAt: filteredCategory.updatedAt,
     settings,
-    categories: [category],
+    categories: [filteredCategory],
   };
 
-  return formatCategoryFile(category, matchedFormatter, data);
+  return formatCategoryFile(filteredCategory, matchedFormatter, data);
 }
 
 export async function getRulesData(env: Env): Promise<RulesData> {

@@ -17,16 +17,17 @@ import type {
   TemplateModuleBinding,
 } from '../../shared/schemas/template';
 import { getRegionDefinition } from '../nodes/regions';
+import { FALLBACK_GROUP_MODE_NOTICE } from './model';
 import {
   ALWAYS_ENABLED_CARD_IDS,
+  CANONICAL_BUILTIN_CARD_ORDER,
+  WIZARD_SCENARIO_DEFINITIONS,
+  WIZARD_SCENARIO_MAP,
   buildRegionGroupForCode,
   buildRouteCandidates,
-  CANONICAL_BUILTIN_CARD_ORDER,
   extractRegionCodeFromRoute,
   getDefaultWizardScenarios,
   resolveWizardRegionGroups,
-  WIZARD_SCENARIO_DEFINITIONS,
-  WIZARD_SCENARIO_MAP,
   type QuickCreateResolvedRuleset,
 } from './quick-create';
 import { buildDefaultModulesForComplexity, type EnhancementModule } from './modules';
@@ -76,13 +77,31 @@ export type SimpleRoutingView = {
   rulesets: SimpleRulesetItem[];
   customItems: SimpleCustomItem[];
   groupMode: WizardGroupMode;
+  groupModeNotice?: string;
   hasCustomizations: boolean;
   availableRegions: Array<{ code: string; name: string; emoji: string }>;
 };
 
 const ALWAYS_ENABLED_SET = new Set<string>(ALWAYS_ENABLED_CARD_IDS);
-const INFRA_HANDLED_CARD_ID_SET = new Set<string>([...ALWAYS_ENABLED_CARD_IDS, 'direct-select']);
+const INFRA_HANDLED_CARD_ID_SET = new Set<string>([
+  ...ALWAYS_ENABLED_CARD_IDS,
+  'direct-select',
+  'reject-select',
+  'foreign-domain-fallback',
+  'proxy-ip',
+]);
 const SCENARIO_CARD_ID_SET = new Set<string>(WIZARD_SCENARIO_DEFINITIONS.flatMap((def) => def.cardIds));
+const SIMPLE_CORE_BUILTIN_IDS = new Set<string>([
+  'proxy-select',
+  'auto-select',
+  'direct-select',
+  'reject-select',
+  'ai-services',
+  'foreign-media',
+  'google',
+  'apple',
+  'final-fallback',
+]);
 
 function dedupePolicyRefs(refs: readonly PolicyRef[]): PolicyRef[] {
   const result: PolicyRef[] = [];
@@ -334,6 +353,39 @@ export function mapTemplateToSimpleRouting(
   for (const ref of body.cards) {
     refByCardId.set(ref.cardId, ref);
   }
+  const allowedPoolAndRegionIds = new Set<string>([...poolById.keys(), ...regionGroupById.keys()]);
+
+  const isScenarioAtTierDefaults = (
+    def: (typeof WIZARD_SCENARIO_DEFINITIONS)[number],
+    enabledRefs: readonly TemplateCardRef[],
+  ): boolean => {
+    const tierCardIds = def.cardIds.filter((id) => {
+      if (complexity === 'simple') return SIMPLE_CORE_BUILTIN_IDS.has(id);
+      const card = cardMap.get(id);
+      return Boolean(card?.starterTiers?.includes(complexity));
+    });
+    if (tierCardIds.length === 0) return false;
+    const enabledIdSet = new Set(enabledRefs.map((r) => r.cardId));
+    if (tierCardIds.some((id) => !enabledIdSet.has(id))) return false;
+    if (enabledRefs.some((r) => !tierCardIds.includes(r.cardId))) return false;
+
+    return enabledRefs.every((ref) => {
+      const card = cardMap.get(ref.cardId);
+      if (!card || hasAdvancedCardOverrides(ref, card, complexity)) return false;
+      const ovCands = ref.overrides?.group?.candidates;
+      if (!ovCands) return true;
+      const expected = card.group.candidates.filter((c) => {
+        if (c.kind === 'region') return allowedPoolAndRegionIds.has(c.regionGroupId);
+        if (c.kind === 'pool') return allowedPoolAndRegionIds.has(c.poolId);
+        return true;
+      });
+      const ensured =
+        expected.length > 0
+          ? expected
+          : [{ kind: 'card', cardId: 'proxy-select' } as const, { kind: 'card', cardId: 'auto-select' } as const];
+      return JSON.stringify(ovCands) === JSON.stringify(ensured);
+    });
+  };
 
   const groupMode = deriveGroupMode(body, cardMap, complexity);
   const scenarios: SimpleScenarioItem[] = [];
@@ -374,15 +426,38 @@ export function mapTemplateToSimpleRouting(
       mappedRoutes.push(mapPolicyRefToWizardRoute(primary, regionGroupById, poolById, poolPresets.allAutoPool.id));
     }
 
+    const matchesTierDefaults = isScenarioAtTierDefaults(def, enabledRefs);
     const firstValidRoute = mappedRoutes.find((r): r is WizardRouteTarget => r !== null) ?? def.defaultRoute;
     const isSimpleDomesticComplete =
       complexity === 'simple' &&
       def.id === 'domestic-direct' &&
       enabledRefs.some((r) => r.cardId === 'lan-direct') &&
       enabledRefs.some((r) => r.cardId === 'domestic-direct');
-    const isComplete = isSimpleDomesticComplete || enabledRefs.length === def.cardIds.length;
+    const isSimpleCoreScenarioComplete =
+      complexity === 'simple' &&
+      ((def.id === 'ai' && enabledRefs.some((r) => r.cardId === 'ai-services')) ||
+        (def.id === 'apple-ms-google' &&
+          enabledRefs.some((r) => r.cardId === 'apple') &&
+          enabledRefs.some((r) => r.cardId === 'google')));
+    const isComplete =
+      matchesTierDefaults ||
+      isSimpleDomesticComplete ||
+      isSimpleCoreScenarioComplete ||
+      enabledRefs.length === def.cardIds.length;
     const allMappable = mappedRoutes.every((r) => r !== null);
-    const allAgree = allMappable && mappedRoutes.every((r) => r === mappedRoutes[0]);
+    const isSimpleAppleGoogleDefault =
+      complexity === 'simple' &&
+      def.id === 'apple-ms-google' &&
+      !advancedOverrideFound &&
+      enabledRefs.some((r) => r.cardId === 'apple') &&
+      enabledRefs.some((r) => r.cardId === 'google') &&
+      enabledRefs.every((r, idx) =>
+        r.cardId === 'apple' ? mappedRoutes[idx] === 'direct' : mappedRoutes[idx] === 'proxy',
+      );
+    const allAgree =
+      matchesTierDefaults ||
+      isSimpleAppleGoogleDefault ||
+      (allMappable && mappedRoutes.every((r) => r === mappedRoutes[0]));
     const fixedRouteMismatch = !def.configurableRoute && firstValidRoute !== def.defaultRoute;
 
     const isCustom = !isComplete || advancedOverrideFound || !allMappable || !allAgree || fixedRouteMismatch;
@@ -420,6 +495,20 @@ export function mapTemplateToSimpleRouting(
     if (!ref.enabled) continue;
 
     const card = cardMap.get(ref.cardId);
+    if (
+      card?.origin === 'builtin' &&
+      card.starterTiers?.includes(complexity) &&
+      !hasAdvancedCardOverrides(ref, card, complexity)
+    ) {
+      continue;
+    }
+    if (
+      complexity === 'simple' &&
+      SIMPLE_CORE_BUILTIN_IDS.has(ref.cardId) &&
+      !hasAdvancedCardOverrides(ref, card, complexity)
+    ) {
+      continue;
+    }
     const rulesetId = isSimpleSingleRulesetCard(card);
     if (rulesetId && !hasAdvancedCardOverrides(ref, card, complexity) && !seenRulesetIds.has(rulesetId)) {
       const primary = ref.overrides?.group?.candidates?.[0] ?? card?.group.candidates[0];
@@ -473,6 +562,7 @@ export function mapTemplateToSimpleRouting(
     rulesets,
     customItems,
     groupMode,
+    ...(body.groupMode === 'fallback' ? { groupModeNotice: FALLBACK_GROUP_MODE_NOTICE } : {}),
     hasCustomizations,
     availableRegions,
   };
@@ -663,8 +753,24 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
     };
   });
 
+  const currentScenarioById = new Map(currentSimple.scenarios.map((sc) => [sc.id, sc]));
+  const changedScenarioIds = new Set<WizardScenarioId>();
+  for (const next of nextScenarios) {
+    const cur = currentScenarioById.get(next.id);
+    if (!cur || cur.custom) continue;
+    const routeChanged = Boolean(cur.configurableRoute && next.enabled && cur.enabled && next.route !== cur.route);
+    if (next.enabled !== cur.enabled || routeChanged) {
+      changedScenarioIds.add(next.id);
+    }
+  }
+
   const groupModeChanged = input.patch.groupMode !== undefined && input.patch.groupMode !== currentSimple.groupMode;
   const nextGroupMode: WizardGroupMode = input.patch.groupMode ?? currentSimple.groupMode;
+
+  const rulesetsChanged =
+    input.patch.rulesets !== undefined &&
+    JSON.stringify(input.patch.rulesets.map((r) => ({ id: r.rulesetId, route: r.route }))) !==
+      JSON.stringify(currentSimple.rulesets.map((r) => ({ id: r.rulesetId, route: r.route })));
 
   // Determine next rulesets list
   const nextRulesetInputs: QuickCreateResolvedRuleset[] =
@@ -678,6 +784,52 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
           cardId: item.cardId,
           cardSlug: input.cardMap.get(item.cardId)?.slug ?? item.cardId,
         }));
+
+  const slotsModified =
+    input.patch.slots !== undefined && JSON.stringify(input.patch.slots) !== JSON.stringify(currentBody.slots);
+  const slotsChanged =
+    input.patch.slots !== undefined &&
+    JSON.stringify(input.patch.slots.map((slot) => slot.id)) !==
+      JSON.stringify(currentBody.slots.map((slot) => slot.id));
+  const nextSlots: NodeSlot[] = slotsModified ? structuredClone([...input.patch.slots!]) : currentBody.slots;
+  const nextSlotIdSet = new Set(nextSlots.map((slot) => slot.id));
+  const nextCombineMode: NodeCombineMode | undefined =
+    input.patch.combineMode ?? currentBody.combineMode ?? currentBody.wizardMeta?.combineMode;
+  const combineModeChanged =
+    input.patch.combineMode !== undefined &&
+    input.patch.combineMode !== (currentBody.combineMode ?? currentBody.wizardMeta?.combineMode);
+
+  // Fast-path no-op / metadata-only updates (e.g. template rename, slot rename, or subscriptionPreviews update):
+  // never touch cards, pools, regionGroups, or rules when no routing topology or scenario state changed.
+  if (
+    !complexityChanged &&
+    !groupModeChanged &&
+    !combineModeChanged &&
+    !slotsChanged &&
+    !rulesetsChanged &&
+    changedScenarioIds.size === 0
+  ) {
+    let nextWizardMeta = currentBody.wizardMeta;
+    if (nextWizardMeta && input.patch.subscriptionPreviews !== undefined) {
+      const cleanedSubPreviews = Object.fromEntries(
+        Object.entries(input.patch.subscriptionPreviews).filter(([slotId]) => nextSlotIdSet.has(slotId)),
+      );
+      nextWizardMeta = {
+        ...nextWizardMeta,
+        ...(Object.keys(cleanedSubPreviews).length > 0
+          ? { subscriptionPreviews: cleanedSubPreviews }
+          : { subscriptionPreviews: undefined }),
+      };
+    }
+    return {
+      body: {
+        ...currentBody,
+        ...(slotsModified ? { slots: nextSlots } : {}),
+        ...(nextWizardMeta ? { wizardMeta: nextWizardMeta } : {}),
+      },
+      generatedCards: [],
+    };
+  }
 
   // Collect region codes explicitly required by non-custom enabled scenarios or rulesets
   const requiredRegionCodes: string[] = [];
@@ -717,17 +869,10 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
     }
   }
 
-  const slotsChanged = input.patch.slots !== undefined;
-  const nextSlots: NodeSlot[] = slotsChanged ? structuredClone([...input.patch.slots!]) : currentBody.slots;
-  const nextSlotIdSet = new Set(nextSlots.map((slot) => slot.id));
   const singleMainSlot = nextSlots.length === 1 && nextSlots[0].id === 'slot-main';
   const regionSlotId = singleMainSlot ? 'slot-main' : null;
   const slotRefs: PolicyRef[] = nextSlots.map((slot) => ({ kind: 'slot', slotId: slot.id }));
-  const nextCombineMode: NodeCombineMode | undefined =
-    input.patch.combineMode ?? currentBody.combineMode ?? currentBody.wizardMeta?.combineMode;
-  const combineModeChanged =
-    input.patch.combineMode !== undefined &&
-    input.patch.combineMode !== (currentBody.combineMode ?? currentBody.wizardMeta?.combineMode);
+  const structuralRewrite = complexityChanged || groupModeChanged || slotsChanged || combineModeChanged;
 
   // Resolve next regionGroups & pools
   let nextRegionGroups: RegionGroup[];
@@ -961,6 +1106,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
     const proxyCard = builtinCardMap.get('proxy-select') ?? input.cardMap.get('proxy-select');
     const simpleProxyCandidates = dedupePolicyRefs([
       { kind: 'pool', poolId: allAutoPool.id },
+      { kind: 'card', cardId: 'auto-select' },
       ...slotRefs,
       { kind: 'builtin', id: 'DIRECT' },
     ]);
@@ -974,50 +1120,74 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
           cardId: 'proxy-select',
           enabled: true,
           overrides: {
-            name: '🚀 代理',
             group: { type: 'select', candidates: simpleProxyCandidates },
           },
         }
       : { ...existingProxyRef!, enabled: true };
 
-    const existingDirectRef = existingById.get('direct-select');
-    const nextDirectRef: TemplateCardRef = existingDirectRef
-      ? { ...existingDirectRef, enabled: true }
+    const makeSimplePoolOnlyRef = (cardId: string): TemplateCardRef => {
+      const existingRef = existingById.get(cardId);
+      const baseCard = builtinCardMap.get(cardId) ?? input.cardMap.get(cardId);
+      if (existingRef && hasAdvancedCardOverrides(existingRef, baseCard, currentComplexity)) {
+        return { ...existingRef, enabled: true };
+      }
+      if (!baseCard) return { cardId, enabled: true };
+      const filtered = baseCard.group.candidates.filter(
+        (ref) => ref.kind !== 'region' && (ref.kind !== 'pool' || ref.poolId === allAutoPool.id),
+      );
+      const candidates =
+        filtered.length > 0
+          ? dedupePolicyRefs(filtered)
+          : [
+              { kind: 'card', cardId: 'proxy-select' } as const,
+              { kind: 'card', cardId: 'auto-select' } as const,
+              { kind: 'pool', poolId: allAutoPool.id } as const,
+            ];
+      const changed = JSON.stringify(candidates) !== JSON.stringify(baseCard.group.candidates);
+      return changed ? { cardId, enabled: true, overrides: { group: { candidates } } } : { cardId, enabled: true };
+    };
+
+    const nextAutoRef: TemplateCardRef = existingById.get('auto-select')
+      ? { ...stripSimpleOverrideFlags(existingById.get('auto-select')!, 'auto-select'), enabled: true }
+      : { cardId: 'auto-select', enabled: true };
+    const nextDirectRef: TemplateCardRef = existingById.get('direct-select')
+      ? { ...existingById.get('direct-select')!, enabled: true }
       : { cardId: 'direct-select', enabled: true };
-
-    const existingAdBlockRef = existingById.get('ad-block');
-    const adBlockCard = builtinCardMap.get('ad-block') ?? input.cardMap.get('ad-block');
-    const nextAdBlockRef: TemplateCardRef = isSimpleHubCardUncustomized(
-      existingAdBlockRef,
-      'ad-block',
-      adBlockCard,
-      currentComplexity,
-    )
-      ? { cardId: 'ad-block', enabled: true, overrides: { name: '🚫 拦截' } }
-      : { ...existingAdBlockRef!, enabled: true };
-
-    const nextLanRef: TemplateCardRef = existingById.get('lan-direct')
-      ? { ...existingById.get('lan-direct')!, enabled: true }
-      : { cardId: 'lan-direct', enabled: true };
-    const nextDomesticRef: TemplateCardRef = existingById.get('domestic-direct')
-      ? { ...existingById.get('domestic-direct')!, enabled: true }
-      : { cardId: 'domestic-direct', enabled: true };
+    const nextRejectRef: TemplateCardRef = existingById.get('reject-select')
+      ? { ...existingById.get('reject-select')!, enabled: true }
+      : { cardId: 'reject-select', enabled: true };
+    const nextAiServicesRef = makeSimplePoolOnlyRef('ai-services');
+    const nextForeignMediaRef = makeSimplePoolOnlyRef('foreign-media');
+    const nextAppleRef = makeSimplePoolOnlyRef('apple');
+    const nextGoogleRef = makeSimplePoolOnlyRef('google');
+    const nextFinalFallbackRef = makeSimplePoolOnlyRef('final-fallback');
 
     const simpleCoreIds = new Set<string>([
       'proxy-select',
+      'auto-select',
       'direct-select',
-      'lan-direct',
-      'ad-block',
-      'domestic-direct',
+      'reject-select',
+      'ai-services',
+      'foreign-media',
+      'apple',
+      'google',
+      'final-fallback',
       ...existingManagedRulesetCardIds,
     ]);
 
     const preservedAndDowngraded: TemplateCardRef[] = [];
     for (const ref of currentBody.cards) {
       if (simpleCoreIds.has(ref.cardId)) continue;
+      const card = builtinCardMap.get(ref.cardId) ?? input.cardMap.get(ref.cardId);
+      const isUncustomizedHigherTierBuiltin =
+        card?.origin === 'builtin' &&
+        !card.starterTiers?.includes('simple') &&
+        !hasAdvancedCardOverrides(ref, card, currentComplexity);
       const isCustom =
         customScenarioCardIds.has(ref.cardId) ||
-        (!managedScenarioCardIds.has(ref.cardId) && !INFRA_HANDLED_CARD_ID_SET.has(ref.cardId));
+        (!isUncustomizedHigherTierBuiltin &&
+          !managedScenarioCardIds.has(ref.cardId) &&
+          !INFRA_HANDLED_CARD_ID_SET.has(ref.cardId));
       if (isCustom) {
         preservedAndDowngraded.push(ref);
       } else {
@@ -1034,25 +1204,52 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
     }
 
     finalCards = [
-      nextProxyRef,
       nextDirectRef,
+      nextRejectRef,
       ...nextRulesetRefs,
-      nextLanRef,
-      nextAdBlockRef,
-      nextDomesticRef,
+      nextAiServicesRef,
+      nextForeignMediaRef,
+      nextAppleRef,
+      nextGoogleRef,
+      nextProxyRef,
+      nextAutoRef,
+      nextFinalFallbackRef,
       ...preservedAndDowngraded,
     ];
-    nextFinal = { kind: 'card', cardId: 'proxy-select' };
+    nextFinal = { kind: 'card', cardId: 'final-fallback' };
   } else {
     // Determine desired enabled non-custom scenario cards & route overrides for advanced / pro
+    const resolveTierScenarioCardIds = (
+      def: (typeof WIZARD_SCENARIO_DEFINITIONS)[number],
+      tier: ComplexityTier,
+    ): readonly string[] => {
+      if (tier === 'pro') return def.cardIds;
+      if (tier === 'simple') return def.cardIds.filter((id) => SIMPLE_CORE_BUILTIN_IDS.has(id));
+      const tierFiltered = def.cardIds.filter((id) => {
+        const card = builtinCardMap.get(id) ?? input.cardMap.get(id);
+        return Boolean(card?.starterTiers?.includes(tier));
+      });
+      return tierFiltered.length > 0 ? tierFiltered : def.cardIds;
+    };
+
     const desiredScenarioCardIds = new Set<string>();
+    const rebuildScenarioCardIds = new Set<string>();
     const desiredScenarioRoute = new Map<string, WizardRouteTarget>();
     for (const sc of nextScenarios) {
       if (customScenarioIds.has(sc.id) || !sc.enabled) continue;
       const def = WIZARD_SCENARIO_MAP.get(sc.id);
       if (!def) continue;
-      for (const cardId of def.cardIds) {
+      const isScenarioDirty = structuralRewrite || changedScenarioIds.has(sc.id);
+      const targetCardIds = isScenarioDirty
+        ? resolveTierScenarioCardIds(def, nextComplexity)
+        : currentBody.cards.filter((ref) => ref.enabled && def.cardIds.includes(ref.cardId)).map((ref) => ref.cardId);
+      const resolvedCardIds =
+        targetCardIds.length > 0 ? targetCardIds : resolveTierScenarioCardIds(def, nextComplexity);
+      for (const cardId of resolvedCardIds) {
         desiredScenarioCardIds.add(cardId);
+        if (isScenarioDirty) {
+          rebuildScenarioCardIds.add(cardId);
+        }
         if (def.configurableRoute && sc.route) {
           desiredScenarioRoute.set(cardId, sc.route);
         }
@@ -1166,8 +1363,12 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
       slotsChanged ||
       complexityChanged;
 
+    const keepHubsInPlace =
+      !structuralRewrite && existingHubRefs.has('auto-select') && existingHubRefs.has('proxy-select');
+    const keepRulesetsInPlace = !structuralRewrite && !rulesetsChanged;
+
     const hubCards: TemplateCardRef[] = [];
-    if (needsHubs) {
+    if (needsHubs && !keepHubsInPlace) {
       hubCards.push(buildAutoSelectRef(existingHubRefs.get('auto-select')));
       hubCards.push(buildProxySelectRef(existingHubRefs.get('proxy-select')));
     }
@@ -1175,17 +1376,28 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
     // Remaining non-hub, non-managed-ruleset cards from currentBody in their original order
     const existingRest: TemplateCardRef[] = [];
     const placedCardIds = new Set<string>(hubCards.map((c) => c.cardId));
-    for (const ref of nextRulesetRefs) placedCardIds.add(ref.cardId);
+    if (!keepRulesetsInPlace) {
+      for (const ref of nextRulesetRefs) placedCardIds.add(ref.cardId);
+    }
 
     for (const ref of currentBody.cards) {
-      if (ref.cardId === 'auto-select' || ref.cardId === 'proxy-select') continue;
-      if (existingManagedRulesetCardIds.has(ref.cardId)) continue;
-      if (ref.cardId === 'direct-select') {
-        const directCard = builtinCardMap.get('direct-select') ?? input.cardMap.get('direct-select');
-        if (hasAdvancedCardOverrides(ref, directCard, currentComplexity)) {
+      if (ref.cardId === 'auto-select' || ref.cardId === 'proxy-select') {
+        if (keepHubsInPlace) {
           existingRest.push(ref);
           placedCardIds.add(ref.cardId);
         }
+        continue;
+      }
+      if (existingManagedRulesetCardIds.has(ref.cardId)) {
+        if (keepRulesetsInPlace) {
+          existingRest.push(ref);
+          placedCardIds.add(ref.cardId);
+        }
+        continue;
+      }
+      if (ref.cardId === 'direct-select') {
+        existingRest.push(upgradingFromSimple ? stripSimpleOverrideFlags(ref, ref.cardId) : ref);
+        placedCardIds.add(ref.cardId);
         continue;
       }
 
@@ -1199,9 +1411,14 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
         continue;
       }
 
-      // Managed non-custom scenario cards
+      // Managed non-custom scenario cards: only rebuild when its scenario changed or structural rewrite occurred
       if (managedScenarioCardIds.has(ref.cardId)) {
         if (!desiredScenarioCardIds.has(ref.cardId)) {
+          continue;
+        }
+        if (!rebuildScenarioCardIds.has(ref.cardId)) {
+          existingRest.push(ref);
+          placedCardIds.add(ref.cardId);
           continue;
         }
         existingRest.push(buildManagedScenarioRef(ref.cardId));
@@ -1275,7 +1492,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
       mergedRest.splice(insertIdx, 0, newRef);
     }
 
-    finalCards = [...hubCards, ...nextRulesetRefs, ...mergedRest];
+    finalCards = [...hubCards, ...(keepRulesetsInPlace ? [] : nextRulesetRefs), ...mergedRest];
     if (
       upgradingFromSimple ||
       (currentBody.final.kind === 'card' &&

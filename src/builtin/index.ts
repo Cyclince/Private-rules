@@ -17,7 +17,19 @@ export {
   withCatalogMigrationGeo,
   type Blackmatrix7CatalogMapping,
 } from './catalog-migration';
-export { BUILTIN_CARDS, getBuiltinCard, getBuiltinCardMap } from './cards';
+export {
+  BUILTIN_CARDS,
+  BUILTIN_POLICY_GROUPS,
+  BUILTIN_POLICY_GROUP_MAP,
+  LEGACY_BETA3_CARDS,
+  LEGACY_BETA3_CARD_MAP,
+  LEGACY_CARD_ID_MAP,
+  getBuiltinCard,
+  getBuiltinCardMap,
+  getBuiltinPolicyGroup,
+  resolvePolicyGroupIds,
+  usesLegacyBeta3Cards,
+} from './cards';
 export {
   DEFAULT_GEO_AUTO_UPDATE,
   DEFAULT_GEO_SOURCES_PRESET,

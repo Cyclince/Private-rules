@@ -11,14 +11,23 @@ import {
 import { recognizeGroupIcon } from '../icons';
 import { DEFAULT_HEALTH_CHECK, resolveTemplateCards, type ResolvedTemplateCard } from '../model';
 import { applyEnhancementModules } from '../modules';
-import { planRulesetReferences, type PlannedMatcherBinding, type PlannedProvider } from '../planner';
-import { getNormalizedBodyPools } from '../pools';
+import { formatPoolDisplayName } from '../naming';
 import {
+  planRulesetReferences,
+  resolveInlinePayloadsForProviders,
+  type PlannedMatcherBinding,
+  type PlannedProvider,
+} from '../planner';
+import { getNormalizedBodyPools } from '../pools';
+import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
+import {
+  emitPriorityInlinedProviderRules,
   evaluatePoolEmptyProtection,
   poolCompatibilityLocation,
   poolToNodeFilter,
   resolveStabilityPoolMembers,
   toSlotBindingMap,
+  type InlinePayloadConversionResult,
 } from './pool-helpers';
 import type { CompatibilityItem, CompiledConfigResult, CompileTemplateInput } from './types';
 
@@ -109,12 +118,6 @@ function isHttpUrl(value: string | undefined): value is string {
   if (!value) return false;
   const trimmed = sanitizeQuanxScalar(value);
   return /^https?:\/\/\S+$/i.test(trimmed);
-}
-
-function toInlinePayloadsMap(payloads?: CompileTemplateInput['inlineRulePayloads']): Map<string, readonly string[]> {
-  if (!payloads) return new Map();
-  if (payloads instanceof Map) return new Map(payloads);
-  return new Map(Object.entries(payloads));
 }
 
 function allocateUniqueName(
@@ -255,29 +258,31 @@ function convertPayloadLineToQuanxRule(
   rawLine: string,
   behavior: RemoteRuleBehavior,
   policyName: string,
-): string | null {
+): InlinePayloadConversionResult {
   const line = sanitizeQuanxScalar(rawLine);
-  if (!line || line.startsWith('#') || line.startsWith(';') || line.startsWith('//')) return null;
+  if (!line || line.startsWith('#') || line.startsWith(';') || line.startsWith('//')) {
+    return { kind: 'ignore' };
+  }
 
   if (!line.includes(',')) {
     if (behavior === 'domain') {
       const cleaned = sanitizeQuanxRuleValue(line);
-      if (!cleaned) return null;
-      if (cleaned.startsWith('+.')) return `host-suffix, ${cleaned.slice(2)}, ${policyName}`;
-      if (cleaned.startsWith('.')) return `host-suffix, ${cleaned.slice(1)}, ${policyName}`;
-      return `host, ${cleaned}, ${policyName}`;
+      if (!cleaned) return { kind: 'ignore' };
+      if (cleaned.startsWith('+.')) return { kind: 'rule', line: `host-suffix, ${cleaned.slice(2)}, ${policyName}` };
+      if (cleaned.startsWith('.')) return { kind: 'rule', line: `host-suffix, ${cleaned.slice(1)}, ${policyName}` };
+      return { kind: 'rule', line: `host, ${cleaned}, ${policyName}` };
     }
     if (behavior === 'ipcidr') {
       const cleaned = sanitizeQuanxRuleValue(line);
-      if (!cleaned) return null;
+      if (!cleaned) return { kind: 'ignore' };
       const type = cleaned.includes(':') ? 'ip6-cidr' : 'ip-cidr';
-      return `${type}, ${cleaned}, ${policyName}`;
+      return { kind: 'rule', line: `${type}, ${cleaned}, ${policyName}` };
     }
-    return null;
+    return { kind: 'unsupported', rawType: 'RAW', value: sanitizeQuanxRuleValue(line) };
   }
 
   const parts = line.split(',').map((part) => part.trim());
-  if (parts.length < 2) return null;
+  if (parts.length < 2) return { kind: 'unsupported', rawType: 'RAW', value: sanitizeQuanxRuleValue(line) };
   const rawType = parts[0]!.toUpperCase();
   const typeMap: Record<string, string> = {
     DOMAIN: 'host',
@@ -294,7 +299,9 @@ function convertPayloadLineToQuanxRule(
     'USER-AGENT': 'user-agent',
   };
   const mapped = typeMap[rawType];
-  if (!mapped) return null;
+  if (!mapped) {
+    return { kind: 'unsupported', rawType, value: sanitizeQuanxScalar(parts[1] ?? line) };
+  }
 
   const value =
     mapped === 'user-agent'
@@ -302,9 +309,11 @@ function convertPayloadLineToQuanxRule(
       : mapped === 'geoip'
         ? sanitizeQuanxRuleValue(parts[1]!).toLowerCase()
         : sanitizeQuanxRuleValue(parts[1]!);
-  if (!value) return null;
+  if (!value) {
+    return { kind: 'unsupported', rawType, value: sanitizeQuanxScalar(parts[1] ?? line) };
+  }
   const finalType = mapped === 'ip-cidr' && value.includes(':') ? 'ip6-cidr' : mapped;
-  return `${finalType}, ${value}, ${policyName}`;
+  return { kind: 'rule', line: `${finalType}, ${value}, ${policyName}` };
 }
 
 function normalizeQuanxDnsExclusion(entry: string): string {
@@ -494,7 +503,6 @@ export function compileQuanx(input: CompileTemplateInput): CompiledConfigResult 
 
   const body = resolved.body;
   const enabledCards = resolved.cards.filter((card) => card.enabled);
-  const inlinePayloads = toInlinePayloadsMap(input.inlineRulePayloads);
 
   const hasExplicitPools = body.pools !== undefined;
   const bodyPools = getNormalizedBodyPools(body);
@@ -531,7 +539,7 @@ export function compileQuanx(input: CompileTemplateInput): CompiledConfigResult 
   }
 
   for (const pool of bodyPools) {
-    const original = pool.name;
+    const original = formatPoolDisplayName(pool, body.emojiPrefix);
     const sanitized = sanitizeQuanxGroupName(original, pool.id);
     const unique = allocateUniqueName(
       sanitized,
@@ -553,14 +561,36 @@ export function compileQuanx(input: CompileTemplateInput): CompiledConfigResult 
     declaredGroupNames.push(unique);
   }
 
-  // 3. Plan rulesets (QX is local-first: [filter_local] executes before [filter_remote])
+  // 3. Plan rulesets from the effective emission order so [filter_local] priority matches [filter_remote]
+  const orderedEmissions = orderTemplateRuleEmissions({
+    enabledCards,
+    body,
+    catalogIndex: input.catalogIndex,
+  });
+
+  const legacyPriorityCompat = usesLegacyRuleOrder(body, enabledCards);
   const plan = planRulesetReferences({
     cards: enabledCards,
     client: 'quantumult-x',
     catalogIndex: input.catalogIndex,
     rulesetBehaviors: input.rulesetBehaviors,
+    rulesetSlugs: legacyPriorityCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    orderedEmissions,
+    legacyInlinePriorityCompat: legacyPriorityCompat,
   });
+  const inlinePayloads = resolveInlinePayloadsForProviders(
+    plan.providers,
+    legacyPriorityCompat ? undefined : input.rulesetRules,
+    input.rulesetBehaviors,
+    input.inlineRulePayloads,
+    legacyPriorityCompat
+      ? undefined
+      : {
+          geositeRules: input.geositeRules,
+          remoteRules: input.remoteRules,
+        },
+  );
 
   for (const warning of plan.warnings) {
     if (warning.code === 'CATALOG_ENTRY_MISSING') {
@@ -883,96 +913,107 @@ export function compileQuanx(input: CompileTemplateInput): CompiledConfigResult 
     localFilterLines.push(`geoip, ${name}, ${policyName}`);
   };
 
-  for (const card of enabledCards) {
+  for (const { card, matcher, matcherIndex } of orderedEmissions) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
+    const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
-    card.effective.matchers.forEach((matcher, matcherIndex) => {
-      const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
+    if (matcher.kind === 'geoip') {
+      emitGeoipRule(matcher.name, policyName);
+      continue;
+    }
 
-      if (matcher.kind === 'geoip') {
-        emitGeoipRule(matcher.name, policyName);
-        return;
-      }
-
-      if (matcher.kind === 'inline') {
-        for (const cond of matcher.conditions) {
-          const line = compileQuanxCondition(cond, policyName, card.cardId, items);
-          if (line) {
-            localFilterLines.push(line);
-          } else {
-            skippedRules += 1;
-          }
-        }
-        return;
-      }
-
-      if (!binding) return;
-
-      for (const providerId of binding.providerIds) {
-        const provider = providerById.get(providerId);
-        if (!provider) continue;
-
-        const remoteUrl = getProviderRemoteUrl(provider);
-        const payload = inlinePayloads.get(providerId);
-
-        if (binding.inlinedForPriority || provider.inlineForPriority) {
-          if (payload && payload.length > 0) {
-            localFilterLines.push(`# Inlined for priority: ${provider.id} -> ${policyName}`);
-            for (const rawLine of payload) {
-              const converted = convertPayloadLineToQuanxRule(rawLine, provider.behavior, policyName);
-              if (converted) {
-                localFilterLines.push(converted);
-              }
-            }
-          } else {
-            const urlHint = remoteUrl ? sanitizeQuanxUrl(remoteUrl) : '未提供 URL';
-            localFilterLines.push(`# [Inlined Remote Filter Required] ${provider.id} (${urlHint}) -> ${policyName}`);
-            if (!remoteUrl) {
-              items.push({
-                code: 'MISSING_RULESET_URL',
-                severity: 'warning',
-                message: `需内联的规则集 ${provider.id} 未提供内联规则内容或 baseUrl，已写入占位注释。`,
-                location: { cardId: card.cardId, providerId: provider.id },
-              });
-            }
-          }
-          if (!countedProviderIds.has(providerId)) {
-            countedProviderIds.add(providerId);
-            activeRuleProviders += 1;
-          }
-          continue;
-        }
-
-        if (!remoteUrl) {
-          items.push({
-            code: 'MISSING_RULESET_URL',
-            severity: 'warning',
-            message: `规则集 ${provider.id} 未提供 baseUrl，已跳过该 [filter_remote] 条目。`,
-            location: { cardId: card.cardId, providerId: provider.id },
-          });
+    if (matcher.kind === 'inline') {
+      for (const cond of matcher.conditions) {
+        const line = compileQuanxCondition(cond, policyName, card.cardId, items);
+        if (line) {
+          localFilterLines.push(line);
+        } else {
           skippedRules += 1;
-          continue;
         }
+      }
+      continue;
+    }
 
-        const safeUrl = sanitizeQuanxUrl(remoteUrl);
-        const dedupeEntry = `${safeUrl}|${policyName}`;
-        if (!emittedRemoteKeys.has(dedupeEntry)) {
-          emittedRemoteKeys.add(dedupeEntry);
-          const tag = sanitizeQuanxGroupName(`${provider.id}-${card.cardId}`, provider.id);
-          remoteFilterLines.push(
-            `${safeUrl}, tag=${tag}, force-policy=${policyName}, update-interval=${provider.updateIntervalSec}, opt-parser=false, enabled=true`,
-          );
-        }
+    if (!binding) continue;
+
+    for (const providerId of binding.providerIds) {
+      const provider = providerById.get(providerId);
+      if (!provider) continue;
+
+      const remoteUrl = getProviderRemoteUrl(provider);
+      const payload = inlinePayloads.get(providerId);
+
+      if (binding.inlinedForPriority || provider.inlineForPriority) {
+        skippedRules += emitPriorityInlinedProviderRules({
+          clientLabel: 'Quantumult X',
+          cardId: card.cardId,
+          policyName,
+          provider,
+          payload,
+          remoteUrl,
+          placeholderPrefix: '[Inlined Remote Filter Required]',
+          sanitizeUrl: sanitizeQuanxUrl,
+          convertLine: (rawLine) => convertPayloadLineToQuanxRule(rawLine, provider.behavior, policyName),
+          outLines: localFilterLines,
+          items,
+          legacyCompat: legacyPriorityCompat,
+          experimentalFullConfig,
+          hasRulesetContext:
+            input.rulesetRules !== undefined || input.geositeRules !== undefined || input.remoteRules !== undefined,
+          missingRulesetIds: input.missingRulesetIds,
+          deniedRulesetIds: input.deniedRulesetIds,
+          deniedGeositeNames: input.deniedGeositeNames,
+          deniedRemoteUrls: input.deniedRemoteUrls,
+        });
         if (!countedProviderIds.has(providerId)) {
           countedProviderIds.add(providerId);
           activeRuleProviders += 1;
         }
+        continue;
       }
-      if (binding.resolvedGeo?.geoip) {
-        emitGeoipRule(binding.resolvedGeo.geoip.name, policyName);
+
+      if (
+        !legacyPriorityCompat &&
+        provider.source.kind === 'ruleset' &&
+        input.missingRulesetIds?.has(provider.source.ruleSetId)
+      ) {
+        items.push({
+          code: 'MISSING_RULESET_SOURCE',
+          severity: 'warning',
+          message: `引用的本地规则集 ${provider.source.ruleSetId} 不存在或已停用。`,
+          location: { cardId: card.cardId, providerId: provider.id },
+        });
       }
-    });
+
+      if (!remoteUrl) {
+        items.push({
+          code: 'MISSING_RULESET_URL',
+          severity: 'warning',
+          message: `规则集 ${provider.id} 未提供 baseUrl，已跳过该 [filter_remote] 条目。`,
+          location: { cardId: card.cardId, providerId: provider.id },
+        });
+        skippedRules += 1;
+        continue;
+      }
+
+      const safeUrl = sanitizeQuanxUrl(remoteUrl);
+      const dedupeEntry = `${safeUrl}|${policyName}`;
+      if (!emittedRemoteKeys.has(dedupeEntry)) {
+        emittedRemoteKeys.add(dedupeEntry);
+        const tag = sanitizeQuanxGroupName(`${provider.id}-${card.cardId}`, provider.id);
+        remoteFilterLines.push(
+          `${safeUrl}, tag=${tag}, force-policy=${policyName}, update-interval=${provider.updateIntervalSec}, opt-parser=false, enabled=true`,
+        );
+      }
+      if (!countedProviderIds.has(providerId)) {
+        countedProviderIds.add(providerId);
+        activeRuleProviders += 1;
+      }
+    }
+    if (binding.resolvedGeo?.geoip) {
+      emitGeoipRule(binding.resolvedGeo.geoip.name, policyName);
+    }
   }
 
   // 6. Resolve final catch-all policy

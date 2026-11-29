@@ -1,5 +1,6 @@
 export {
   DEFAULT_HEALTH_CHECK,
+  FALLBACK_GROUP_MODE_NOTICE,
   isBusinessGroupForModeToggle,
   resolveCardForTemplate,
   resolveTemplateCards,
@@ -65,6 +66,22 @@ export {
   type StageOrderingViolation,
 } from './stages';
 export {
+  BUILTIN_CARD_EMOJI_MAP,
+  formatAllNodesGroupName,
+  formatCardDisplayName,
+  formatPoolDisplayName,
+  hasLeadingEmojiPrefix,
+  resolveBuiltinCardEmoji,
+  resolvePoolEmoji,
+  stripLeadingEmojiPrefix,
+} from './naming';
+export {
+  RuleOrderStep,
+  orderTemplateRuleEmissions,
+  type OrderRuleEmissionsInput,
+  type OrderedMatcherEmission,
+} from './rule-order';
+export {
   DEFAULT_QURE_ICON_PACK,
   buildDefaultIconPack,
   extractEmojiFromName,
@@ -100,6 +117,7 @@ export {
   BEHAVIOR_SPLIT_ORDER,
   DEFAULT_RULESET_UPDATE_INTERVAL_SEC,
   planRulesetReferences,
+  resolveInlinePayloadsForProviders,
   type PlannedMatcherBinding,
   type PlannedMatcherStrategy,
   type PlannedProvider,
@@ -243,6 +261,10 @@ export {
   ipNoResolveModule,
   listEnhancementModules,
   listEnhancementModulesByGroup,
+  MODULE_PARAM_DESCRIPTORS,
+  getModuleParamDescriptors,
+  getModuleParamFieldLabel,
+  validateModuleParamsValue,
   shouldEmitSniffer,
   snifferModule,
   tunnelDirectModule,
@@ -256,6 +278,8 @@ export {
   type ModuleGroup,
   type ModuleGroupBucket,
   type ModuleGroupDefinition,
+  type ModuleParamFieldDescriptor,
+  type ModuleParamFieldType,
   type ModuleSkipRecord,
   type ModuleTierDefaults,
   type ModuleValidationError,

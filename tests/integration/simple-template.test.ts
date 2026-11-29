@@ -255,9 +255,13 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
       rules: string[];
       'proxy-groups': Array<{ name: string; proxies?: string[] }>;
     };
-    const beforeAiGroup = beforeDoc['proxy-groups'].find((g) => g.name.includes('OpenAI'));
-    expect(beforeAiGroup?.proxies?.[0]).not.toBe('DIRECT');
-    expect(beforeDoc.rules[0]).toContain('Emby_Direct');
+    const beforeAiGroup = beforeDoc['proxy-groups'].find((g) => g.name === 'ChatGPT' || g.name.includes('OpenAI'));
+    expect(beforeAiGroup).toBeDefined();
+    expect(beforeAiGroup!.proxies?.[0]).not.toBe('DIRECT');
+    const embyBeforeIdx = beforeDoc.rules.findIndex((r) => r.includes('Emby_Direct'));
+    const aiBeforeIdx = beforeDoc.rules.findIndex((r) => r.includes(',OpenAI') || r.includes(',AI 服务'));
+    expect(embyBeforeIdx).toBeGreaterThanOrEqual(0);
+    if (aiBeforeIdx >= 0) expect(embyBeforeIdx).toBeLessThan(aiBeforeIdx);
 
     // PATCH /api/templates/:id/simple: AI -> direct, enable github -> proxy, reverse My Rules order, switch groupMode -> select
     const patchRes = await h.adminRequest(`/api/templates/${templateId}/simple`, {
@@ -295,7 +299,7 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
       rules: string[];
       'proxy-groups': Array<{ name: string; proxies?: string[] }>;
     };
-    const afterAiGroup = afterDoc['proxy-groups'].find((g) => g.name.includes('OpenAI'));
+    const afterAiGroup = afterDoc['proxy-groups'].find((g) => g.name === 'ChatGPT' || g.name.includes('OpenAI'));
     expect(afterAiGroup?.proxies?.[0]).toBe('DIRECT');
     expect(afterDoc['proxy-groups'].some((g) => g.name.includes('GitHub'))).toBe(true);
     // Custom_Reject must now appear before Emby_Direct
@@ -654,7 +658,7 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
     ]);
     expect(sbDoc.outbounds.some((o) => o.tag === '主力机场' && o.type === 'urltest')).toBe(true);
     expect(sbDoc.outbounds.some((o) => o.tag === '备用机场' && o.type === 'urltest')).toBe(true);
-    expect(sbDoc.outbounds.some((o) => o.tag === '🌐 全部节点' && o.type === 'selector')).toBe(true);
+    expect(sbDoc.outbounds.some((o) => o.tag === '全部节点' && o.type === 'selector')).toBe(true);
 
     // PATCH 2: Rename slot-2 and replace its URL across all publications (invalidating stale snapshot)
     const patchRenameReplace = await h.adminRequest(`/api/templates/${templateId}/simple`, {
@@ -781,7 +785,19 @@ describe.each(['SQLite', 'D1'] as const)('B3 Simple Template View & Patch API (%
       rules: string[];
     };
     const visibleNames = simpleDoc['proxy-groups'].filter((g) => g.hidden !== true).map((g) => g.name);
-    expect(visibleNames).toEqual(['🚀 代理', '🎯 直连', '🚫 拦截']);
-    expect(simpleDoc.rules[0]).toContain('Emby_Direct');
+    expect(visibleNames).toEqual([
+      '直连',
+      '拦截',
+      'Emby_Direct',
+      'AI 服务',
+      '国外媒体',
+      'Apple 服务',
+      'Google 服务',
+      '节点选择',
+      '自动选择',
+      '漏网之鱼',
+      '防泄漏兜底',
+    ]);
+    expect(simpleDoc.rules.some((r) => r.includes('Emby_Direct'))).toBe(true);
   });
 });

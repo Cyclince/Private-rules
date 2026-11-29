@@ -1,21 +1,21 @@
 import type { OutputProfile } from '../shared/clients';
-import type { PolicyRef } from '../shared/schemas/card';
+import type { AppCard, PolicyRef } from '../shared/schemas/card';
 import type {
   ComplexityTier,
   DnsProfile,
   NodePool,
   NodeSlot,
-  RegionGroup,
   TemplateBody,
   TemplateCardRef,
   TemplateGroupMode,
-  TemplateModuleBinding,
   TemplateRecord,
 } from '../shared/schemas/template';
 import { DEFAULT_HEALTH_CHECK } from '../domain/templates/model';
 import { buildDefaultModulesForComplexity } from '../domain/templates/modules';
 import { starterTierToComplexity as mapStarterTierToComplexity } from '../domain/templates/pools';
-import { ALL_AUTO_POOL, STABILITY_FALLBACK_POOL, TRAIT_POOLS } from './pools';
+import { getStageOrder } from '../domain/templates/stages';
+import { BUILTIN_POLICY_GROUPS } from './policy-groups';
+import { ALL_AUTO_POOL, REGION_POOLS, STABILITY_FALLBACK_POOL, TRAIT_POOLS } from './pools';
 
 /** Canonical 3 beginner-friendly starter tiers (D4, §5.2): 少一点 / 推荐组合 / 全都要. */
 export const CANONICAL_STARTER_TIERS = ['less', 'recommended', 'all'] as const;
@@ -105,147 +105,141 @@ const DEFAULT_DNS_PROFILE: DnsProfile = {
   fakeIpFilter: ['*.lan', '*.local', 'time.*.com', 'ntp.*.com', '+.msftconnecttest.com'],
 };
 
-const CORE_REGION_GROUPS: readonly RegionGroup[] = [
-  {
-    id: 'region-hk',
-    name: '🇭🇰 香港节点',
-    region: 'HK',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-  {
-    id: 'region-tw',
-    name: '🇹🇼 台湾节点',
-    region: 'TW',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-  {
-    id: 'region-jp',
-    name: '🇯🇵 日本节点',
-    region: 'JP',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-  {
-    id: 'region-sg',
-    name: '🇸🇬 新加坡节点',
-    region: 'SG',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-  {
-    id: 'region-us',
-    name: '🇺🇸 美国节点',
-    region: 'US',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-  {
-    id: 'region-kr',
-    name: '🇰🇷 韩国节点',
-    region: 'KR',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-];
+const CORE_REGION_CODES_SET = new Set(['HK', 'TW', 'JP', 'SG', 'US', 'KR']);
+const CORE_REGION_POOLS: readonly NodePool[] = REGION_POOLS.filter(
+  (p) => p.region && CORE_REGION_CODES_SET.has(p.region),
+);
 
-const EXTRA_HEAVY_REGION_GROUPS: readonly RegionGroup[] = [
-  {
-    id: 'region-gb',
-    name: '🇬🇧 英国节点',
-    region: 'GB',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-  {
-    id: 'region-de',
-    name: '🇩🇪 德国节点',
-    region: 'DE',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-  {
-    id: 'region-fr',
-    name: '🇫🇷 法国节点',
-    region: 'FR',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-  {
-    id: 'region-nl',
-    name: '🇳🇱 荷兰节点',
-    region: 'NL',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-  {
-    id: 'region-ca',
-    name: '🇨🇦 加拿大节点',
-    region: 'CA',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-  {
-    id: 'region-au',
-    name: '🇦🇺 澳大利亚节点',
-    region: 'AU',
-    type: 'url-test',
-    slotId: 'slot-main',
-    test: { ...DEFAULT_HEALTH_CHECK },
-  },
-];
-
-const DEFAULT_MODULES: readonly TemplateModuleBinding[] = [
-  { id: 'ip-no-resolve', enabled: true },
-  { id: 'dns-leak-guard', enabled: false },
-  { id: 'block-encrypted-dns', enabled: false },
-  { id: 'game-download-direct', enabled: false },
-  { id: 'tunnel-direct', enabled: false },
-];
-
-const cardRef = (cardId: string, overrides?: TemplateCardRef['overrides']): TemplateCardRef => ({
-  cardId,
-  enabled: true,
-  ...(overrides ? { overrides } : {}),
-});
-
-const HEAVY_ALL_REGION_REFS: PolicyRef[] = [...CORE_REGION_GROUPS, ...EXTRA_HEAVY_REGION_GROUPS].map((group) => ({
-  kind: 'region',
-  regionGroupId: group.id,
-}));
-
+const SIMPLE_POOL_IDS = new Set<string>(['pool-all-auto']);
+const ADVANCED_POOL_IDS = new Set<string>(['pool-all-auto', ...CORE_REGION_POOLS.map((p) => p.id)]);
 const PRO_STABILITY_POOL: NodePool = {
   ...structuredClone(STABILITY_FALLBACK_POOL),
-  members: ['pool-trait-dedicated', 'region-hk', 'region-sg', 'region-jp'],
+  members: ['pool-trait-dedicated', 'region-hk', 'region-sg', 'region-jp', 'pool-all-auto'],
 };
+const PRO_POOL_IDS = new Set<string>([
+  ALL_AUTO_POOL.id,
+  ...REGION_POOLS.map((p) => p.id),
+  ...TRAIT_POOLS.map((p) => p.id),
+  PRO_STABILITY_POOL.id,
+]);
 
 const TRAIT_POOL_REFS: PolicyRef[] = TRAIT_POOLS.map((pool) => ({
   kind: 'pool',
   poolId: pool.id,
 }));
+const CORE_REGION_REFS: PolicyRef[] = CORE_REGION_POOLS.map((pool) => ({
+  kind: 'region',
+  regionGroupId: pool.id,
+}));
+const ALL_REGION_REFS: PolicyRef[] = REGION_POOLS.map((pool) => ({
+  kind: 'region',
+  regionGroupId: pool.id,
+}));
 
-const NO_REGION_PROXY_CANDIDATES: PolicyRef[] = [
-  { kind: 'card', cardId: 'proxy-select' },
-  { kind: 'card', cardId: 'auto-select' },
-  { kind: 'builtin', id: 'DIRECT' },
-];
+function sortTierCardsByStageAndHierarchy(cards: readonly AppCard[]): AppCard[] {
+  const indexMap = new Map<string, number>(cards.map((card, index) => [card.id, index]));
+  const sorted = [...cards].sort((a, b) => {
+    const stageDiff = getStageOrder(a.stage) - getStageOrder(b.stage);
+    if (stageDiff !== 0) return stageDiff;
+    return (indexMap.get(a.id) ?? 0) - (indexMap.get(b.id) ?? 0);
+  });
 
-const NO_REGION_PROXY_ONLY_CANDIDATES: PolicyRef[] = [
-  { kind: 'card', cardId: 'proxy-select' },
-  { kind: 'card', cardId: 'auto-select' },
-];
+  // Pull L2 children before their parent L1 within the same stage (and across stages when parents precede children).
+  let moved = true;
+  let guard = 0;
+  while (moved && guard < sorted.length * 2) {
+    moved = false;
+    guard += 1;
+    const pos = new Map<string, number>(sorted.map((card, index) => [card.id, index]));
+    for (let i = 0; i < sorted.length; i += 1) {
+      const card = sorted[i]!;
+      if (!card.parent) continue;
+      const parentIdx = pos.get(card.parent);
+      if (parentIdx === undefined || parentIdx >= i) continue;
+      if (getStageOrder(sorted[parentIdx]!.stage) !== getStageOrder(card.stage)) continue;
+      sorted.splice(i, 1);
+      sorted.splice(parentIdx, 0, card);
+      moved = true;
+      break;
+    }
+  }
+
+  return sorted;
+}
+
+function buildStarterCardRefsForTier(
+  tier: 'simple' | 'advanced' | 'pro',
+  allowedPoolIds: ReadonlySet<string>,
+): TemplateCardRef[] {
+  const tierCards = sortTierCardsByStageAndHierarchy(
+    BUILTIN_POLICY_GROUPS.filter((card) => card.starterTiers?.includes(tier)),
+  );
+  return tierCards.map((card): TemplateCardRef => {
+    if (card.id === 'auto-select') {
+      return { cardId: 'auto-select', enabled: true };
+    }
+    if (card.id === 'proxy-select') {
+      const candidates: PolicyRef[] =
+        tier === 'simple'
+          ? [
+              { kind: 'pool', poolId: ALL_AUTO_POOL.id },
+              { kind: 'card', cardId: 'auto-select' },
+              { kind: 'slot', slotId: 'slot-main' },
+              { kind: 'builtin', id: 'DIRECT' },
+            ]
+          : tier === 'advanced'
+            ? [
+                { kind: 'card', cardId: 'auto-select' },
+                { kind: 'pool', poolId: ALL_AUTO_POOL.id },
+                ...CORE_REGION_REFS,
+                { kind: 'slot', slotId: 'slot-main' },
+                { kind: 'builtin', id: 'DIRECT' },
+              ]
+            : [
+                { kind: 'card', cardId: 'auto-select' },
+                { kind: 'pool', poolId: PRO_STABILITY_POOL.id },
+                ...ALL_REGION_REFS,
+                ...TRAIT_POOL_REFS,
+                { kind: 'slot', slotId: 'slot-main' },
+                { kind: 'builtin', id: 'DIRECT' },
+              ];
+      return { cardId: 'proxy-select', enabled: true, overrides: { group: { candidates } } };
+    }
+
+    const filteredCandidates = card.group.candidates.filter((ref) => {
+      if (ref.kind === 'region') return allowedPoolIds.has(ref.regionGroupId);
+      if (ref.kind === 'pool') return allowedPoolIds.has(ref.poolId);
+      return true;
+    });
+
+    const changed = filteredCandidates.length !== card.group.candidates.length;
+    if (!changed) {
+      return { cardId: card.id, enabled: true };
+    }
+
+    const ensuredCandidates =
+      filteredCandidates.length > 0
+        ? filteredCandidates
+        : tier === 'simple'
+          ? [
+              { kind: 'card', cardId: 'proxy-select' } as const,
+              { kind: 'card', cardId: 'auto-select' } as const,
+              { kind: 'pool', poolId: ALL_AUTO_POOL.id } as const,
+            ]
+          : ([
+              { kind: 'card', cardId: 'proxy-select' } as const,
+              { kind: 'card', cardId: 'auto-select' } as const,
+            ] satisfies PolicyRef[]);
+
+    return {
+      cardId: card.id,
+      enabled: true,
+      overrides: {
+        group: { candidates: ensuredCandidates },
+      },
+    };
+  });
+}
 
 type StarterTemplatePreset = {
   tier: CanonicalStarterTemplateTier;
@@ -263,35 +257,16 @@ const STARTER_PRESETS: Record<CanonicalStarterTemplateTier, StarterTemplatePrese
     id: 'builtin-less',
     slug: 'starter-less',
     name: '少一点',
-    description: '只分国内外与 AI 服务，策略组精简、上手无负担。',
+    description: '9 个核心策略组配「全部节点」自动测速与 DNS 防泄漏，轻量上手无负担。',
     buildBody: (groupMode, output) => ({
       slots: [structuredClone(DEFAULT_SLOT)],
+      pools: [structuredClone(ALL_AUTO_POOL)],
       regionGroups: [],
-      cards: [
-        cardRef('auto-select'),
-        cardRef('proxy-select', {
-          group: {
-            candidates: [
-              { kind: 'card', cardId: 'auto-select' },
-              { kind: 'slot', slotId: 'slot-main' },
-              { kind: 'builtin', id: 'DIRECT' },
-            ],
-          },
-        }),
-        // Stage 1: pre-direct
-        cardRef('lan-direct'),
-        // Stage 2: app (AI only)
-        cardRef('openai', { group: { candidates: structuredClone(NO_REGION_PROXY_ONLY_CANDIDATES) } }),
-        cardRef('ai-services', { group: { candidates: structuredClone(NO_REGION_PROXY_ONLY_CANDIDATES) } }),
-        // Stage 3: proxy-fallback
-        cardRef('gfw-proxy', { group: { candidates: structuredClone(NO_REGION_PROXY_ONLY_CANDIDATES) } }),
-        // Stage 5: domestic
-        cardRef('domestic-direct'),
-        // Stage 7: final
-        cardRef('final-fallback', { group: { candidates: structuredClone(NO_REGION_PROXY_CANDIDATES) } }),
-      ],
+      cards: buildStarterCardRefsForTier('simple', SIMPLE_POOL_IDS),
       groupMode,
       complexity: 'simple',
+      cardLibrary: 'v2',
+      emojiPrefix: false,
       final: { kind: 'card', cardId: 'final-fallback' },
       output,
       dns: structuredClone(DEFAULT_DNS_PROFILE),
@@ -300,7 +275,7 @@ const STARTER_PRESETS: Record<CanonicalStarterTemplateTier, StarterTemplatePrese
         testIntervalSec: DEFAULT_HEALTH_CHECK.intervalSec,
         ipv6: false,
       },
-      modules: structuredClone([...DEFAULT_MODULES]),
+      modules: buildDefaultModulesForComplexity('simple'),
     }),
   },
 
@@ -309,49 +284,17 @@ const STARTER_PRESETS: Record<CanonicalStarterTemplateTier, StarterTemplatePrese
     id: 'builtin-recommended',
     slug: 'starter-recommended',
     name: '推荐组合',
-    description: '日常分流与清爽界面均衡（默认推荐），涵盖广告、AI、电报与主流流媒体，不含多余地区分组。',
+    description: '39 个三层精选策略组（L1 全开 + 11 个主力站点）与 6 大核心地区节点池，日常分流均衡推荐。',
     recommended: true,
     buildBody: (groupMode, output) => ({
       slots: [structuredClone(DEFAULT_SLOT)],
+      pools: [structuredClone(ALL_AUTO_POOL), ...structuredClone(CORE_REGION_POOLS)],
       regionGroups: [],
-      cards: [
-        cardRef('auto-select'),
-        cardRef('proxy-select', {
-          group: {
-            candidates: [
-              { kind: 'card', cardId: 'auto-select' },
-              { kind: 'slot', slotId: 'slot-main' },
-              { kind: 'builtin', id: 'DIRECT' },
-            ],
-          },
-        }),
-        // Stage 1: pre-direct
-        cardRef('lan-direct'),
-        cardRef('custom-direct'),
-        cardRef('ad-block'),
-        // Stage 2: app (default recommended scenarios — keeps visible groups within 8–12)
-        cardRef('openai', { group: { candidates: structuredClone(NO_REGION_PROXY_ONLY_CANDIDATES) } }),
-        cardRef('ai-services', { group: { candidates: structuredClone(NO_REGION_PROXY_ONLY_CANDIDATES) } }),
-        cardRef('telegram', { group: { candidates: structuredClone(NO_REGION_PROXY_CANDIDATES) } }),
-        cardRef('youtube', { group: { candidates: structuredClone(NO_REGION_PROXY_CANDIDATES) } }),
-        cardRef('netflix', { group: { candidates: structuredClone(NO_REGION_PROXY_CANDIDATES) } }),
-        cardRef('disney-plus', { group: { candidates: structuredClone(NO_REGION_PROXY_CANDIDATES) } }),
-        cardRef('spotify', { group: { candidates: structuredClone(NO_REGION_PROXY_CANDIDATES) } }),
-        cardRef('tiktok', { group: { candidates: structuredClone(NO_REGION_PROXY_CANDIDATES) } }),
-        cardRef('speedtest'),
-        // Stage 3: proxy-fallback
-        cardRef('gfw-proxy', { group: { candidates: structuredClone(NO_REGION_PROXY_ONLY_CANDIDATES) } }),
-        // Stage 4: ip
-        cardRef('proxy-ip', { group: { candidates: structuredClone(NO_REGION_PROXY_ONLY_CANDIDATES) } }),
-        // Stage 5: domestic
-        cardRef('domestic-direct'),
-        // Stage 6: port
-        cardRef('non-standard-ports', { group: { candidates: structuredClone(NO_REGION_PROXY_CANDIDATES) } }),
-        // Stage 7: final
-        cardRef('final-fallback', { group: { candidates: structuredClone(NO_REGION_PROXY_CANDIDATES) } }),
-      ],
+      cards: buildStarterCardRefsForTier('advanced', ADVANCED_POOL_IDS),
       groupMode,
       complexity: 'advanced',
+      cardLibrary: 'v2',
+      emojiPrefix: false,
       final: { kind: 'card', cardId: 'final-fallback' },
       output,
       dns: structuredClone(DEFAULT_DNS_PROFILE),
@@ -360,7 +303,7 @@ const STARTER_PRESETS: Record<CanonicalStarterTemplateTier, StarterTemplatePrese
         testIntervalSec: DEFAULT_HEALTH_CHECK.intervalSec,
         ipv6: false,
       },
-      modules: structuredClone([...DEFAULT_MODULES]),
+      modules: buildDefaultModulesForComplexity('advanced'),
     }),
   },
 
@@ -369,63 +312,21 @@ const STARTER_PRESETS: Record<CanonicalStarterTemplateTier, StarterTemplatePrese
     id: 'builtin-all',
     slug: 'starter-all',
     name: '全都要',
-    description: '业务、地区、端口与 IP 分流最全，涵盖全部常见场景与欧美亚 12 个地区节点组、特征池与故障转移池。',
+    description: '默认启用 60 个核心策略组（另有 23 个社区与长尾扩展可选）配 12 个地区池与特征池，深度分流全覆盖。',
     buildBody: (groupMode, output) => ({
       slots: [structuredClone(DEFAULT_SLOT)],
-      pools: [...structuredClone(TRAIT_POOLS), structuredClone(PRO_STABILITY_POOL)],
-      regionGroups: [...structuredClone(CORE_REGION_GROUPS), ...structuredClone(EXTRA_HEAVY_REGION_GROUPS)],
-      cards: [
-        cardRef('auto-select'),
-        cardRef('proxy-select', {
-          group: {
-            candidates: [
-              { kind: 'card', cardId: 'auto-select' },
-              { kind: 'pool', poolId: 'pool-stability-fallback' },
-              ...HEAVY_ALL_REGION_REFS,
-              ...TRAIT_POOL_REFS,
-              { kind: 'slot', slotId: 'slot-main' },
-              { kind: 'builtin', id: 'DIRECT' },
-            ],
-          },
-        }),
-        // Stage 1: pre-direct
-        cardRef('lan-direct'),
-        cardRef('custom-direct'),
-        cardRef('ad-block'),
-        // Stage 2: app
-        cardRef('openai'),
-        cardRef('ai-services'),
-        cardRef('telegram'),
-        cardRef('twitter'),
-        cardRef('discord'),
-        cardRef('youtube'),
-        cardRef('netflix'),
-        cardRef('disney-plus'),
-        cardRef('bilibili-hkmt'),
-        cardRef('spotify'),
-        cardRef('tiktok'),
-        cardRef('github'),
-        cardRef('google-fcm'),
-        cardRef('google'),
-        cardRef('apple'),
-        cardRef('onedrive'),
-        cardRef('microsoft'),
-        cardRef('steam'),
-        cardRef('gaming-platforms'),
-        cardRef('speedtest'),
-        // Stage 3: proxy-fallback
-        cardRef('gfw-proxy'),
-        // Stage 4: ip
-        cardRef('proxy-ip'),
-        // Stage 5: domestic
-        cardRef('domestic-direct'),
-        // Stage 6: port
-        cardRef('non-standard-ports'),
-        // Stage 7: final
-        cardRef('final-fallback'),
+      pools: [
+        structuredClone(ALL_AUTO_POOL),
+        ...structuredClone(REGION_POOLS),
+        ...structuredClone(TRAIT_POOLS),
+        structuredClone(PRO_STABILITY_POOL),
       ],
+      regionGroups: [],
+      cards: buildStarterCardRefsForTier('pro', PRO_POOL_IDS),
       groupMode,
       complexity: 'pro',
+      cardLibrary: 'v2',
+      emojiPrefix: false,
       final: { kind: 'card', cardId: 'final-fallback' },
       output,
       dns: structuredClone(DEFAULT_DNS_PROFILE),
@@ -434,13 +335,7 @@ const STARTER_PRESETS: Record<CanonicalStarterTemplateTier, StarterTemplatePrese
         testIntervalSec: DEFAULT_HEALTH_CHECK.intervalSec,
         ipv6: false,
       },
-      modules: [
-        { id: 'ip-no-resolve', enabled: true },
-        { id: 'dns-leak-guard', enabled: false },
-        { id: 'block-encrypted-dns', enabled: false },
-        { id: 'game-download-direct', enabled: true },
-        { id: 'tunnel-direct', enabled: true },
-      ],
+      modules: buildDefaultModulesForComplexity('pro'),
     }),
   },
 };
@@ -454,6 +349,7 @@ export type BuildStarterTemplateOptions = {
 
 /**
  * Instantiates one of the 3 built-in starter templates (少一点 / 推荐组合 / 全都要)
+ * matching `docs/policy-groups-catalog.md` (9 / 39 / 60 default groups)
  * with backward-compatible mapping for legacy 4-tier names (`minimal` / `light` / `standard` / `heavy`)
  * and preserved legacy slugs (pure function, no I/O).
  */
@@ -482,11 +378,10 @@ export const BUILTIN_TEMPLATES: readonly TemplateRecord[] = CANONICAL_STARTER_TI
 );
 
 /**
- * Instantiates a complexity-tier starter template (`simple` | `advanced` | `pro`, design §2):
- * - `simple`: strictly 3 visible proxy-groups (`🚀 代理`, `🎯 直连`, `🚫 拦截`) + hidden `ALL_AUTO_POOL`
- *   + tierDefaults modules (`dns-leak-guard`, `ip-no-resolve`)
- * - `advanced`: equivalent to T1 `recommended`
- * - `pro`: equivalent to T1 `all` (12 region pools + 4 hidden trait pools + stability fallback pool)
+ * Instantiates a complexity-tier starter template (`simple` | `advanced` | `pro`, design §2, §A.4):
+ * - `simple`: 9 policy groups + all-nodes auto pool + `dns-leak-guard` (`TUN` off)
+ * - `advanced`: 39 policy groups + 6 core region pools + all-nodes + `dns-leak-guard`/`sniffer`/`disable-quic`/`ad-block`
+ * - `pro`: 60 default policy groups (23 `pro-ext` optional) + 12 region pools + residential + low-rate + all modules (`TUN` off)
  */
 export function buildComplexityStarterTemplate(
   complexity: ComplexityTier,
@@ -499,50 +394,12 @@ export function buildComplexityStarterTemplate(
     return buildStarterTemplate('all', options);
   }
 
-  const groupMode: TemplateGroupMode = options?.groupMode ?? 'select';
-  const output: OutputProfile = options?.output ?? 'full';
-  const baseBody: TemplateBody = {
-    slots: [structuredClone(DEFAULT_SLOT)],
-    pools: [structuredClone(ALL_AUTO_POOL)],
-    regionGroups: [],
-    cards: [
-      cardRef('proxy-select', {
-        name: '🚀 代理',
-        group: {
-          type: 'select',
-          candidates: [
-            { kind: 'pool', poolId: 'pool-all-auto' },
-            { kind: 'slot', slotId: 'slot-main' },
-            { kind: 'builtin', id: 'DIRECT' },
-          ],
-        },
-      }),
-      cardRef('direct-select'),
-      cardRef('lan-direct'),
-      cardRef('ad-block', { name: '🚫 拦截' }),
-      cardRef('domestic-direct'),
-    ],
-    groupMode,
-    complexity: 'simple',
-    final: { kind: 'card', cardId: 'proxy-select' },
-    output,
-    dns: structuredClone(DEFAULT_DNS_PROFILE),
-    general: {
-      testUrl: DEFAULT_HEALTH_CHECK.url,
-      testIntervalSec: DEFAULT_HEALTH_CHECK.intervalSec,
-      ipv6: false,
-    },
-    modules: buildDefaultModulesForComplexity('simple'),
-  };
-
+  const starter = buildStarterTemplate('less', options);
   return {
+    ...starter,
     id: 'builtin-simple',
     slug: 'starter-simple',
-    name: '极简',
-    description: '只保留 代理 / 直连 / 拦截 三个常用分组与自动测速池，开箱即用。',
-    baseKind: 'builtin',
-    baseBody,
-    overlay: [],
-    currentVersion: 1,
+    name: '简易',
+    description: '9 个核心策略组配「全部节点」自动测速与 DNS 防泄漏，轻量上手无负担。',
   };
 }

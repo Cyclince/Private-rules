@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { buildStarterTemplate } from '../../src/builtin';
-import { applyOverlay, rebaseOverlay, resolveOverlayConflicts } from '../../src/domain/templates';
+import {
+  applyOverlay,
+  nodePoolToRegionGroup,
+  rebaseOverlay,
+  resolveOverlayConflicts,
+} from '../../src/domain/templates';
 import type { TemplateBody, TemplateOverlayOp } from '../../src/shared/schemas/template';
 
 function cloneLightBase(): TemplateBody {
   const body = structuredClone(buildStarterTemplate('all').baseBody);
   body.cards = body.cards.filter((c) => c.cardId !== 'discord' && c.cardId !== 'spotify');
-  body.regionGroups = (body.regionGroups ?? []).filter((g) => g.id !== 'region-gb');
+  if (!body.regionGroups || body.regionGroups.length === 0) {
+    body.regionGroups = (body.pools ?? []).filter((p) => p.kind === 'region').map((p) => nodePoolToRegionGroup(p)!);
+  }
+  body.regionGroups = body.regionGroups.filter((g) => g.id !== 'region-gb');
   return body;
 }
 
@@ -96,6 +104,7 @@ describe('template overlay replay and upstream rebase', () => {
     const yt = nextBase.cards.find((c) => c.cardId === 'youtube')!;
     yt.overrides = { name: '▶️ Upstream YouTube' };
     nextBase.regionGroups = (nextBase.regionGroups ?? []).filter((g) => g.id !== 'region-kr');
+    nextBase.pools = (nextBase.pools ?? []).filter((p) => p.id !== 'region-kr');
     nextBase.final = { kind: 'builtin', id: 'DIRECT' };
 
     const overlay: TemplateOverlayOp[] = [

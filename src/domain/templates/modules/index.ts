@@ -1,6 +1,7 @@
 import type { TemplateClientId } from '../../../shared/clients';
 import type { ComplexityTier, TemplateModuleBinding } from '../../../shared/schemas/template';
 import type { ResolvedTemplate } from '../model';
+import { formatCardDisplayName } from '../naming';
 import { BLOCK_ENCRYPTED_DNS_CARD_ID, blockEncryptedDnsModule } from './block-encrypted-dns';
 import { APPLE_PUSH_DIRECT_CARD_ID, applePushDirectModule } from './apple-push-direct';
 import { BT_DIRECT_CARD_ID, btDirectModule } from './bt-direct';
@@ -57,6 +58,15 @@ export {
   tunModeModule,
   tunnelDirectModule,
 };
+export {
+  MODULE_PARAM_DESCRIPTORS,
+  getDefaultModuleParams,
+  getModuleParamDescriptors,
+  getModuleParamFieldLabel,
+  validateModuleParamsValue,
+  type ModuleParamFieldDescriptor,
+  type ModuleParamFieldType,
+} from './params-schema';
 export type {
   ApplyModulesResult,
   EnhancementModule,
@@ -276,6 +286,38 @@ export function applyEnhancementModules(
     if (current.body.output === 'minimal' && mod.affects.includes('runtime')) {
       notes.push(`模板当前输出档位为 minimal，增强模块「${mod.name}」写入的运行参数可能不完整，建议使用 full 档位。`);
     }
+  }
+
+  const dnsLeakBinding = enabledMap.get(dnsLeakGuardModule.id);
+  const rawFinalGroupName = (dnsLeakBinding?.params as { finalGroupName?: unknown } | undefined)?.finalGroupName;
+  const hasExplicitDnsLeakName = typeof rawFinalGroupName === 'string' && rawFinalGroupName.trim().length > 0;
+  const bodyNameOverrideIds = new Set(
+    current.body.cards
+      .filter((ref) => ref.cardId.startsWith('module-') && Boolean(ref.overrides?.name?.trim()))
+      .map((ref) => ref.cardId),
+  );
+  if (current.cards.some((card) => card.cardId.startsWith('module-'))) {
+    current = {
+      ...current,
+      cards: current.cards.map((card) => {
+        if (!card.cardId.startsWith('module-')) return card;
+        const hasNameOverride =
+          bodyNameOverrideIds.has(card.cardId) || (card.cardId === DNS_LEAK_FINAL_CARD_ID && hasExplicitDnsLeakName);
+        const formattedName = formatCardDisplayName(card.cardId, card.effective.name, current.body.emojiPrefix, {
+          hasNameOverride,
+          icon: card.effective.icon,
+          category: card.effective.category,
+        });
+        if (formattedName === card.effective.name) return card;
+        return {
+          ...card,
+          effective: {
+            ...card.effective,
+            name: formattedName,
+          },
+        };
+      }),
+    };
   }
 
   return {

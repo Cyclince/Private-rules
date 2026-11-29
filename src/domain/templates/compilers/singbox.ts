@@ -20,8 +20,10 @@ import { CLIENT_CAPABILITIES, isRuleTypeSupported } from '../capabilities';
 import { DEFAULT_HEALTH_CHECK, resolveTemplateCards, type ResolvedTemplateCard } from '../model';
 import { applyEnhancementModules } from '../modules';
 import { DNS_LEAK_FINAL_CARD_ID } from '../modules/dns-leak';
+import { formatAllNodesGroupName, formatPoolDisplayName } from '../naming';
 import { planRulesetReferences, type PlannedMatcherBinding, type PlannedProvider } from '../planner';
 import { getNormalizedBodyPools } from '../pools';
+import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
 import {
   evaluatePoolEmptyProtection,
   poolCompatibilityLocation,
@@ -1377,12 +1379,15 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
   const activeCards = resolved.cards.filter((c) => c.enabled);
 
   // 2. Plan deduplicated rule-set references
+  const legacyCompat = usesLegacyRuleOrder(body, activeCards);
   const rulesetPlan = planRulesetReferences({
     cards: activeCards,
     client: 'sing-box',
     catalogIndex: input.catalogIndex,
     rulesetBehaviors: input.rulesetBehaviors,
+    rulesetSlugs: legacyCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    legacyInlinePriorityCompat: legacyCompat,
   });
   for (const w of rulesetPlan.warnings) {
     items.push({
@@ -1427,8 +1432,9 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
   const poolTagById = new Map<string, string>();
 
   for (const pool of bodyPools) {
+    const displayName = formatPoolDisplayName(pool, body.emojiPrefix);
     const tag = allocateOutboundTag(
-      pool.name,
+      displayName,
       pool.kind === 'region' ? `Region-${pool.id}` : `Pool-${pool.id}`,
       poolCompatibilityLocation(pool, hasExplicitPools),
     );
@@ -1464,7 +1470,7 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
       const slotTag = allocateOutboundTag(slot.name, `Provider-${slot.id}`, { slotId: slot.id });
       airportTagBySlotId.set(slot.id, slotTag);
     }
-    allNodesTag = allocateOutboundTag('🌐 全部节点', 'All-Nodes');
+    allNodesTag = allocateOutboundTag(formatAllNodesGroupName(body.emojiPrefix), 'All-Nodes');
   }
 
   // 4. Inline parsed nodes from B-class slot snapshots (filtering by slot.excludeInfo & slot.filter)
@@ -2152,52 +2158,56 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
     return null;
   };
 
-  for (const card of activeCards) {
+  const orderedEmissions = orderTemplateRuleEmissions({
+    enabledCards: activeCards,
+    body,
+    catalogIndex: input.catalogIndex,
+  });
+
+  for (const { card, matcher, matcherIndex } of orderedEmissions) {
     if (card.effective.hidden) continue;
     const target = resolveCardRuleTarget(card.cardId);
     if (!target) continue;
 
-    card.effective.matchers.forEach((matcher, matcherIndex) => {
-      if (matcher.kind === 'inline') {
-        for (const cond of matcher.conditions) {
-          const compiled = compileConditionToSingboxRule(cond, card.cardId, ensureGeoRuleSet, items);
-          if (!compiled) {
-            skippedRules += 1;
-            continue;
-          }
-          routeRules.push(attachRuleTarget(compiled, target));
-        }
-        return;
-      }
-
-      const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
-      if (!binding || binding.providerIds.length === 0) {
-        skippedRules += 1;
-        return;
-      }
-
-      const ruleSetTags: string[] = [];
-      let emittedPrivate = false;
-      for (const providerId of binding.providerIds) {
-        if (providerNativePrivate.has(providerId)) {
-          routeRules.push(attachRuleTarget({ ip_is_private: true }, target));
-          emittedPrivate = true;
+    if (matcher.kind === 'inline') {
+      for (const cond of matcher.conditions) {
+        const compiled = compileConditionToSingboxRule(cond, card.cardId, ensureGeoRuleSet, items);
+        if (!compiled) {
+          skippedRules += 1;
           continue;
         }
-        const rsTag = providerRuleSetTag.get(providerId);
-        if (rsTag) {
-          ruleSetTags.push(rsTag);
-        } else {
-          skippedRules += 1;
-        }
+        routeRules.push(attachRuleTarget(compiled, target));
       }
+      continue;
+    }
 
-      if (ruleSetTags.length > 0) {
-        routeRules.push(attachRuleTarget({ rule_set: dedupeStrings(ruleSetTags) }, target));
-      } else if (!emittedPrivate && binding.providerIds.length === 0) {
+    const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
+    if (!binding || binding.providerIds.length === 0) {
+      skippedRules += 1;
+      continue;
+    }
+
+    const ruleSetTags: string[] = [];
+    let emittedPrivate = false;
+    for (const providerId of binding.providerIds) {
+      if (providerNativePrivate.has(providerId)) {
+        routeRules.push(attachRuleTarget({ ip_is_private: true }, target));
+        emittedPrivate = true;
+        continue;
+      }
+      const rsTag = providerRuleSetTag.get(providerId);
+      if (rsTag) {
+        ruleSetTags.push(rsTag);
+      } else {
         skippedRules += 1;
       }
-    });
+    }
+
+    if (ruleSetTags.length > 0) {
+      routeRules.push(attachRuleTarget({ rule_set: dedupeStrings(ruleSetTags) }, target));
+    } else if (!emittedPrivate && binding.providerIds.length === 0) {
+      skippedRules += 1;
+    }
   }
 
   // 9. Resolve `route.final`

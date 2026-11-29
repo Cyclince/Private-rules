@@ -270,7 +270,7 @@ export async function createPool(env: Env, input: CreateNodePoolInput): Promise<
     objectId: created.id,
     reason: 'save',
     body: poolSnapshotBody(created),
-    summary: '初始创建',
+    summary: { key: 'initialCreate' },
     createdAt: timestamp,
   });
 
@@ -365,12 +365,17 @@ export async function updatePool(
     objectId: updated.id,
     reason: 'save',
     body: poolSnapshotBody(updated),
-    summary: summarizeChangedFields(changedFields),
+    summary: { key: 'changedFields', fields: changedFields },
     createdAt: timestamp,
   });
 
   const { updatedTemplateIds } = await syncTemplatesReferencingPool(env, updated, {
-    snapshotSummary: `节点池「${updated.name}」已修改`,
+    snapshotSummary: {
+      key: 'i18n',
+      zhCN: `节点池「${updated.name}」已修改`,
+      zhTW: `節點池「${updated.name}」已修改`,
+      en: `Node pool "${updated.name}" updated`,
+    },
     timestamp,
   });
 

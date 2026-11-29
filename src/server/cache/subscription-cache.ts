@@ -253,6 +253,15 @@ export async function purgeSubscriptionCacheForSlugs(env: Env, slugs: Iterable<s
           deleteUrls.add(cacheKeyUrl('token', fileName, env.RULE_TOKEN));
         }
       }
+      for (const behavior of ['domain', 'classical', 'ipcidr'] as const) {
+        for (const clientSuffix of ['surge', 'loon', 'qx', 'shadowrocket'] as const) {
+          const splitFileName = `${variant}_${behavior}-${clientSuffix}.list`;
+          deleteUrls.add(cacheKeyUrl('public', splitFileName));
+          if (env.RULE_TOKEN) {
+            deleteUrls.add(cacheKeyUrl('token', splitFileName, env.RULE_TOKEN));
+          }
+        }
+      }
     }
   }
 

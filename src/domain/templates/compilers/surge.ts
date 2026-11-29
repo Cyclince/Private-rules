@@ -11,8 +11,10 @@ import {
 import { recognizeGroupIcon } from '../icons';
 import { DEFAULT_HEALTH_CHECK, resolveTemplateCards, type ResolvedTemplateCard } from '../model';
 import { applyEnhancementModules } from '../modules';
+import { formatPoolDisplayName } from '../naming';
 import { planRulesetReferences, type PlannedMatcherBinding, type PlannedProvider } from '../planner';
 import { getNormalizedBodyPools } from '../pools';
+import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
 import {
   evaluatePoolEmptyProtection,
   poolCompatibilityLocation,
@@ -1045,7 +1047,8 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
   }
 
   for (const pool of bodyPools) {
-    const sanitized = sanitizeSurgeGroupName(pool.name, pool.id);
+    const displayName = formatPoolDisplayName(pool, body.emojiPrefix);
+    const sanitized = sanitizeSurgeGroupName(displayName, pool.id);
     const finalName = allocateUniqueName(
       sanitized,
       usedGroupNames,
@@ -1060,7 +1063,7 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
           });
         }
       },
-      pool.name,
+      displayName,
     );
     poolGroupNameById.set(pool.id, finalName);
   }
@@ -1488,12 +1491,15 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
   }
 
   // 6. Plan RULE-SET / inline [Ruleset <name>] & compile [Rule]
+  const legacyCompat = usesLegacyRuleOrder(body, enabledCards);
   const plan = planRulesetReferences({
     cards: enabledCards,
     client: 'surge',
     catalogIndex: input.catalogIndex,
     rulesetBehaviors: input.rulesetBehaviors,
+    rulesetSlugs: legacyCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    legacyInlinePriorityCompat: legacyCompat,
   });
 
   for (const warning of plan.warnings) {
@@ -1610,61 +1616,57 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
     rules.push(appendNoResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
   };
 
-  for (const card of enabledCards) {
+  const orderedEmissions = orderTemplateRuleEmissions({
+    enabledCards,
+    body,
+    catalogIndex: input.catalogIndex,
+  });
+
+  for (const { card, matcher, matcherIndex } of orderedEmissions) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
+    const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
-    card.effective.matchers.forEach((matcher, matcherIndex) => {
-      const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
+    if (matcher.kind === 'geoip') {
+      emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
+      continue;
+    }
 
-      if (matcher.kind === 'geoip') {
-        emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
-        return;
-      }
-
-      if (matcher.kind === 'inline') {
-        for (const cond of matcher.conditions) {
-          const compiled = compileSurgeTopLevelCondition(
-            cond,
-            policyName,
-            card.cardId,
-            items,
-            reportedProcessNameCards,
-          );
-          if (compiled) {
-            rules.push(compiled.topLevel);
-          } else {
-            skippedRules += 1;
-          }
-        }
-        return;
-      }
-
-      // 'ruleset' | 'catalog' | 'remote' | 'geosite' (converted by planner to self-hosted text ruleset)
-      if (!binding) return;
-      for (const providerId of binding.providerIds) {
-        const resolvedRef = resolvedProviderRef.get(providerId);
-        if (!resolvedRef || resolvedRef.kind === 'skipped') {
+    if (matcher.kind === 'inline') {
+      for (const cond of matcher.conditions) {
+        const compiled = compileSurgeTopLevelCondition(cond, policyName, card.cardId, items, reportedProcessNameCards);
+        if (compiled) {
+          rules.push(compiled.topLevel);
+        } else {
           skippedRules += 1;
-          continue;
         }
-        if (!countedProviderIds.has(providerId)) {
-          countedProviderIds.add(providerId);
-          activeRuleProviders += 1;
-        }
-        const appendNoResolve =
-          resolvedRef.behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false);
-        const parts = ['RULE-SET', resolvedRef.target, policyName];
-        if (appendNoResolve) parts.push('no-resolve');
-        if (resolvedRef.kind === 'remote' && resolvedRef.updateIntervalSec !== undefined) {
-          parts.push(`update-interval=${resolvedRef.updateIntervalSec}`);
-        }
-        rules.push(parts.join(','));
       }
-      if (binding.resolvedGeo?.geoip) {
-        emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
+      continue;
+    }
+
+    // 'ruleset' | 'catalog' | 'remote' | 'geosite' (converted by planner to self-hosted text ruleset)
+    if (!binding) continue;
+    for (const providerId of binding.providerIds) {
+      const resolvedRef = resolvedProviderRef.get(providerId);
+      if (!resolvedRef || resolvedRef.kind === 'skipped') {
+        skippedRules += 1;
+        continue;
       }
-    });
+      if (!countedProviderIds.has(providerId)) {
+        countedProviderIds.add(providerId);
+        activeRuleProviders += 1;
+      }
+      const appendNoResolve = resolvedRef.behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false);
+      const parts = ['RULE-SET', resolvedRef.target, policyName];
+      if (appendNoResolve) parts.push('no-resolve');
+      if (resolvedRef.kind === 'remote' && resolvedRef.updateIntervalSec !== undefined) {
+        parts.push(`update-interval=${resolvedRef.updateIntervalSec}`);
+      }
+      rules.push(parts.join(','));
+    }
+    if (binding.resolvedGeo?.geoip) {
+      emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
+    }
   }
 
   // 7. Resolve final catch-all FINAL rule

@@ -16,7 +16,7 @@ import {
   updateTemplate,
 } from '../../src/application/templates';
 import { loadCachedIconPackEntries } from '../../src/application/templates';
-import { ALL_AUTO_POOL, BUILTIN_CARDS, BUILTIN_CATALOG, REGION_POOLS } from '../../src/builtin';
+import { ALL_AUTO_POOL, BUILTIN_CATALOG, LEGACY_BETA3_CARDS, REGION_POOLS } from '../../src/builtin';
 import { migrateDatabase, migrateTemplateInlinePools } from '../../src/data/migrate';
 import {
   BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
@@ -81,7 +81,7 @@ function compileLikeBeta3InlineOnly(
   const migrated = migrateTemplateBody(validated);
   return compileMihomo({
     body: migrated,
-    cards: BUILTIN_CARDS,
+    cards: LEGACY_BETA3_CARDS,
     templateName: opts.templateName,
     generatedAt: opts.generatedAt,
     output: 'full',
@@ -228,7 +228,7 @@ function runNodePoolsSuite(
         const iconPack = await loadCachedIconPackEntries(env);
         const beforeOut1 = compileMihomo({
           body: tpl1Body,
-          cards: BUILTIN_CARDS,
+          cards: LEGACY_BETA3_CARDS,
           templateName: 'Beta3 Template 1',
           generatedAt: '2026-11-21T00:00:00.000Z',
           output: 'full',
@@ -238,7 +238,7 @@ function runNodePoolsSuite(
         }).content;
         const beforeOut2 = compileMihomo({
           body: tpl2Body,
-          cards: BUILTIN_CARDS,
+          cards: LEGACY_BETA3_CARDS,
           templateName: 'Beta3 Template 2',
           generatedAt: '2026-11-22T00:00:00.000Z',
           output: 'full',
@@ -253,10 +253,10 @@ function runNodePoolsSuite(
 
         // Verify node_pools rows: ONLY 2 custom pools (sharedCustomPool deduplicated to 1 + customizedBuiltinRegion)
         const poolRows = await database
-          .prepare('SELECT id, name, slug FROM node_pools ORDER BY created_at ASC, id ASC')
+          .prepare('SELECT id, name, slug FROM node_pools ORDER BY created_at ASC, name ASC')
           .all<{ id: string; name: string; slug: string }>();
         expect(poolRows.results).toHaveLength(2);
-        expect(poolRows.results?.map((r) => r.name)).toEqual(['香港专线', '🇯🇵 日本节点']);
+        expect((poolRows.results ?? []).map((r) => r.name).sort()).toEqual(['🇯🇵 日本节点', '香港专线'].sort());
 
         // Verify poolRefs on both templates
         const repos = createRepositories(database);
@@ -869,18 +869,12 @@ function runNodePoolsSuite(
         expect(afterEditA.content).not.toContain('香港优选');
         expect(afterEditB.content).toContain('香港极速专线');
 
-        const snapsA = await database
-          .prepare(
-            "SELECT summary FROM snapshots WHERE kind = 'template' AND object_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-          )
-          .bind(tplA.template.id)
-          .first<{ summary: string }>();
-        const snapsB = await database
-          .prepare(
-            "SELECT summary FROM snapshots WHERE kind = 'template' AND object_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-          )
-          .bind(tplB.template.id)
-          .first<{ summary: string }>();
+        const [snapsARes, snapsBRes] = await Promise.all([
+          adminFetch(`/api/snapshots?kind=template&objectId=${tplA.template.id}`),
+          adminFetch(`/api/snapshots?kind=template&objectId=${tplB.template.id}`),
+        ]);
+        const snapsA = ((await snapsARes.json()) as { snapshots: Array<{ summary: string }> }).snapshots[0];
+        const snapsB = ((await snapsBRes.json()) as { snapshots: Array<{ summary: string }> }).snapshots[0];
         expect(snapsA?.summary).toBe('节点池「香港极速专线」已修改');
         expect(snapsB?.summary).toBe('节点池「香港极速专线」已修改');
 

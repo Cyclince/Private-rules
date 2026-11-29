@@ -203,12 +203,27 @@ export const appCardGroupSchema = z.object({
 });
 export type AppCardGroup = z.output<typeof appCardGroupSchema>;
 
+/** Policy group granularity tier in beta.4 catalog (§A.2): L1 merged / L2 single site / L3 community. */
+export const POLICY_GROUP_TIER_VALUES = ['L1', 'L2', 'L3'] as const;
+export const policyGroupTierSchema = z.enum(POLICY_GROUP_TIER_VALUES);
+export type PolicyGroupTier = z.infer<typeof policyGroupTierSchema>;
+
+/** Starter template applicability tiers (§A.4 + docs/policy-groups-catalog.md). */
+export const POLICY_GROUP_STARTER_TIER_VALUES = ['simple', 'advanced', 'pro', 'pro-ext'] as const;
+export const policyGroupStarterTierSchema = z.enum(POLICY_GROUP_STARTER_TIER_VALUES);
+export type PolicyGroupStarterTier = z.infer<typeof policyGroupStarterTierSchema>;
+
 /** Structured JSON payload stored in `app_cards.body`. */
 export const appCardBodySchema = z.object({
   stage: stageSchema,
   group: appCardGroupSchema,
   matchers: z.array(matcherSchema),
   hidden: z.boolean().optional(),
+  tier: policyGroupTierSchema.optional(),
+  parent: optionalText,
+  recommendedPools: z.array(z.string().trim().min(1)).optional(),
+  starterTiers: z.array(policyGroupStarterTierSchema).optional(),
+  description: optionalText,
 });
 export type AppCardBody = z.output<typeof appCardBodySchema>;
 
@@ -223,7 +238,13 @@ export const appCardSchema = z.object({
   group: appCardGroupSchema,
   matchers: z.array(matcherSchema),
   hidden: z.boolean().optional(),
+  tier: policyGroupTierSchema.optional(),
+  parent: optionalText,
+  recommendedPools: z.array(z.string().trim().min(1)).optional(),
+  starterTiers: z.array(policyGroupStarterTierSchema).optional(),
+  description: optionalText,
   origin: cardOriginSchema.optional(),
+  edited: z.boolean().optional(),
   forkedFrom: optionalText,
   createdAt: optionalText,
   updatedAt: optionalText,
@@ -282,6 +303,11 @@ export const backupCardBodySchema = z
       .optional(),
     matchers: z.array(matcherSchema).optional(),
     hidden: z.boolean().optional(),
+    tier: policyGroupTierSchema.optional(),
+    parent: optionalText,
+    recommendedPools: z.array(z.string().trim().min(1)).optional(),
+    starterTiers: z.array(policyGroupStarterTierSchema).optional(),
+    description: optionalText,
   })
   .catchall(z.unknown());
 export type BackupCardBody = z.output<typeof backupCardBodySchema>;

@@ -487,9 +487,9 @@ describe('compileStash — simple complexity starter × (full/minimal) × (selec
         const rules = doc.rules as string[];
         expect(rules[rules.length - 1]?.startsWith('MATCH,')).toBe(true);
         const groups = doc['proxy-groups'] as Array<Record<string, unknown>>;
-        expect(groups.some((g) => g.name === '🚀 代理')).toBe(true);
-        expect(groups.some((g) => g.name === '🎯 直连')).toBe(true);
-        expect(groups.some((g) => g.name === '🚫 拦截')).toBe(true);
+        expect(groups.some((g) => g.name === '节点选择')).toBe(true);
+        expect(groups.some((g) => g.name === '直连')).toBe(true);
+        expect(groups.some((g) => g.name === '拦截')).toBe(true);
 
         expect(compiled.content).toMatchSnapshot();
       });

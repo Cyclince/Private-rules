@@ -96,8 +96,8 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
 
         const createdStarterRes = await page.request.post('/api/templates', {
           data: {
-            name: `Editor Light ${suffix}`,
-            starterTier: 'light',
+            name: `Editor Standard ${suffix}`,
+            starterTier: 'standard',
             groupMode: 'select',
             output: 'full',
           },
@@ -164,7 +164,9 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
 
         const dnsLeakSwitch = page.getByTestId('editor-module-switch-dns-leak-guard');
         const blockDohSwitch = page.getByTestId('editor-module-switch-block-encrypted-dns');
-        await dnsLeakSwitch.click();
+        if ((await dnsLeakSwitch.getAttribute('aria-checked')) !== 'true') {
+          await dnsLeakSwitch.click();
+        }
         await expect(dnsLeakSwitch).toHaveAttribute('aria-checked', 'true');
 
         // Attempting to enable mutually exclusive block-encrypted-dns must be blocked with reason
@@ -329,7 +331,7 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
 
     const suffix = `tg-${Date.now().toString(36)}`;
     const createRes = await adminPage.request.post('/api/templates', {
-      data: { name: `TG Readonly ${suffix}`, slug: `tg-${suffix}`, starterTier: 'minimal' },
+      data: { name: `TG Readonly ${suffix}`, slug: `tg-${suffix}`, starterTier: 'standard' },
       headers: JSON_HEADERS,
     });
     expect(createRes.status()).toBe(201);

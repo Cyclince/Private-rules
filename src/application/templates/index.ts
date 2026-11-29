@@ -1,4 +1,4 @@
-import { resolveGeoSources, type StarterTemplateTier } from '../../builtin';
+import { resolveGeoSources, usesLegacyBeta3Cards, type StarterTemplateTier } from '../../builtin';
 import {
   loadEffectiveBuiltinModules,
   loadEffectiveBuiltinTemplates,
@@ -14,6 +14,8 @@ import { summarizeRulesetBehaviors } from '../../domain/formatters';
 import { id, slugify } from '../../domain/rules/slug';
 import { diffSnapshotObjects, summarizeChangedFields } from '../../domain/snapshots';
 import {
+  FALLBACK_GROUP_MODE_NOTICE,
+  applyEnhancementModules,
   applyOverlay,
   buildDefaultIconPack,
   buildIconPackEntries,
@@ -52,7 +54,7 @@ import {
   type TemplateClientId,
 } from '../../shared/clients';
 import { AppError } from '../../shared/errors';
-import type { AppCard, RemoteRuleBehavior } from '../../shared/schemas/card';
+import type { AppCard, CatalogEntry, RemoteRuleBehavior } from '../../shared/schemas/card';
 import type {
   TemplateBaseKind,
   TemplateBody,
@@ -61,10 +63,11 @@ import type {
   TemplateRecord,
 } from '../../shared/schemas/template';
 import type { Env } from '../../types';
+import type { DomainRule } from '../../types/domain-rules';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
 import { prepareTemplatePoolsForSave } from '../pools';
-import { now } from '../rulesets';
+import { isRulesetAuthorizedForAccess, loadAuthorizedRulesetRules, now, type RulesetContentAccess } from '../rulesets';
 import { recordSnapshot } from '../snapshots';
 
 export const SUPPORTED_COMPILER_CLIENTS = new Set<TemplateClientId>(SUPPORTED_TEMPLATE_CLIENTS);
@@ -133,12 +136,54 @@ export type TemplateRulesetRuntimeContext = {
   rulesetRules: Map<string, ProbeRuleEntry[]>;
   rulesetBehaviors: Map<string, Partial<Record<RemoteRuleBehavior, number>>>;
   rulesetUpdatedAt: Map<string, string>;
+  rulesetSlugs: Map<string, string>;
+  missingRulesetIds: Set<string>;
+  deniedRulesetIds: Set<string>;
+  geositeRules: Map<string, ProbeRuleEntry[]>;
+  remoteRules: Map<string, ProbeRuleEntry[]>;
+  deniedGeositeNames: Set<string>;
+  deniedRemoteUrls: Set<string>;
 };
+
+export function buildRulesetCompileInputs(ctx: TemplateRulesetRuntimeContext) {
+  return {
+    rulesetBehaviors: ctx.rulesetBehaviors,
+    rulesetRules: ctx.rulesetRules,
+    geositeRules: ctx.geositeRules,
+    remoteRules: ctx.remoteRules,
+    rulesetSlugs: ctx.rulesetSlugs,
+    missingRulesetIds: ctx.missingRulesetIds,
+    deniedRulesetIds: ctx.deniedRulesetIds,
+    deniedGeositeNames: ctx.deniedGeositeNames,
+    deniedRemoteUrls: ctx.deniedRemoteUrls,
+  };
+}
+
+/**
+ * Resolves the effective `TemplateBody` across preview, lint, probe, and delivery
+ * without mutating `cardLibrary` so implicit, explicit `'legacy'`, and explicit `'v2'`
+ * contexts evaluate identically everywhere.
+ */
+function resolveEffectiveTemplateBody(
+  template: TemplateRecord,
+  resolvedBody: TemplateBody,
+  options?: { body?: TemplateBody; overlay?: TemplateOverlay },
+): TemplateBody {
+  if (options?.body) {
+    return options.overlay ? applyOverlay(options.body, options.overlay).resolved : options.body;
+  }
+  if (options?.overlay) {
+    return applyOverlay(template.baseBody, options.overlay).resolved;
+  }
+  return resolvedBody;
+}
 
 const DEFAULT_BLANK_BODY: TemplateBody = {
   slots: [{ id: 'slot-main', name: '主力订阅', excludeInfo: true, udp: true }],
   pools: [],
   complexity: 'advanced',
+  cardLibrary: 'v2',
+  emojiPrefix: false,
   cards: [],
   groupMode: 'select',
   final: { kind: 'builtin', id: 'DIRECT' },
@@ -187,67 +232,261 @@ function assertValidModuleCombination(body: TemplateBody, moduleRegistry?: reado
   }
 }
 
+export type ReferencedTemplateSources = {
+  rulesetIds: string[];
+  geositeNames: string[];
+  remoteUrls: string[];
+};
+
+function toCatalogEntryMap(
+  catalog?: ReadonlyMap<string, CatalogEntry> | readonly CatalogEntry[],
+): Map<string, CatalogEntry> {
+  if (!catalog) return new Map();
+  if ('entries' in catalog && 'get' in catalog) return new Map(catalog);
+  return new Map(catalog.map((entry) => [entry.id, entry]));
+}
+
+/**
+ * Collects every `ruleset` ID, GeoSite name, and remote URL referenced by enabled cards of `body`
+ * (including cards synthesized by enabled enhancement modules).
+ */
+export function collectReferencedSources(
+  body: TemplateBody,
+  cards: Map<string, AppCard>,
+  catalogIndex?: ReadonlyMap<string, CatalogEntry> | readonly CatalogEntry[],
+  options?: {
+    client?: TemplateClientId;
+    moduleRegistry?: readonly EnhancementModule[];
+  },
+): ReferencedTemplateSources {
+  const baseResolved = resolveTemplateCards(body, cards);
+  const resolved =
+    body.modules && body.modules.some((mod) => mod.enabled)
+      ? applyEnhancementModules(baseResolved, {
+          client: options?.client ?? 'loon',
+          registry: options?.moduleRegistry,
+        }).template
+      : baseResolved;
+  const catalogMap = toCatalogEntryMap(catalogIndex);
+  const rulesetIds = new Set<string>();
+  const geositeNames = new Set<string>();
+  const remoteUrls = new Set<string>();
+  for (const card of resolved.cards) {
+    if (!card.enabled || card.effective.hidden) continue;
+    for (const matcher of card.effective.matchers) {
+      if (matcher.kind === 'ruleset') {
+        rulesetIds.add(matcher.ruleSetId);
+      } else if (matcher.kind === 'geosite') {
+        const name = matcher.name.trim().toLowerCase();
+        if (name) geositeNames.add(name);
+      } else if (matcher.kind === 'remote') {
+        const url = matcher.url.trim();
+        if (url) remoteUrls.add(url);
+      } else if (matcher.kind === 'catalog') {
+        const entry = catalogMap.get(matcher.entryId);
+        if (!entry) continue;
+        if (entry.geosite) {
+          geositeNames.add(entry.geosite.trim().toLowerCase());
+        } else if (!entry.geoip && entry.sourceUrl.trim()) {
+          remoteUrls.add(entry.sourceUrl.trim());
+        }
+      }
+    }
+  }
+  return {
+    rulesetIds: [...rulesetIds].sort(),
+    geositeNames: [...geositeNames].sort(),
+    remoteUrls: [...remoteUrls].sort(),
+  };
+}
+
 /**
  * Collects every `ruleset` ID referenced by the enabled cards of `body`.
  */
 export function collectReferencedRulesetIds(body: TemplateBody, cards: Map<string, AppCard>): string[] {
-  const resolved = resolveTemplateCards(body, cards);
-  const ids = new Set<string>();
-  for (const card of resolved.cards) {
-    if (!card.enabled) continue;
-    for (const matcher of card.effective.matchers) {
-      if (matcher.kind === 'ruleset') {
-        ids.add(matcher.ruleSetId);
-      }
-    }
-  }
-  return [...ids].sort();
+  return collectReferencedSources(body, cards).rulesetIds;
+}
+
+function toProbeRuleEntries(activeRules: readonly DomainRule[]): ProbeRuleEntry[] {
+  return activeRules.map((rule) => ({
+    type: rule.type,
+    value: rule.value,
+    ...(rule.options ? { options: rule.options } : {}),
+  }));
 }
 
 /**
- * Loads rules, behavior breakdowns, and updatedAt timestamps ONLY for rulesets
- * actually referenced by `body` (no full-table scan).
+ * Matches a synced remote URL source against a template matcher/catalog URL,
+ * treating the raw URL and its GitHub mirror alias as equivalent when mirroring is active.
+ */
+export function doesRemoteSourceMatchUrl(
+  source: { sourceType?: string; url: string },
+  remoteUrl: string,
+  githubMirrorUrl: string,
+): boolean {
+  if (source.sourceType !== 'url') return false;
+  const normalizedTarget = remoteUrl.trim();
+  const mirroredTarget = githubMirrorUrl ? rewriteGithubUrl(normalizedTarget, githubMirrorUrl) : normalizedTarget;
+  const sourceUrl = source.url.trim();
+  if (sourceUrl === normalizedTarget || sourceUrl === mirroredTarget) return true;
+  if (!githubMirrorUrl) return false;
+  const mirroredSource = rewriteGithubUrl(sourceUrl, githubMirrorUrl);
+  return mirroredSource === normalizedTarget || mirroredSource === mirroredTarget;
+}
+
+/**
+ * Loads authorized rules, behavior breakdowns, slugs, and cached GeoSite/remote rules
+ * ONLY for sources referenced by `body` (no external network requests).
  */
 export async function loadTemplateRulesetContext(
   env: Env,
   body: TemplateBody,
   cards: Map<string, AppCard>,
+  options?: {
+    access?: RulesetContentAccess;
+    catalogIndex?: ReadonlyMap<string, CatalogEntry> | readonly CatalogEntry[];
+    client?: TemplateClientId;
+    moduleRegistry?: readonly EnhancementModule[];
+  },
 ): Promise<TemplateRulesetRuntimeContext> {
+  const access: RulesetContentAccess = options?.access ?? 'admin';
   const repos = createRepositories(env.DB);
-  const referencedIds = collectReferencedRulesetIds(body, cards);
+  const catalogIndex = options?.catalogIndex ?? (await loadCatalogIndexMap(env));
+  const refs = collectReferencedSources(body, cards, catalogIndex, {
+    client: options?.client,
+    moduleRegistry: options?.moduleRegistry,
+  });
+
   const rulesetRules = new Map<string, ProbeRuleEntry[]>();
   const rulesetBehaviors = new Map<string, Partial<Record<RemoteRuleBehavior, number>>>();
   const rulesetUpdatedAt = new Map<string, string>();
+  const rulesetSlugs = new Map<string, string>();
+  const missingRulesetIds = new Set<string>();
+  const deniedRulesetIds = new Set<string>();
+  const geositeRules = new Map<string, ProbeRuleEntry[]>();
+  const remoteRules = new Map<string, ProbeRuleEntry[]>();
+  const deniedGeositeNames = new Set<string>();
+  const deniedRemoteUrls = new Set<string>();
 
-  if (referencedIds.length === 0) {
-    return { rulesetRules, rulesetBehaviors, rulesetUpdatedAt };
-  }
-
-  for (const ruleSetId of referencedIds) {
+  for (const ruleSetId of refs.rulesetIds) {
     const row = (await repos.rulesets.findById(ruleSetId)) ?? (await repos.rulesets.findBySlug(ruleSetId));
-    if (!row) continue;
-    rulesetUpdatedAt.set(ruleSetId, row.updatedAt);
+    if (!row) {
+      missingRulesetIds.add(ruleSetId);
+      continue;
+    }
+    const loaded = await loadAuthorizedRulesetRules(repos, row, access);
+    if (loaded.status === 'disabled') {
+      missingRulesetIds.add(ruleSetId);
+      continue;
+    }
+    if (loaded.status === 'denied') {
+      deniedRulesetIds.add(ruleSetId);
+      continue;
+    }
 
-    const [categoryRules, sources] = await Promise.all([
-      repos.rules.listByCategory(row.id),
-      repos.sources.listByCategory(row.id),
-    ]);
-    const disabledSourceIds = new Set(sources.filter((s) => !s.enabled).map((s) => s.id));
-    const activeRules = categoryRules.filter(
-      (rule) => rule.enabled && (!rule.sourceId || !disabledSourceIds.has(rule.sourceId)),
-    );
-    rulesetRules.set(
-      ruleSetId,
-      activeRules.map((rule) => ({
-        type: rule.type,
-        value: rule.value,
-        ...(rule.options ? { options: rule.options } : {}),
-      })),
-    );
-    rulesetBehaviors.set(ruleSetId, summarizeRulesetBehaviors(activeRules));
+    rulesetUpdatedAt.set(ruleSetId, row.updatedAt);
+    rulesetSlugs.set(ruleSetId, row.slug);
+    rulesetRules.set(ruleSetId, toProbeRuleEntries(loaded.activeRules));
+    rulesetBehaviors.set(ruleSetId, summarizeRulesetBehaviors(loaded.activeRules));
   }
 
-  return { rulesetRules, rulesetBehaviors, rulesetUpdatedAt };
+  if (refs.geositeNames.length > 0 || refs.remoteUrls.length > 0) {
+    const [allRulesets, allSources, settings] = await Promise.all([
+      repos.rulesets.listAll(),
+      repos.sources.listAll(),
+      refs.remoteUrls.length > 0 ? repos.settings.getAll() : Promise.resolve(null),
+    ]);
+    const rulesetById = new Map(allRulesets.map((row) => [row.id, row]));
+    const rulesetBySlugLower = new Map(allRulesets.map((row) => [row.slug.toLowerCase(), row]));
+    const categoryRulesCache = new Map<string, DomainRule[]>();
+    const githubMirrorUrl = settings?.githubMirrorUrl || '';
+
+    const loadCategoryRules = async (categoryId: string): Promise<DomainRule[]> => {
+      const cached = categoryRulesCache.get(categoryId);
+      if (cached) return cached;
+      const list = await repos.rules.listByCategory(categoryId);
+      categoryRulesCache.set(categoryId, list);
+      return list;
+    };
+
+    const resolveAuthorizedSourceEntries = async (
+      matchingSources: typeof allSources,
+    ): Promise<{ entries?: ProbeRuleEntry[]; hasDeniedWithRules: boolean }> => {
+      const ordered = [...matchingSources].sort((a, b) => (b.lastSyncedAt ?? '').localeCompare(a.lastSyncedAt ?? ''));
+      let hasDeniedWithRules = false;
+      for (const source of ordered) {
+        if (!source.enabled) continue;
+        const catRow = rulesetById.get(source.categoryId);
+        if (!catRow || catRow.enabled === 0) continue;
+        if (!isRulesetAuthorizedForAccess(catRow, access)) {
+          const rulesInCat = await loadCategoryRules(catRow.id);
+          if (rulesInCat.some((rule) => rule.enabled && rule.sourceId === source.id) || (source.lastCount ?? 0) > 0) {
+            hasDeniedWithRules = true;
+          }
+          continue;
+        }
+        const rulesInCat = await loadCategoryRules(catRow.id);
+        const active = rulesInCat.filter((rule) => rule.enabled && rule.sourceId === source.id);
+        if (active.length > 0) {
+          return { entries: toProbeRuleEntries(active), hasDeniedWithRules };
+        }
+      }
+      return { hasDeniedWithRules };
+    };
+
+    for (const geoName of refs.geositeNames) {
+      const matchingSources = allSources.filter(
+        (source) => source.sourceType === 'geosite' && source.geositeName?.trim().toLowerCase() === geoName,
+      );
+      const fromSources = await resolveAuthorizedSourceEntries(matchingSources);
+      if (fromSources.entries) {
+        geositeRules.set(geoName, fromSources.entries);
+        continue;
+      }
+
+      const fallbackRow = rulesetBySlugLower.get(`geosite-${geoName}`);
+      if (fallbackRow) {
+        const loaded = await loadAuthorizedRulesetRules(repos, fallbackRow, access);
+        if (loaded.status === 'ok' && loaded.activeRules.length > 0) {
+          geositeRules.set(geoName, toProbeRuleEntries(loaded.activeRules));
+          continue;
+        }
+        if (loaded.status === 'denied') {
+          deniedGeositeNames.add(geoName);
+          continue;
+        }
+      }
+
+      if (fromSources.hasDeniedWithRules) {
+        deniedGeositeNames.add(geoName);
+      }
+    }
+
+    for (const remoteUrl of refs.remoteUrls) {
+      const matchingSources = allSources.filter((source) =>
+        doesRemoteSourceMatchUrl(source, remoteUrl, githubMirrorUrl),
+      );
+      const fromSources = await resolveAuthorizedSourceEntries(matchingSources);
+      if (fromSources.entries) {
+        remoteRules.set(remoteUrl, fromSources.entries);
+      } else if (fromSources.hasDeniedWithRules) {
+        deniedRemoteUrls.add(remoteUrl);
+      }
+    }
+  }
+
+  return {
+    rulesetRules,
+    rulesetBehaviors,
+    rulesetUpdatedAt,
+    rulesetSlugs,
+    missingRulesetIds,
+    deniedRulesetIds,
+    geositeRules,
+    remoteRules,
+    deniedGeositeNames,
+    deniedRemoteUrls,
+  };
 }
 
 /**
@@ -323,6 +562,7 @@ export async function getTemplateById(
   template: TemplateRecord;
   resolvedBody: TemplateBody;
   overlayConflicts: OverlayConflict[];
+  groupModeNotice?: string;
 }> {
   const template = await createRepositories(env.DB).templates.findById(templateId);
   if (!template) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
@@ -331,6 +571,7 @@ export async function getTemplateById(
     template,
     resolvedBody: applied.resolved,
     overlayConflicts: applied.conflicts,
+    ...(applied.resolved.groupMode === 'fallback' ? { groupModeNotice: FALLBACK_GROUP_MODE_NOTICE } : {}),
   };
 }
 
@@ -343,6 +584,7 @@ export async function createTemplate(
   version: number;
   overlayConflicts: OverlayConflict[];
   lint: LintReport;
+  groupModeNotice?: string;
 }> {
   const [starter, { modules: effectiveModules }] = await Promise.all([
     input.starterTier
@@ -360,6 +602,9 @@ export async function createTemplate(
   const description = input.description ?? starter?.description ?? '';
   const baseKind: TemplateBaseKind = input.baseKind ?? (starter ? 'builtin' : 'blank');
   const rawBaseBody: TemplateBody = structuredClone(input.baseBody ?? starter?.baseBody ?? DEFAULT_BLANK_BODY);
+  if (rawBaseBody.cardLibrary === undefined && rawBaseBody.emojiPrefix !== undefined) {
+    rawBaseBody.cardLibrary = 'v2';
+  }
   if (input.groupMode) rawBaseBody.groupMode = input.groupMode;
   if (input.output) rawBaseBody.output = input.output;
   const timestamp = now();
@@ -402,14 +647,14 @@ export async function createTemplate(
     objectId: templateId,
     reason: 'save',
     body: resolvedBody,
-    summary: input.note?.trim() || '初始创建',
+    summary: input.note?.trim() || { key: 'initialCreate' },
     createdAt: timestamp,
   });
 
   const template = await repos.templates.findById(templateId);
   if (!template) throw new AppError('INTERNAL', '创建模板失败。');
 
-  const [cards, catalogIndex] = await Promise.all([loadCardLookup(env), loadCatalogIndexMap(env)]);
+  const [cards, catalogIndex] = await Promise.all([loadCardLookup(env, resolvedBody), loadCatalogIndexMap(env)]);
   const lint = lintTemplate({ body: resolvedBody, cards, catalogIndex });
 
   return {
@@ -418,6 +663,7 @@ export async function createTemplate(
     version: 1,
     overlayConflicts: applied.conflicts,
     lint,
+    ...(resolvedBody.groupMode === 'fallback' ? { groupModeNotice: FALLBACK_GROUP_MODE_NOTICE } : {}),
   };
 }
 
@@ -431,6 +677,7 @@ export async function updateTemplate(
   version: number;
   overlayConflicts: OverlayConflict[];
   lint: LintReport;
+  groupModeNotice?: string;
 }> {
   const repos = createRepositories(env.DB);
   const existing = await repos.templates.findById(templateId);
@@ -446,13 +693,24 @@ export async function updateTemplate(
   const nextBaseSourceUrl =
     patch.baseSourceUrl === undefined ? (existing.baseSourceUrl ?? null) : patch.baseSourceUrl?.trim() || null;
   const timestamp = now();
-  const nextBaseBody = patch.baseBody
+  let nextBaseBody = patch.baseBody
     ? await prepareTemplatePoolsForSave(env, patch.baseBody, {
         existingBody: existing.baseBody,
         hints: { slug: nextSlug },
         timestamp,
       })
     : existing.baseBody;
+  if (patch.baseBody && patch.baseBody.manualCardOrder === undefined) {
+    const existingSet = new Set(existing.baseBody.cards.map((c) => c.cardId));
+    const nextCommon = nextBaseBody.cards.map((c) => c.cardId).filter((id) => existingSet.has(id));
+    const nextCommonSet = new Set(nextCommon);
+    const existingCommon = existing.baseBody.cards.map((c) => c.cardId).filter((id) => nextCommonSet.has(id));
+    const reordered =
+      existingCommon.length === nextCommon.length && existingCommon.some((id, idx) => id !== nextCommon[idx]);
+    if (reordered || existing.baseBody.manualCardOrder) {
+      nextBaseBody = { ...nextBaseBody, manualCardOrder: true };
+    }
+  }
   const nextOverlay = patch.overlay ?? existing.overlay;
 
   const applied = applyOverlay(nextBaseBody, nextOverlay);
@@ -483,14 +741,14 @@ export async function updateTemplate(
     objectId: existing.id,
     reason: 'save',
     body: nextResolvedBody,
-    summary: patch.note?.trim() || summarizeChangedFields(changedFields),
+    summary: patch.note?.trim() || { key: 'changedFields', fields: changedFields },
     createdAt: timestamp,
   });
 
   const template = await repos.templates.findById(existing.id);
   if (!template) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
 
-  const [cards, catalogIndex] = await Promise.all([loadCardLookup(env), loadCatalogIndexMap(env)]);
+  const [cards, catalogIndex] = await Promise.all([loadCardLookup(env, nextResolvedBody), loadCatalogIndexMap(env)]);
   const lint = lintTemplate({
     body: nextResolvedBody,
     cards,
@@ -504,6 +762,7 @@ export async function updateTemplate(
     version: template.currentVersion,
     overlayConflicts: applied.conflicts,
     lint,
+    ...(nextResolvedBody.groupMode === 'fallback' ? { groupModeNotice: FALLBACK_GROUP_MODE_NOTICE } : {}),
   };
 }
 
@@ -629,7 +888,12 @@ export async function importTemplate(
     objectId: templateId,
     reason: 'import',
     body: storedImportedBody,
-    summary: input.note?.trim() || `导入 ${input.format}`,
+    summary: input.note?.trim() || {
+      key: 'i18n',
+      zhCN: `导入 ${input.format}`,
+      zhTW: `匯入 ${input.format}`,
+      en: `Imported (${input.format})`,
+    },
     createdAt: timestamp,
   });
 
@@ -737,7 +1001,7 @@ export async function rebaseTemplate(
     objectId: existing.id,
     reason: 'save',
     body: storedResolvedBody,
-    summary: input.note?.trim() || summarizeChangedFields(changedFields),
+    summary: input.note?.trim() || { key: 'changedFields', fields: changedFields },
     createdAt: timestamp,
   });
 
@@ -798,7 +1062,7 @@ export async function restoreTemplateVersion(
     objectId: existing.id,
     reason: 'save',
     body: currentResolved,
-    summary: '还原前自动保存',
+    summary: { key: 'beforeRestore' },
     createdAt: preRestoreTimestamp,
   });
 
@@ -827,7 +1091,7 @@ export async function restoreTemplateVersion(
     objectId: existing.id,
     reason: 'restore',
     body: restoredBody,
-    summary: note?.trim() || `还原自 ${target.createdAt}`,
+    summary: note?.trim() || { key: 'restoredFrom', timestamp: target.createdAt },
     createdAt: timestamp,
   });
 
@@ -857,16 +1121,18 @@ export async function lintTemplateById(
   } = {},
 ): Promise<{ report: LintReport }> {
   const { template, resolvedBody } = await getTemplateById(env, templateId);
-  const effectiveBody = input.body
-    ? input.overlay
-      ? applyOverlay(input.body, input.overlay).resolved
-      : input.body
-    : input.overlay
-      ? applyOverlay(template.baseBody, input.overlay).resolved
-      : resolvedBody;
+  const effectiveBody = resolveEffectiveTemplateBody(template, resolvedBody, input);
 
-  const [cards, catalogIndex] = await Promise.all([loadCardLookup(env), loadCatalogIndexMap(env)]);
-  const rulesetCtx = await loadTemplateRulesetContext(env, effectiveBody, cards);
+  const [cards, catalogIndex, { modules: effectiveModules }] = await Promise.all([
+    loadCardLookup(env, effectiveBody),
+    loadCatalogIndexMap(env),
+    loadEffectiveBuiltinModules(env),
+  ]);
+  const rulesetCtx = await loadTemplateRulesetContext(env, effectiveBody, cards, {
+    access: 'admin',
+    catalogIndex,
+    moduleRegistry: effectiveModules,
+  });
 
   const report = lintTemplate({
     body: effectiveBody,
@@ -878,6 +1144,8 @@ export async function lintTemplateById(
     nodeNames: input.nodeNames,
     caches: {
       rulesetRules: rulesetCtx.rulesetRules,
+      geositeRules: rulesetCtx.geositeRules,
+      remoteRules: rulesetCtx.remoteRules,
       catalogIndex,
     },
     catalogIndex,
@@ -898,16 +1166,18 @@ export async function probeTemplateById(
   },
 ): Promise<{ result: ProbeResult }> {
   const { template, resolvedBody } = await getTemplateById(env, templateId);
-  const effectiveBody = input.body
-    ? input.overlay
-      ? applyOverlay(input.body, input.overlay).resolved
-      : input.body
-    : input.overlay
-      ? applyOverlay(template.baseBody, input.overlay).resolved
-      : resolvedBody;
+  const effectiveBody = resolveEffectiveTemplateBody(template, resolvedBody, input);
 
-  const [cards, catalogIndex] = await Promise.all([loadCardLookup(env), loadCatalogIndexMap(env)]);
-  const rulesetCtx = await loadTemplateRulesetContext(env, effectiveBody, cards);
+  const [cards, catalogIndex, { modules: effectiveModules }] = await Promise.all([
+    loadCardLookup(env, effectiveBody),
+    loadCatalogIndexMap(env),
+    loadEffectiveBuiltinModules(env),
+  ]);
+  const rulesetCtx = await loadTemplateRulesetContext(env, effectiveBody, cards, {
+    access: 'admin',
+    catalogIndex,
+    moduleRegistry: effectiveModules,
+  });
 
   const result = probeTemplate({
     target: input.target,
@@ -916,6 +1186,8 @@ export async function probeTemplateById(
     meta: input.meta,
     caches: {
       rulesetRules: rulesetCtx.rulesetRules,
+      geositeRules: rulesetCtx.geositeRules,
+      remoteRules: rulesetCtx.remoteRules,
       catalogIndex,
     },
   });
@@ -945,22 +1217,21 @@ export async function previewTemplateById(
   }
 
   const { template, resolvedBody } = await getTemplateById(env, templateId);
-  const effectiveBody = options.body
-    ? options.overlay
-      ? applyOverlay(options.body, options.overlay).resolved
-      : options.body
-    : options.overlay
-      ? applyOverlay(template.baseBody, options.overlay).resolved
-      : resolvedBody;
+  const effectiveBody = resolveEffectiveTemplateBody(template, resolvedBody, options);
 
   const [cards, catalogIndex, iconPack, settings, { modules: effectiveModules }] = await Promise.all([
-    loadCardLookup(env),
+    loadCardLookup(env, effectiveBody),
     loadCatalogIndexMap(env),
     loadCachedIconPackEntries(env),
     createRepositories(env.DB).settings.getAll(),
     loadEffectiveBuiltinModules(env),
   ]);
-  const rulesetCtx = await loadTemplateRulesetContext(env, effectiveBody, cards);
+  const rulesetCtx = await loadTemplateRulesetContext(env, effectiveBody, cards, {
+    access: 'admin',
+    catalogIndex,
+    client: options.client,
+    moduleRegistry: effectiveModules,
+  });
 
   return compileTemplate(options.client, {
     body: effectiveBody,
@@ -969,7 +1240,7 @@ export async function previewTemplateById(
     generatedAt: template.updatedAt,
     output: options.output ?? effectiveBody.output,
     catalogIndex,
-    rulesetBehaviors: rulesetCtx.rulesetBehaviors,
+    ...buildRulesetCompileInputs(rulesetCtx),
     baseUrl: options.baseUrl,
     iconPack,
     githubMirrorUrl: settings.githubMirrorUrl || undefined,

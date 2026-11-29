@@ -1,7 +1,12 @@
 import { buildBuiltinPoolRefFromKey } from '../../builtin';
 import { createRepositories, serializeCardBody, serializeNodePoolBody } from '../../data/repositories';
 import { applyBuiltinEditOps } from '../../domain/builtin-edits';
-import { diffSnapshotObjects, type SnapshotObjectDiff } from '../../domain/snapshots';
+import {
+  diffSnapshotObjects,
+  formatSnapshotSummary,
+  type SnapshotLocale,
+  type SnapshotObjectDiff,
+} from '../../domain/snapshots';
 import { applyOverlay, computeRebaseDiff, type RebaseDiff } from '../../domain/templates';
 import {
   migrateTemplateBody,
@@ -82,6 +87,11 @@ function cardSnapshotBody(card: AppCard) {
     group: card.group,
     matchers: card.matchers,
     ...(card.hidden !== undefined ? { hidden: card.hidden } : {}),
+    ...(card.tier !== undefined ? { tier: card.tier } : {}),
+    ...(card.parent !== undefined ? { parent: card.parent } : {}),
+    ...(card.recommendedPools !== undefined ? { recommendedPools: card.recommendedPools } : {}),
+    ...(card.starterTiers !== undefined ? { starterTiers: card.starterTiers } : {}),
+    ...(card.description !== undefined ? { description: card.description } : {}),
   };
 }
 
@@ -95,11 +105,25 @@ function parseBuiltinEditObjectId(objectId: string): { kind: EditableBuiltinKind
   return { kind: assertEditableBuiltinKind(rawKind), key };
 }
 
-export async function listSnapshots(env: Env, kind: SnapshotKind, objectId: string): Promise<SnapshotSummary[]> {
-  return createRepositories(env.DB).snapshots.listByObject(kind, objectId);
+export async function listSnapshots(
+  env: Env,
+  kind: SnapshotKind,
+  objectId: string,
+  locale: SnapshotLocale = 'zh-CN',
+): Promise<SnapshotSummary[]> {
+  const rows = await createRepositories(env.DB).snapshots.listByObject(kind, objectId);
+  return rows.map((row) => ({
+    ...row,
+    summary: formatSnapshotSummary(row.summary, locale),
+  }));
 }
 
-export async function pinSnapshot(env: Env, snapshotId: string, pinned: boolean): Promise<SnapshotSummary> {
+export async function pinSnapshot(
+  env: Env,
+  snapshotId: string,
+  pinned: boolean,
+  locale: SnapshotLocale = 'zh-CN',
+): Promise<SnapshotSummary> {
   const repos = createRepositories(env.DB);
   const existing = await repos.snapshots.findById(snapshotId);
   if (!existing) throw new AppError('NOT_FOUND', '快照不存在。');
@@ -108,6 +132,7 @@ export async function pinSnapshot(env: Env, snapshotId: string, pinned: boolean)
   const { body: _body, ...summary } = existing;
   return {
     ...summary,
+    summary: formatSnapshotSummary(existing.summary, locale),
     pinned,
   };
 }
@@ -163,7 +188,31 @@ async function loadCurrentObjectBody(
   throw new AppError('VALIDATION_FAILED', `暂不支持该类型快照的当前状态读取：${kind}`);
 }
 
-export async function restoreSnapshot(env: Env, snapshotId: string): Promise<RestoreSnapshotResult> {
+export async function restoreSnapshot(
+  env: Env,
+  snapshotId: string,
+  locale: SnapshotLocale = 'zh-CN',
+): Promise<RestoreSnapshotResult> {
+  const result = await restoreSnapshotInternal(env, snapshotId);
+  const repos = createRepositories(env.DB);
+  const [rawSnapshot, rawPreRestore] = await Promise.all([
+    repos.snapshots.findById(result.snapshot.id),
+    repos.snapshots.findById(result.preRestoreSnapshot.id),
+  ]);
+  return {
+    ...result,
+    snapshot: {
+      ...result.snapshot,
+      summary: formatSnapshotSummary(rawSnapshot?.summary ?? result.snapshot.summary, locale),
+    },
+    preRestoreSnapshot: {
+      ...result.preRestoreSnapshot,
+      summary: formatSnapshotSummary(rawPreRestore?.summary ?? result.preRestoreSnapshot.summary, locale),
+    },
+  };
+}
+
+async function restoreSnapshotInternal(env: Env, snapshotId: string): Promise<RestoreSnapshotResult> {
   const repos = createRepositories(env.DB);
   const target = await repos.snapshots.findById(snapshotId);
   if (!target) throw new AppError('NOT_FOUND', '快照不存在。');
@@ -180,7 +229,7 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       objectId: existing.id,
       reason: 'save',
       body: currentResolved,
-      summary: '还原前自动保存',
+      summary: { key: 'beforeRestore' },
       createdAt: timestamp,
     });
 
@@ -211,7 +260,7 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       objectId: existing.id,
       reason: 'restore',
       body: restoredBody,
-      summary: `还原自 ${target.createdAt}`,
+      summary: { key: 'restoredFrom', timestamp: target.createdAt },
       createdAt: restoreTimestamp,
     });
 
@@ -234,7 +283,7 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       objectId: existing.id,
       reason: 'save',
       body: cardSnapshotBody(existing),
-      summary: '还原前自动保存',
+      summary: { key: 'beforeRestore' },
       createdAt: timestamp,
     });
 
@@ -244,6 +293,11 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       group: raw.group ?? existing.group,
       matchers: raw.matchers ?? existing.matchers,
       ...(raw.hidden !== undefined ? { hidden: raw.hidden } : {}),
+      ...(raw.tier !== undefined ? { tier: raw.tier } : {}),
+      ...(raw.parent !== undefined ? { parent: raw.parent } : {}),
+      ...(raw.recommendedPools !== undefined ? { recommendedPools: raw.recommendedPools } : {}),
+      ...(raw.starterTiers !== undefined ? { starterTiers: raw.starterTiers } : {}),
+      ...(raw.description !== undefined ? { description: raw.description } : {}),
     });
     if (!parsedBody.success) {
       throw new AppError('VALIDATION_FAILED', '快照中的策略组内容无效。');
@@ -268,7 +322,7 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       objectId: existing.id,
       reason: 'restore',
       body: restoredBody,
-      summary: `还原自 ${target.createdAt}`,
+      summary: { key: 'restoredFrom', timestamp: target.createdAt },
       createdAt: restoreTimestamp,
     });
 
@@ -290,7 +344,7 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       objectId: existing.id,
       reason: 'save',
       body: poolSnapshotBody(existing),
-      summary: '还原前自动保存',
+      summary: { key: 'beforeRestore' },
       createdAt: timestamp,
     });
 
@@ -334,12 +388,17 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       objectId: existing.id,
       reason: 'restore',
       body: restoredBody,
-      summary: `还原自 ${target.createdAt}`,
+      summary: { key: 'restoredFrom', timestamp: target.createdAt },
       createdAt: restoreTimestamp,
     });
 
     const { updatedTemplateIds } = await syncTemplatesReferencingPool(env, updatedPool, {
-      snapshotSummary: `节点池「${updatedPool.name}」已还原`,
+      snapshotSummary: {
+        key: 'i18n',
+        zhCN: `节点池「${updatedPool.name}」已还原`,
+        zhTW: `節點池「${updatedPool.name}」已還原`,
+        en: `Restored node pool "${updatedPool.name}"`,
+      },
       snapshotReason: 'restore',
       timestamp: restoreTimestamp,
     });
@@ -361,6 +420,22 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       throw new AppError('NOT_FOUND', `内置对象 ${target.objectId} 不存在。`);
     }
 
+    const raw = (target.body && typeof target.body === 'object' ? target.body : {}) as Record<string, unknown>;
+    const rawOps = Array.isArray(raw.ops) ? raw.ops : [];
+    const nextOps: BuiltinEditOp[] = [];
+    for (const item of rawOps) {
+      const checked = builtinEditOpSchema.safeParse(item);
+      if (!checked.success) {
+        throw new AppError('VALIDATION_FAILED', '快照中的内置改动操作无效。');
+      }
+      nextOps.push(checked.data);
+    }
+
+    const applied = applyBuiltinEditOps(parsed.kind, base, nextOps);
+    if (!applied.ok) {
+      throw new AppError('VALIDATION_FAILED', applied.errors[0]?.message ?? '快照中的内置改动无法应用。');
+    }
+
     const existing = await repos.builtinEdits.find(parsed.kind, parsed.key);
     const currentOps = existing?.ops ?? [];
     const currentEffective =
@@ -379,25 +454,9 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
         baseBody: existing?.baseBody ?? base,
         effective: currentEffective,
       }),
-      summary: '还原前自动保存',
+      summary: { key: 'beforeRestore' },
       createdAt: timestamp,
     });
-
-    const raw = (target.body && typeof target.body === 'object' ? target.body : {}) as Record<string, unknown>;
-    const rawOps = Array.isArray(raw.ops) ? raw.ops : [];
-    const nextOps: BuiltinEditOp[] = [];
-    for (const item of rawOps) {
-      const checked = builtinEditOpSchema.safeParse(item);
-      if (!checked.success) {
-        throw new AppError('VALIDATION_FAILED', '快照中的内置改动操作无效。');
-      }
-      nextOps.push(checked.data);
-    }
-
-    const applied = applyBuiltinEditOps(parsed.kind, base, nextOps);
-    if (!applied.ok) {
-      throw new AppError('VALIDATION_FAILED', applied.errors[0]?.message ?? '快照中的内置改动无法应用。');
-    }
 
     const restoreTimestamp = now();
     if (nextOps.length === 0) {
@@ -425,7 +484,7 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
         baseBody: base,
         effective: applied.resolved,
       }),
-      summary: `还原自 ${target.createdAt}`,
+      summary: { key: 'restoredFrom', timestamp: target.createdAt },
       createdAt: restoreTimestamp,
     });
 
@@ -433,7 +492,12 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
     if (parsed.kind === 'pool') {
       const resolvedPool = applied.resolved as NodePool;
       const syncRes = await syncTemplatesReferencingPool(env, buildBuiltinPoolRefFromKey(parsed.key), {
-        snapshotSummary: `内置节点池「${resolvedPool.name}」已还原`,
+        snapshotSummary: {
+          key: 'i18n',
+          zhCN: `内置节点池「${resolvedPool.name}」已还原`,
+          zhTW: `內建節點池「${resolvedPool.name}」已還原`,
+          en: `Restored built-in pool "${resolvedPool.name}"`,
+        },
         snapshotReason: 'restore',
         timestamp: restoreTimestamp,
       });
@@ -468,7 +532,7 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
         objectId: 'backup',
         reason: 'restore',
         body: restoredBackup,
-        summary: `还原自 ${target.createdAt}`,
+        summary: { key: 'restoredFrom', timestamp: target.createdAt },
         createdAt: now(),
       });
       return {
@@ -486,7 +550,7 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       objectId: target.objectId,
       reason: 'save',
       body: currentSettings,
-      summary: '还原前自动保存',
+      summary: { key: 'beforeRestore' },
       createdAt: timestamp,
     });
 
@@ -500,7 +564,7 @@ export async function restoreSnapshot(env: Env, snapshotId: string): Promise<Res
       objectId: target.objectId,
       reason: 'restore',
       body: nextSettings,
-      summary: `还原自 ${target.createdAt}`,
+      summary: { key: 'restoredFrom', timestamp: target.createdAt },
       createdAt: now(),
     });
 

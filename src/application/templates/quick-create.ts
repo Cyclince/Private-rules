@@ -12,7 +12,9 @@ import {
   toNodePreview,
 } from '../../domain/nodes';
 import { id, slugify } from '../../domain/rules/slug';
+import { encodeStructuredSummary } from '../../domain/snapshots';
 import {
+  FALLBACK_GROUP_MODE_NOTICE,
   applyOverlay,
   buildNormalizedQuickCreateSlots,
   buildQuickCreateTemplateBody,
@@ -92,6 +94,7 @@ export type QuickCreateTemplateResult = {
   hasSubscription: boolean;
   combineMode: NodeCombineMode;
   subscriptions: QuickCreateSubscriptionSummary[];
+  groupModeNotice?: string;
 };
 
 export type PreviewSubscriptionOptions = {
@@ -561,7 +564,7 @@ export async function quickCreateTemplate(
       objectId: templateId,
       createdAt: timestamp,
       reason: 'save',
-      summary: '快速创建模板',
+      summary: encodeStructuredSummary({ key: 'quickCreate' }),
       body: resolvedBodyJson,
       pinned: 0,
     }),
@@ -665,6 +668,7 @@ export async function quickCreateTemplate(
     hasSubscription: validatedSubscriptions.length > 0,
     combineMode,
     subscriptions,
+    ...(resolvedBody.groupMode === 'fallback' ? { groupModeNotice: FALLBACK_GROUP_MODE_NOTICE } : {}),
   };
 }
 

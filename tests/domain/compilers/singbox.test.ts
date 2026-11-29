@@ -597,8 +597,8 @@ describe('compileSingbox — special characters, DNS leak guard, rulesets, compa
     expect(parsedWithNodes.dns!.final).toBe('dns-remote');
     expect(parsedWithNodes.route.default_domain_resolver).toBe('dns-bootstrap');
     const remoteServer = parsedWithNodes.dns!.servers.find((s) => s.tag === 'dns-remote');
-    expect(remoteServer?.detour).toBe('🔒 防泄漏兜底');
-    expect(parsedWithNodes.route.final).toBe('🔒 防泄漏兜底');
+    expect(remoteServer?.detour).toBe('防泄漏兜底');
+    expect(parsedWithNodes.route.final).toBe('防泄漏兜底');
     expect(parsedWithNodes.dns!.servers.some((s) => s.type === 'fakeip')).toBe(true);
 
     // Without any nodes, dns-leak-guard must NOT fall back to `direct`; it appends a catch-all reject rule
@@ -804,10 +804,10 @@ describe('compileSingbox — special characters, DNS leak guard, rulesets, compa
     const hkGroup = doc.outbounds.find((o) => o.tag.includes('香港'));
     expect(hkGroup?.outbounds).toEqual(['主力机场 · 🇭🇰 香港 01', '备用机场 · 🇭🇰 香港 01']);
 
-    // perProvider emits one url-test group per airport + 🌐 全部节点 and wires them into proxy-select
+    // perProvider emits one url-test group per airport + 全部节点 and wires them into proxy-select
     const mainProvider = doc.outbounds.find((o) => o.tag === '主力机场');
     const backupProvider = doc.outbounds.find((o) => o.tag === '备用机场');
-    const allNodesGroup = doc.outbounds.find((o) => o.tag === '🌐 全部节点');
+    const allNodesGroup = doc.outbounds.find((o) => o.tag === '全部节点');
     expect(mainProvider).toMatchObject({
       type: 'urltest',
       outbounds: ['主力机场 · 🇭🇰 香港 01', '主力机场 · 🇯🇵 日本 01'],
@@ -820,10 +820,10 @@ describe('compileSingbox — special characters, DNS leak guard, rulesets, compa
       type: 'selector',
       outbounds: nodeTags,
     });
-    const proxySelect = doc.outbounds.find((o) => o.tag === '🚀 节点选择');
+    const proxySelect = doc.outbounds.find((o) => o.tag === '节点选择');
     expect(proxySelect?.outbounds).toContain('主力机场');
     expect(proxySelect?.outbounds).toContain('备用机场');
-    expect(proxySelect?.outbounds).toContain('🌐 全部节点');
+    expect(proxySelect?.outbounds).toContain('全部节点');
 
     // Deleting the last slot compiles cleanly across ALL supported compilers
     const emptyBody: TemplateBody = {
@@ -864,8 +864,8 @@ describe('compileSingbox — simple complexity starter × (full/minimal) × (sel
         expect(result.output).toBe(output);
         expect(result.extension).toBe('.json');
         const parsed = JSON.parse(result.content) as ParsedSingboxDoc;
-        expect(parsed.outbounds.some((o) => o.tag === '🚀 代理')).toBe(true);
-        expect(parsed.outbounds.some((o) => o.tag === '🎯 直连')).toBe(true);
+        expect(parsed.outbounds.some((o) => o.tag === '节点选择')).toBe(true);
+        expect(parsed.outbounds.some((o) => o.tag === '直连')).toBe(true);
         expect(parsed.route.rules.length).toBeGreaterThan(0);
         expect(parsed.route.final).toBeTruthy();
 

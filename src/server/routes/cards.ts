@@ -8,6 +8,8 @@ import {
   cardOriginSchema,
   catalogCategorySchema,
   matcherSchema,
+  policyGroupStarterTierSchema,
+  policyGroupTierSchema,
   stageSchema,
 } from '../../shared/schemas/card';
 import { purgeAllPublicationCaches } from '../cache/subscription-cache';
@@ -38,6 +40,11 @@ const createCardBodySchema = z.object({
   group: appCardGroupSchema,
   matchers: z.array(matcherSchema),
   hidden: z.boolean().optional(),
+  tier: policyGroupTierSchema.optional(),
+  parent: z.string().trim().min(1).max(120).optional(),
+  recommendedPools: z.array(z.string().trim().min(1)).optional(),
+  starterTiers: z.array(policyGroupStarterTierSchema).optional(),
+  description: z.string().trim().max(1000).optional(),
 });
 
 const updateCardBodySchema = z.object({
@@ -55,6 +62,11 @@ const updateCardBodySchema = z.object({
   group: appCardGroupSchema.optional(),
   matchers: z.array(matcherSchema).optional(),
   hidden: z.boolean().optional(),
+  tier: policyGroupTierSchema.nullish(),
+  parent: z.string().trim().min(1).max(120).nullish(),
+  recommendedPools: z.array(z.string().trim().min(1)).nullish(),
+  starterTiers: z.array(policyGroupStarterTierSchema).nullish(),
+  description: z.string().trim().max(1000).nullish(),
 });
 
 const forkCardBodySchema = z
@@ -73,6 +85,11 @@ const forkCardBodySchema = z
     group: appCardGroupSchema.optional(),
     matchers: z.array(matcherSchema).optional(),
     hidden: z.boolean().optional(),
+    tier: policyGroupTierSchema.optional(),
+    parent: z.string().trim().min(1).max(120).optional(),
+    recommendedPools: z.array(z.string().trim().min(1)).optional(),
+    starterTiers: z.array(policyGroupStarterTierSchema).optional(),
+    description: z.string().trim().max(1000).optional(),
   })
   .optional()
   .default({});

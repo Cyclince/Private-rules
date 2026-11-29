@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { diffSnapshot, listSnapshots, pinSnapshot, restoreSnapshot } from '../../application/snapshots';
+import { resolveSnapshotLocaleFromRequest } from '../../domain/snapshots';
 import { requireAuth } from '../../lib/auth';
 import { json } from '../../lib/response';
 import { AppError } from '../../shared/errors';
@@ -32,11 +33,13 @@ export const snapshotRoutes = new Hono<AppBindings>()
     if (c.get('authType') === 'telegram' && query.kind === 'settings') {
       throw new AppError('FORBIDDEN', 'Telegram 会话不允许读取设置或完整备份历史。');
     }
-    const snapshots = await listSnapshots(c.env, query.kind, query.objectId);
+    const locale = resolveSnapshotLocaleFromRequest(c.req.query('locale'), c.req.header('accept-language'));
+    const snapshots = await listSnapshots(c.env, query.kind, query.objectId, locale);
     return json({ snapshots });
   })
   .post('/api/snapshots/:id/restore', requireAuth, rejectTelegramWrite, async (c) => {
-    const result = await restoreSnapshot(c.env, c.req.param('id'));
+    const locale = resolveSnapshotLocaleFromRequest(c.req.query('locale'), c.req.header('accept-language'));
+    const result = await restoreSnapshot(c.env, c.req.param('id'), locale);
     if (result.kind === 'template') {
       await purgePublicationCacheForTemplate(c.env, result.objectId);
     } else if (result.kind === 'pool') {
@@ -68,7 +71,8 @@ export const snapshotRoutes = new Hono<AppBindings>()
     rejectTelegramWrite,
     validate('json', pinSnapshotBodySchema),
     async (c) => {
-      const snapshot = await pinSnapshot(c.env, c.req.param('id'), c.req.valid('json').pinned);
+      const locale = resolveSnapshotLocaleFromRequest(c.req.query('locale'), c.req.header('accept-language'));
+      const snapshot = await pinSnapshot(c.env, c.req.param('id'), c.req.valid('json').pinned, locale);
       return json({ snapshot });
     },
   )

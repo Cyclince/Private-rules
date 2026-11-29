@@ -134,8 +134,8 @@ describe('12 pure-function template linters (positive & negative cases)', () => 
     [reorderedCards[openaiIdx], reorderedCards[aiIdx]] = [reorderedCards[aiIdx], reorderedCards[openaiIdx]];
 
     const positive = checkReorderDiff({
-      body: { ...std, cards: reorderedCards },
-      previousCards: std.cards,
+      body: { ...std, cards: reorderedCards, manualCardOrder: true },
+      previousBody: std,
       cards: BUILTIN_CARDS,
     });
     expect(positive).toHaveLength(1);
@@ -380,6 +380,7 @@ describe('12 pure-function template linters (positive & negative cases)', () => 
     });
 
     const positiveBody = makeBaseBody({
+      manualCardOrder: true,
       cards: [
         { cardId: 'ai-services', enabled: true },
         { cardId: 'openai', enabled: true },
@@ -416,6 +417,7 @@ describe('12 pure-function template linters (positive & negative cases)', () => 
     });
     const derivedShadowing = checkSubsetAfterSuperset({
       body: makeBaseBody({
+        manualCardOrder: true,
         cards: [
           { cardId: 'cat-ai-all', enabled: true },
           { cardId: 'cat-claude', enabled: true },

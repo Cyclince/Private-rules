@@ -9,6 +9,7 @@ import {
 import { appCardSchema, type AppCard } from '../../shared/schemas/card';
 import type { UpdateNodePoolInput } from '../../shared/schemas/pool';
 import { nodePoolSchema, type NodePool } from '../../shared/schemas/template';
+import { getEnhancementModule, getModuleParamDescriptors, validateModuleParamsValue } from '../templates/modules';
 
 export const ORPHANED_OP_DEFAULT_REASON = '此项已不存在';
 
@@ -98,9 +99,10 @@ const MODULE_SET_PATHS = new Set([
   'conflictsWith',
   'conflictReasons',
   'supportedClients',
+  'params',
 ]);
 const MODULE_ARRAY_PATHS = new Set(['affects', 'conflictsWith', 'supportedClients']);
-const MODULE_OPTIONAL_SCALAR_PATHS = new Set(['conflictsWith', 'conflictReasons']);
+const MODULE_OPTIONAL_SCALAR_PATHS = new Set(['conflictsWith', 'conflictReasons', 'params']);
 
 const TEMPLATE_SET_PATHS = new Set([
   'name',
@@ -224,24 +226,46 @@ function validateResolvedBuiltin(kind: EditableBuiltinKind, resolved: Record<str
       return nodePoolSchema.safeParse(resolved);
     case 'card':
       return appCardSchema.safeParse(resolved);
-    case 'module':
-      return builtinModuleMetadataSchema.safeParse(resolved);
+    case 'module': {
+      const schemaRes = builtinModuleMetadataSchema.safeParse(resolved);
+      if (!schemaRes.success) return schemaRes;
+      const mod = typeof resolved.id === 'string' ? getEnhancementModule(resolved.id) : undefined;
+      if (mod) {
+        const paramRes = validateModuleParamsValue(mod.id, resolved.params, mod.paramsSchema);
+        if (!paramRes.ok) {
+          return {
+            success: false as const,
+            error: { issues: [{ path: ['params'], message: paramRes.message }] },
+          };
+        }
+      }
+      return schemaRes;
+    }
     case 'template':
       return builtinTemplateEditableSchema.safeParse(resolved);
   }
 }
+
+const FORBIDDEN_PATH_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function resolveParent(
   root: Record<string, unknown>,
   path: string,
 ): { parent: Record<string, unknown>; key: string } | null {
   const segments = path.split('.');
+  if (segments.some((seg) => !seg || FORBIDDEN_PATH_SEGMENTS.has(seg))) {
+    return null;
+  }
   let current: unknown = root;
   for (let i = 0; i < segments.length - 1; i += 1) {
     if (!current || typeof current !== 'object' || Array.isArray(current)) {
       return null;
     }
-    current = (current as Record<string, unknown>)[segments[i]];
+    const obj = current as Record<string, unknown>;
+    if (!Object.hasOwn(obj, segments[i])) {
+      return null;
+    }
+    current = obj[segments[i]];
   }
   if (!current || typeof current !== 'object' || Array.isArray(current)) {
     return null;
@@ -250,6 +274,84 @@ function resolveParent(
     parent: current as Record<string, unknown>,
     key: segments[segments.length - 1],
   };
+}
+
+function copyDeclaredModuleParams(moduleId: string, current: unknown): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  if (!current || typeof current !== 'object' || Array.isArray(current)) {
+    return result;
+  }
+  const allowed = new Set(getModuleParamDescriptors(moduleId).map((d) => d.field));
+  for (const key of Object.keys(current as Record<string, unknown>)) {
+    if (!FORBIDDEN_PATH_SEGMENTS.has(key) && allowed.has(key) && Object.hasOwn(current, key)) {
+      result[key] = structuredClone((current as Record<string, unknown>)[key]);
+    }
+  }
+  return result;
+}
+
+function applyModuleParamsCandidate(
+  resolved: Record<string, unknown>,
+  path: string,
+  mode: 'set' | 'remove',
+  value: unknown,
+): { ok: true } | { ok: false; message: string } {
+  const moduleId = typeof resolved.id === 'string' ? resolved.id : '';
+  const mod = moduleId ? getEnhancementModule(moduleId) : undefined;
+  const descriptors = getModuleParamDescriptors(moduleId);
+  const declaredFields = new Set(descriptors.map((d) => d.field));
+
+  if (path === 'params') {
+    if (mode === 'remove' || value === undefined || value === null) {
+      const check = validateModuleParamsValue(moduleId, undefined, mod?.paramsSchema);
+      if (!check.ok) return check;
+      delete resolved.params;
+      return { ok: true };
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return { ok: false, message: '模块参数必须是普通键值对象。' };
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      return { ok: false, message: '模块参数必须是普通键值对象。' };
+    }
+    const candidate: Record<string, unknown> = {};
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key !== 'string' || FORBIDDEN_PATH_SEGMENTS.has(key) || !declaredFields.has(key)) {
+        return { ok: false, message: `模块「${moduleId}」不支持参数「${String(key)}」。` };
+      }
+      candidate[key] = structuredClone((value as Record<string, unknown>)[key]);
+    }
+    const check = validateModuleParamsValue(moduleId, candidate, mod?.paramsSchema);
+    if (!check.ok) return check;
+    resolved.params = candidate;
+    return { ok: true };
+  }
+
+  // Must strictly be top-level `params.<declaredField>` — no nested paths or prototype keys.
+  const segments = path.split('.');
+  if (segments.length !== 2 || segments[0] !== 'params' || !segments[1]) {
+    return { ok: false, message: `字段「${path}」不存在或不支持修改，仅支持声明的一级模块参数。` };
+  }
+  const fieldKey = segments[1];
+  if (FORBIDDEN_PATH_SEGMENTS.has(fieldKey) || !declaredFields.has(fieldKey)) {
+    return { ok: false, message: `模块「${moduleId}」不支持参数「${fieldKey}」。` };
+  }
+
+  const candidate = copyDeclaredModuleParams(moduleId, resolved.params);
+  if (mode === 'remove' || value === undefined || value === null) {
+    if (mode === 'remove' && !Object.hasOwn(candidate, fieldKey)) {
+      return { ok: false, message: `字段「${path}」当前未设置或不可清空。` };
+    }
+    delete candidate[fieldKey];
+  } else {
+    candidate[fieldKey] = structuredClone(value);
+  }
+
+  const check = validateModuleParamsValue(moduleId, candidate, mod?.paramsSchema);
+  if (!check.ok) return check;
+  resolved.params = candidate;
+  return { ok: true };
 }
 
 /**
@@ -274,6 +376,16 @@ export function applyBuiltinEditOps<T extends EditableBuiltinObject>(
     };
 
     if (op.op === 'set') {
+      const isModuleParamOp = kind === 'module' && (op.path === 'params' || op.path.startsWith('params.'));
+      if (isModuleParamOp) {
+        const paramRes = applyModuleParamsCandidate(resolved, op.path, 'set', op.value);
+        if (!paramRes.ok) {
+          fail(paramRes.message);
+          continue;
+        }
+        opResults.push({ index, op, status: 'applied' });
+        continue;
+      }
       if (!setPaths.has(op.path)) {
         fail(`字段「${op.path}」不存在或不支持修改。`);
         continue;
@@ -325,6 +437,20 @@ export function applyBuiltinEditOps<T extends EditableBuiltinObject>(
     }
 
     if (op.op === 'remove') {
+      const isModuleParamOp = kind === 'module' && (op.path === 'params' || op.path.startsWith('params.'));
+      if (isModuleParamOp) {
+        if (op.index !== undefined || op.value !== undefined) {
+          fail(`字段「${op.path}」不支持按索引或值移除。`);
+          continue;
+        }
+        const paramRes = applyModuleParamsCandidate(resolved, op.path, 'remove', undefined);
+        if (!paramRes.ok) {
+          fail(paramRes.message);
+          continue;
+        }
+        opResults.push({ index, op, status: 'applied' });
+        continue;
+      }
       if (!arrayPaths.has(op.path) && !optionalPaths.has(op.path)) {
         fail(`字段「${op.path}」不存在或不支持移除。`);
         continue;

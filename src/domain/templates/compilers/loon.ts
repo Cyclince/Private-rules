@@ -11,14 +11,23 @@ import {
 import { recognizeGroupIcon } from '../icons';
 import { DEFAULT_HEALTH_CHECK, resolveTemplateCards, type ResolvedTemplateCard } from '../model';
 import { applyEnhancementModules } from '../modules';
-import { planRulesetReferences, type PlannedMatcherBinding, type PlannedProvider } from '../planner';
-import { getNormalizedBodyPools } from '../pools';
+import { formatPoolDisplayName } from '../naming';
 import {
+  planRulesetReferences,
+  resolveInlinePayloadsForProviders,
+  type PlannedMatcherBinding,
+  type PlannedProvider,
+} from '../planner';
+import { getNormalizedBodyPools } from '../pools';
+import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
+import {
+  emitPriorityInlinedProviderRules,
   evaluatePoolEmptyProtection,
   poolCompatibilityLocation,
   poolToNodeFilter,
   resolveStabilityPoolMembers,
   toSlotBindingMap,
+  type InlinePayloadConversionResult,
 } from './pool-helpers';
 import type { CompatibilityItem, CompiledConfigResult, CompileTemplateInput } from './types';
 
@@ -134,12 +143,6 @@ function isHttpUrl(value: string | undefined): value is string {
   if (!value) return false;
   const trimmed = sanitizeLoonScalar(value);
   return /^https?:\/\/\S+$/i.test(trimmed);
-}
-
-function toInlinePayloadsMap(payloads?: CompileTemplateInput['inlineRulePayloads']): Map<string, readonly string[]> {
-  if (!payloads) return new Map();
-  if (payloads instanceof Map) return new Map(payloads);
-  return new Map(Object.entries(payloads));
 }
 
 function allocateUniqueName(
@@ -343,29 +346,34 @@ function convertPayloadLineToLoonRule(
   behavior: RemoteRuleBehavior,
   policyName: string,
   appendNoResolve: boolean,
-): string | null {
+): InlinePayloadConversionResult {
   const line = sanitizeLoonScalar(rawLine);
-  if (!line || line.startsWith('#') || line.startsWith(';') || line.startsWith('//')) return null;
+  if (!line || line.startsWith('#') || line.startsWith(';') || line.startsWith('//')) {
+    return { kind: 'ignore' };
+  }
 
   if (!line.includes(',')) {
     if (behavior === 'domain') {
       const cleaned = sanitizeLoonRuleValue(line);
-      if (!cleaned) return null;
-      if (cleaned.startsWith('+.')) return `DOMAIN-SUFFIX,${cleaned.slice(2)},${policyName}`;
-      if (cleaned.startsWith('.')) return `DOMAIN-SUFFIX,${cleaned.slice(1)},${policyName}`;
-      return `DOMAIN,${cleaned},${policyName}`;
+      if (!cleaned) return { kind: 'ignore' };
+      if (cleaned.startsWith('+.')) return { kind: 'rule', line: `DOMAIN-SUFFIX,${cleaned.slice(2)},${policyName}` };
+      if (cleaned.startsWith('.')) return { kind: 'rule', line: `DOMAIN-SUFFIX,${cleaned.slice(1)},${policyName}` };
+      return { kind: 'rule', line: `DOMAIN,${cleaned},${policyName}` };
     }
     if (behavior === 'ipcidr') {
       const cleaned = sanitizeLoonRuleValue(line);
-      if (!cleaned) return null;
+      if (!cleaned) return { kind: 'ignore' };
       const type = cleaned.includes(':') ? 'IP-CIDR6' : 'IP-CIDR';
-      return appendNoResolve ? `${type},${cleaned},${policyName},no-resolve` : `${type},${cleaned},${policyName}`;
+      return {
+        kind: 'rule',
+        line: appendNoResolve ? `${type},${cleaned},${policyName},no-resolve` : `${type},${cleaned},${policyName}`,
+      };
     }
-    return null;
+    return { kind: 'unsupported', rawType: 'RAW', value: sanitizeLoonRuleValue(line) };
   }
 
   const parts = line.split(',').map((part) => part.trim());
-  if (parts.length < 2) return null;
+  if (parts.length < 2) return { kind: 'unsupported', rawType: 'RAW', value: sanitizeLoonRuleValue(line) };
   const rawType = parts[0]!.toUpperCase();
   const mappedType = rawType === 'DST-PORT' ? 'DEST-PORT' : rawType === 'NETWORK' ? 'PROTOCOL' : rawType;
   const allowed = new Set([
@@ -383,16 +391,23 @@ function convertPayloadLineToLoonRule(
     'PROCESS-NAME',
     'PROTOCOL',
   ]);
-  if (!allowed.has(mappedType)) return null;
+  if (!allowed.has(mappedType)) {
+    return { kind: 'unsupported', rawType, value: sanitizeLoonScalar(parts[1] ?? line) };
+  }
 
   const value = formatLoonRuleValue(mappedType, parts[1]!);
-  if (!value) return null;
+  if (!value) {
+    return { kind: 'unsupported', rawType, value: sanitizeLoonScalar(parts[1] ?? line) };
+  }
   const emittedType = mappedType === 'IP-CIDR' && value.includes(':') ? 'IP-CIDR6' : mappedType;
   const hasNoResolve =
     parts.some((p) => p.toLowerCase() === 'no-resolve') ||
     (appendNoResolve &&
       (emittedType === 'IP-CIDR' || emittedType === 'IP-CIDR6' || emittedType === 'IP-ASN' || emittedType === 'GEOIP'));
-  return hasNoResolve ? `${emittedType},${value},${policyName},no-resolve` : `${emittedType},${value},${policyName}`;
+  return {
+    kind: 'rule',
+    line: hasNoResolve ? `${emittedType},${value},${policyName},no-resolve` : `${emittedType},${value},${policyName}`,
+  };
 }
 
 function normalizeLoonRealIp(entry: string): string {
@@ -594,7 +609,6 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
 
   const body = resolved.body;
   const enabledCards = resolved.cards.filter((card) => card.enabled);
-  const inlinePayloads = toInlinePayloadsMap(input.inlineRulePayloads);
   const ipNoResolveEnabled = appliedModules.includes('ip-no-resolve');
 
   const hasExplicitPools = body.pools !== undefined;
@@ -632,7 +646,7 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
   }
 
   for (const pool of bodyPools) {
-    const original = pool.name;
+    const original = formatPoolDisplayName(pool, body.emojiPrefix);
     const sanitized = sanitizeLoonGroupName(original, pool.id);
     const unique = allocateUniqueName(
       sanitized,
@@ -654,14 +668,36 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
     declaredGroupNames.push(unique);
   }
 
-  // 3. Plan rulesets (Loon is local-first: remote rulesets before inline rules are marked inlineForPriority)
+  // 3. Plan rulesets from the effective emission order so local-first priority matches [Rule]
+  const orderedEmissions = orderTemplateRuleEmissions({
+    enabledCards,
+    body,
+    catalogIndex: input.catalogIndex,
+  });
+
+  const legacyPriorityCompat = usesLegacyRuleOrder(body, enabledCards);
   const plan = planRulesetReferences({
     cards: enabledCards,
     client: 'loon',
     catalogIndex: input.catalogIndex,
     rulesetBehaviors: input.rulesetBehaviors,
+    rulesetSlugs: legacyPriorityCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    orderedEmissions,
+    legacyInlinePriorityCompat: legacyPriorityCompat,
   });
+  const inlinePayloads = resolveInlinePayloadsForProviders(
+    plan.providers,
+    legacyPriorityCompat ? undefined : input.rulesetRules,
+    input.rulesetBehaviors,
+    input.inlineRulePayloads,
+    legacyPriorityCompat
+      ? undefined
+      : {
+          geositeRules: input.geositeRules,
+          remoteRules: input.remoteRules,
+        },
+  );
 
   for (const warning of plan.warnings) {
     if (warning.code === 'CATALOG_ENTRY_MISSING') {
@@ -1015,96 +1051,107 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
     localRules.push(appendNoResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
   };
 
-  for (const card of enabledCards) {
+  for (const { card, matcher, matcherIndex } of orderedEmissions) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
+    const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
-    card.effective.matchers.forEach((matcher, matcherIndex) => {
-      const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
+    if (matcher.kind === 'geoip') {
+      emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
+      continue;
+    }
 
-      if (matcher.kind === 'geoip') {
-        emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
-        return;
-      }
-
-      if (matcher.kind === 'inline') {
-        for (const cond of matcher.conditions) {
-          const line = compileLoonTopLevelCondition(cond, policyName, card.cardId, items, reportedProcessNameCards);
-          if (line) {
-            localRules.push(line);
-          } else {
-            skippedRules += 1;
-          }
-        }
-        return;
-      }
-
-      if (!binding) return;
-
-      for (const providerId of binding.providerIds) {
-        const provider = providerById.get(providerId);
-        if (!provider) continue;
-
-        const remoteUrl = getProviderRemoteUrl(provider);
-        const payload = inlinePayloads.get(providerId);
-        const appendNoResolve = provider.behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false);
-
-        if (binding.inlinedForPriority || provider.inlineForPriority) {
-          // Local-first client: inline this remote ruleset into [Rule] so it is evaluated BEFORE subsequent local rules.
-          if (payload && payload.length > 0) {
-            localRules.push(`# Inlined for priority: ${provider.id} -> ${policyName}`);
-            for (const rawLine of payload) {
-              const converted = convertPayloadLineToLoonRule(rawLine, provider.behavior, policyName, appendNoResolve);
-              if (converted) {
-                localRules.push(converted);
-              }
-            }
-          } else {
-            const urlHint = remoteUrl ? sanitizeLoonUrl(remoteUrl) : '未提供 URL';
-            localRules.push(`# [Inlined Remote Rule Required] ${provider.id} (${urlHint}) -> ${policyName}`);
-            if (!remoteUrl) {
-              items.push({
-                code: 'MISSING_RULESET_URL',
-                severity: 'warning',
-                message: `需内联的规则集 ${provider.id} 未提供内联规则内容或 baseUrl，已写入占位注释。`,
-                location: { cardId: card.cardId, providerId: provider.id },
-              });
-            }
-          }
-          if (!countedProviderIds.has(providerId)) {
-            countedProviderIds.add(providerId);
-            activeRuleProviders += 1;
-          }
-          continue;
-        }
-
-        if (!remoteUrl) {
-          items.push({
-            code: 'MISSING_RULESET_URL',
-            severity: 'warning',
-            message: `规则集 ${provider.id} 未提供 baseUrl，已跳过该 [Remote Rule] 条目。`,
-            location: { cardId: card.cardId, providerId: provider.id },
-          });
+    if (matcher.kind === 'inline') {
+      for (const cond of matcher.conditions) {
+        const line = compileLoonTopLevelCondition(cond, policyName, card.cardId, items, reportedProcessNameCards);
+        if (line) {
+          localRules.push(line);
+        } else {
           skippedRules += 1;
-          continue;
         }
+      }
+      continue;
+    }
 
-        const safeUrl = sanitizeLoonUrl(remoteUrl);
-        const dedupeEntry = `${safeUrl}|${policyName}`;
-        if (!emittedRemoteKeys.has(dedupeEntry)) {
-          emittedRemoteKeys.add(dedupeEntry);
-          const tag = sanitizeLoonGroupName(`${provider.id}-${card.cardId}`, provider.id);
-          remoteRuleLines.push(`${safeUrl}, policy=${policyName}, tag=${tag}, enabled=true`);
-        }
+    if (!binding) continue;
+
+    for (const providerId of binding.providerIds) {
+      const provider = providerById.get(providerId);
+      if (!provider) continue;
+
+      const remoteUrl = getProviderRemoteUrl(provider);
+      const payload = inlinePayloads.get(providerId);
+      const appendNoResolve = provider.behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false);
+
+      if (binding.inlinedForPriority || provider.inlineForPriority) {
+        skippedRules += emitPriorityInlinedProviderRules({
+          clientLabel: 'Loon',
+          cardId: card.cardId,
+          policyName,
+          provider,
+          payload,
+          remoteUrl,
+          placeholderPrefix: '[Inlined Remote Rule Required]',
+          sanitizeUrl: sanitizeLoonUrl,
+          convertLine: (rawLine) =>
+            convertPayloadLineToLoonRule(rawLine, provider.behavior, policyName, appendNoResolve),
+          outLines: localRules,
+          items,
+          legacyCompat: legacyPriorityCompat,
+          experimentalFullConfig,
+          hasRulesetContext:
+            input.rulesetRules !== undefined || input.geositeRules !== undefined || input.remoteRules !== undefined,
+          missingRulesetIds: input.missingRulesetIds,
+          deniedRulesetIds: input.deniedRulesetIds,
+          deniedGeositeNames: input.deniedGeositeNames,
+          deniedRemoteUrls: input.deniedRemoteUrls,
+        });
         if (!countedProviderIds.has(providerId)) {
           countedProviderIds.add(providerId);
           activeRuleProviders += 1;
         }
+        continue;
       }
-      if (binding.resolvedGeo?.geoip) {
-        emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
+
+      if (
+        !legacyPriorityCompat &&
+        provider.source.kind === 'ruleset' &&
+        input.missingRulesetIds?.has(provider.source.ruleSetId)
+      ) {
+        items.push({
+          code: 'MISSING_RULESET_SOURCE',
+          severity: 'warning',
+          message: `引用的本地规则集 ${provider.source.ruleSetId} 不存在或已停用。`,
+          location: { cardId: card.cardId, providerId: provider.id },
+        });
       }
-    });
+
+      if (!remoteUrl) {
+        items.push({
+          code: 'MISSING_RULESET_URL',
+          severity: 'warning',
+          message: `规则集 ${provider.id} 未提供 baseUrl，已跳过该 [Remote Rule] 条目。`,
+          location: { cardId: card.cardId, providerId: provider.id },
+        });
+        skippedRules += 1;
+        continue;
+      }
+
+      const safeUrl = sanitizeLoonUrl(remoteUrl);
+      const dedupeEntry = `${safeUrl}|${policyName}`;
+      if (!emittedRemoteKeys.has(dedupeEntry)) {
+        emittedRemoteKeys.add(dedupeEntry);
+        const tag = sanitizeLoonGroupName(`${provider.id}-${card.cardId}`, provider.id);
+        remoteRuleLines.push(`${safeUrl}, policy=${policyName}, tag=${tag}, enabled=true`);
+      }
+      if (!countedProviderIds.has(providerId)) {
+        countedProviderIds.add(providerId);
+        activeRuleProviders += 1;
+      }
+    }
+    if (binding.resolvedGeo?.geoip) {
+      emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
+    }
   }
 
   // 6. Resolve final catch-all policy

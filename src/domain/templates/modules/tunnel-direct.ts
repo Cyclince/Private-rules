@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { AppCard, Condition, PolicyRef } from '../../../shared/schemas/card';
 import type { ResolvedTemplate } from '../model';
+import { formatCardDisplayName } from '../naming';
 import { getStageOrder } from '../stages';
 import { requireModuleMetadata } from './metadata';
 import type { EnhancementModule } from './types';
@@ -74,7 +75,10 @@ export const tunnelDirectModule: EnhancementModule = {
     const card: AppCard = {
       id: TUNNEL_DIRECT_CARD_ID,
       slug: TUNNEL_DIRECT_CARD_ID,
-      name: '🔗 局域网与内网穿透直连',
+      name: formatCardDisplayName(TUNNEL_DIRECT_CARD_ID, '🔗 局域网与内网穿透直连', next.body.emojiPrefix, {
+        icon: 'lan',
+        category: 'infrastructure',
+      }),
       icon: 'lan',
       category: 'infrastructure',
       stage: 'pre-direct',

@@ -10,7 +10,7 @@ import {
 import { appCards, builtinEdits, nodePools, publications, templates } from '../../data/schema';
 import { applyBuiltinEditOps } from '../../domain/builtin-edits';
 import { id, slugify } from '../../domain/rules/slug';
-import { diffSnapshotObjects } from '../../domain/snapshots';
+import { diffSnapshotObjects, encodeStructuredSummary } from '../../domain/snapshots';
 import { applyOverlay } from '../../domain/templates/overlay';
 import { resolvePoolsFromRefs, serializeTemplateBodyForStorage } from '../../domain/templates/pools';
 import { AppError } from '../../shared/errors';
@@ -661,7 +661,7 @@ export async function importBackupWithMetadata(
           objectId: tpl.templateId,
           createdAt: tpl.createdAt,
           reason: 'import',
-          summary: '备份导入',
+          summary: encodeStructuredSummary({ key: 'imported' }),
           bodyJson: tpl.storedResolvedBodyJson,
           parsedBody: tpl.parsedResolvedBody,
           pinned: 0,
@@ -1030,7 +1030,7 @@ export async function importBackupWithMetadata(
       objectId: 'backup',
       createdAt: timestamp,
       reason: 'before-restore-backup',
-      summary: options.beforeRestoreSummary ?? '恢复备份前自动保存',
+      summary: options.beforeRestoreSummary ?? encodeStructuredSummary({ key: 'beforeRestoreBackup' }),
       body: JSON.stringify(preImportBackup),
       pinned: 0,
     }),
@@ -1045,7 +1045,7 @@ export async function importBackupWithMetadata(
           objectId: existingTpl.id,
           createdAt: timestamp,
           reason: 'before-restore-backup',
-          summary: '恢复备份前自动保存',
+          summary: encodeStructuredSummary({ key: 'beforeRestoreBackup' }),
           body: serializeTemplateBodyForStorage(resolved, { slug: existingTpl.slug }),
           pinned: 0,
         }),

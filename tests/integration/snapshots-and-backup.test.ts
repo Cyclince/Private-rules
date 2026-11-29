@@ -328,7 +328,11 @@ function runSnapshotsAndBackupSuite(
         starterTier: 'light',
       });
       const templateId = created.template.id;
-      const directBody = { ...created.template.baseBody, final: { kind: 'builtin' as const, id: 'DIRECT' as const } };
+      const directBody = {
+        ...created.template.baseBody,
+        modules: [],
+        final: { kind: 'builtin' as const, id: 'DIRECT' as const },
+      };
       await updateTemplate(env, templateId, { baseBody: directBody, note: 'direct-snap' });
       const snapsAfterDirect = await listSnapshots(env, 'template', templateId);
       const pinnedSnapId = snapsAfterDirect[0].id;
@@ -425,7 +429,7 @@ function runSnapshotsAndBackupSuite(
 
       // 4. Modify template (final -> REJECT) AND push >100 new snapshots -> pinned output is UNCHANGED and oldSnap is NEVER pruned
       await updateTemplate(env, templateId, {
-        baseBody: { ...created.template.baseBody, final: { kind: 'builtin', id: 'REJECT' } },
+        baseBody: { ...created.template.baseBody, modules: [], final: { kind: 'builtin', id: 'REJECT' } },
         note: 'switch-to-reject',
       });
       const pinnedRes2 = await app.request(`${ORIGIN}/p/${pubSlug}/mihomo.yaml`, {}, env);
@@ -437,7 +441,7 @@ function runSnapshotsAndBackupSuite(
           kind: 'template',
           objectId: templateId,
           reason: 'save',
-          body: { ...created.template.baseBody, final: { kind: 'builtin', id: 'REJECT' } },
+          body: { ...created.template.baseBody, modules: [], final: { kind: 'builtin', id: 'REJECT' } },
           summary: `flood-${i}`,
         });
       }
@@ -779,7 +783,7 @@ function runSnapshotsAndBackupSuite(
         starterTier: 'light',
       });
       await updateTemplate(cachedEnv, tplBefore.template.id, {
-        baseBody: { ...tplBefore.template.baseBody, final: { kind: 'builtin', id: 'DIRECT' } },
+        baseBody: { ...tplBefore.template.baseBody, modules: [], final: { kind: 'builtin', id: 'DIRECT' } },
         note: 'snap-before',
       });
       const snapBeforeId = (await listSnapshots(cachedEnv, 'template', tplBefore.template.id))[0].id;
@@ -792,7 +796,7 @@ function runSnapshotsAndBackupSuite(
         access: 'public',
       });
       await updateTemplate(cachedEnv, tplBefore.template.id, {
-        baseBody: { ...tplBefore.template.baseBody, final: { kind: 'builtin', id: 'REJECT' } },
+        baseBody: { ...tplBefore.template.baseBody, modules: [], final: { kind: 'builtin', id: 'REJECT' } },
         note: 'snap-live-reject',
       });
 
@@ -1102,6 +1106,7 @@ function runSnapshotsAndBackupSuite(
       const beta3TplId = `tpl-beta3-${name}`;
       const beta3Body = {
         ...tplBaseline.template.baseBody,
+        modules: [],
         final: { kind: 'builtin' as const, id: 'DIRECT' as const },
       };
       const beta3ImportRes = await adminFetch('/api/backup', {
@@ -1161,7 +1166,11 @@ function runSnapshotsAndBackupSuite(
       });
       const tplA = await createTemplate(env, { name: 'Tpl A', slug: `empty-a-${name}`, starterTier: 'light' });
       const tplB = await createTemplate(env, { name: 'Tpl B', slug: `empty-b-${name}`, starterTier: 'light' });
-      const oldBodyA = { ...tplA.template.baseBody, final: { kind: 'builtin' as const, id: 'DIRECT' as const } };
+      const oldBodyA = {
+        ...tplA.template.baseBody,
+        modules: [],
+        final: { kind: 'builtin' as const, id: 'DIRECT' as const },
+      };
       await updateTemplate(env, tplA.template.id, { baseBody: oldBodyA, note: 'a-old-direct' });
       const oldSnapAId = (await listSnapshots(env, 'template', tplA.template.id))[0].id;
 

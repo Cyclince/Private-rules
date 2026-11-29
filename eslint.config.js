@@ -28,6 +28,7 @@ export const LINTED = [
   'scripts/bundle-size.ts',
   'scripts/check-catalog-upstream.ts',
   'scripts/check-contrast.ts',
+  'scripts/check-geo-names.ts',
   'scripts/fetch-app-icons.ts',
   'scripts/generate-zh-tw.ts',
   'tests/shared/**/*.ts',

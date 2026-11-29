@@ -26,10 +26,12 @@ import type { Env } from '../../types';
 import { loadEffectiveBuiltinModules } from '../builtin-edits';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
-import { now } from '../rulesets';
+import { isRulesetAuthorizedForAccess, now } from '../rulesets';
 import { normalizeTemplateSnapshotBody } from '../snapshots';
 import {
-  collectReferencedRulesetIds,
+  buildRulesetCompileInputs,
+  collectReferencedSources,
+  doesRemoteSourceMatchUrl,
   loadCachedIconPackEntries,
   loadTemplateRulesetContext,
   SUPPORTED_COMPILER_CLIENTS,
@@ -535,11 +537,8 @@ export async function createPublication(
   const created = await repos.publications.findById(pubId);
   if (!created) throw new AppError('INTERNAL', '创建发布配置失败。');
 
-  const [{ resolvedBody }, cards, catalogIndex] = await Promise.all([
-    loadResolvedBodyForPublication(env, template, created),
-    loadCardLookup(env),
-    loadCatalogIndexMap(env),
-  ]);
+  const { resolvedBody } = await loadResolvedBodyForPublication(env, template, created);
+  const [cards, catalogIndex] = await Promise.all([loadCardLookup(env, resolvedBody), loadCatalogIndexMap(env)]);
   const lint = lintTemplate({ body: resolvedBody, cards, clients: uniqueClients, catalogIndex });
 
   return {
@@ -622,11 +621,8 @@ export async function updatePublication(
   const updated = await repos.publications.findById(existing.id);
   if (!updated) throw new AppError('PUBLICATION_NOT_FOUND', '发布配置不存在。');
 
-  const [{ resolvedBody }, cards, catalogIndex] = await Promise.all([
-    loadResolvedBodyForPublication(env, template, updated),
-    loadCardLookup(env),
-    loadCatalogIndexMap(env),
-  ]);
+  const { resolvedBody } = await loadResolvedBodyForPublication(env, template, updated);
+  const [cards, catalogIndex] = await Promise.all([loadCardLookup(env, resolvedBody), loadCatalogIndexMap(env)]);
   const lint = lintTemplate({ body: resolvedBody, cards, clients: nextClients, catalogIndex });
 
   return {
@@ -773,13 +769,13 @@ export async function resolvePublicationDelivery(
     return { status: 'not_found', message: '关联模板不存在。' };
   }
 
-  const [{ version: templateVersion, generatedAt, resolvedBody }, bindingRows, cards, customCardTimestamps] =
+  const [{ version: templateVersion, generatedAt, resolvedBody }, bindingRows, customCardTimestamps] =
     await Promise.all([
       loadResolvedBodyForPublication(env, template, publication),
       repos.nodeBindings.listByPublication(publication.id),
-      loadCardLookup(env),
       repos.cards.listUpdatedTimestamps(),
     ]);
+  const cards = await loadCardLookup(env, resolvedBody);
 
   // Defense-in-depth: never serve a public publication that has node bindings (design §14).
   if (params.access === 'public' && bindingRows.length > 0) {
@@ -799,19 +795,57 @@ export async function resolvePublicationDelivery(
     .join('\n');
   const bindingsVersion = await sha256Short(bindingsMaterial || 'no-bindings');
 
-  // Referenced rulesets + custom cards timestamps
-  const referencedRulesetIds = collectReferencedRulesetIds(resolvedBody, cards);
+  // Referenced rulesets + cached GeoSite/remote sources + custom cards timestamps
+  const [settings, allBuiltinEdits, catalogIndex, { modules: effectiveModules }] = await Promise.all([
+    repos.settings.getAll(),
+    repos.builtinEdits.listAll(),
+    loadCatalogIndexMap(env),
+    loadEffectiveBuiltinModules(env),
+  ]);
+  const referencedSources = collectReferencedSources(resolvedBody, cards, catalogIndex, {
+    client,
+    moduleRegistry: effectiveModules,
+  });
   const rulesetStampParts: string[] = [];
-  for (const ruleSetId of referencedRulesetIds) {
+  for (const ruleSetId of referencedSources.rulesetIds) {
     const row = (await repos.rulesets.findById(ruleSetId)) ?? (await repos.rulesets.findBySlug(ruleSetId));
-    rulesetStampParts.push(`${ruleSetId}:${row?.updatedAt ?? 'missing'}`);
+    rulesetStampParts.push(
+      row
+        ? `${ruleSetId}:${row.updatedAt}:${row.enabled}:${row.publicLinksEnabled}:${row.tokenLinksEnabled}:${row.slug}:${isRulesetAuthorizedForAccess(row, params.access) ? 'ok' : 'denied'}`
+        : `${ruleSetId}:missing`,
+    );
+  }
+  const sourceStampParts: string[] = [];
+  if (referencedSources.geositeNames.length > 0 || referencedSources.remoteUrls.length > 0) {
+    const [allRulesets, allSources] = await Promise.all([repos.rulesets.listAll(), repos.sources.listAll()]);
+    const catById = new Map(allRulesets.map((r) => [r.id, r]));
+    const geoSet = new Set(referencedSources.geositeNames);
+    const mirrorUrl = settings.githubMirrorUrl || '';
+    for (const s of allSources) {
+      const geoMatch = s.sourceType === 'geosite' && s.geositeName && geoSet.has(s.geositeName.trim().toLowerCase());
+      const urlMatch =
+        s.sourceType === 'url' &&
+        referencedSources.remoteUrls.some((remoteUrl) => doesRemoteSourceMatchUrl(s, remoteUrl, mirrorUrl));
+      if (!geoMatch && !urlMatch) continue;
+      const cat = catById.get(s.categoryId);
+      sourceStampParts.push(
+        `src:${s.id}:${s.enabled}:${s.url.trim()}:${s.lastSyncedAt ?? ''}:${s.lastStatus}:${s.lastCount}:${cat ? `${cat.updatedAt}:${cat.enabled}:${cat.publicLinksEnabled}:${cat.tokenLinksEnabled}:${cat.slug}:${isRulesetAuthorizedForAccess(cat, params.access) ? 'ok' : 'denied'}` : 'missing'}`,
+      );
+    }
+    for (const geoName of referencedSources.geositeNames) {
+      const fallback = allRulesets.find((r) => r.slug.toLowerCase() === `geosite-${geoName}`);
+      if (fallback) {
+        sourceStampParts.push(
+          `geosite-cat:${fallback.id}:${fallback.updatedAt}:${fallback.enabled}:${fallback.publicLinksEnabled}:${fallback.tokenLinksEnabled}:${fallback.slug}:${isRulesetAuthorizedForAccess(fallback, params.access) ? 'ok' : 'denied'}`,
+        );
+      }
+    }
   }
   const cardStampMap = new Map(customCardTimestamps.map((c) => [c.id, c.updatedAt]));
   const usedCardStamps = resolvedBody.cards
     .filter((ref) => ref.enabled && cardStampMap.has(ref.cardId))
     .map((ref) => `${ref.cardId}:${cardStampMap.get(ref.cardId)}`);
 
-  const [settings, allBuiltinEdits] = await Promise.all([repos.settings.getAll(), repos.builtinEdits.listAll()]);
   const builtinEditStamps = allBuiltinEdits.map((e) => `${e.kind}:${e.key}:${e.updatedAt}`);
   const depsMaterial = [
     params.baseUrl,
@@ -823,6 +857,7 @@ export async function resolvePublicationDelivery(
     ...builtinEditStamps,
     ...usedCardStamps,
     ...rulesetStampParts,
+    ...sourceStampParts,
   ].join('|');
   const depsVersion = await sha256Short(depsMaterial);
   const tokenHash = params.access === 'token' && params.token ? await sha256Short(params.token) : 'public';
@@ -926,13 +961,18 @@ export async function compilePublicationDelivery(
   }
 
   const [cards, catalogIndex, iconPack, settings, { modules: effectiveModules }] = await Promise.all([
-    loadCardLookup(env),
+    loadCardLookup(env, delivery.resolvedBody),
     loadCatalogIndexMap(env),
     loadCachedIconPackEntries(env),
     createRepositories(env.DB).settings.getAll(),
     loadEffectiveBuiltinModules(env),
   ]);
-  const rulesetCtx = await loadTemplateRulesetContext(env, delivery.resolvedBody, cards);
+  const rulesetCtx = await loadTemplateRulesetContext(env, delivery.resolvedBody, cards, {
+    access: delivery.cacheIdentity.access,
+    catalogIndex,
+    client: delivery.client,
+    moduleRegistry: effectiveModules,
+  });
 
   return compileTemplate(delivery.client, {
     body: delivery.resolvedBody,
@@ -941,7 +981,7 @@ export async function compilePublicationDelivery(
     generatedAt: delivery.generatedAt ?? delivery.template.updatedAt,
     output: delivery.output,
     catalogIndex,
-    rulesetBehaviors: rulesetCtx.rulesetBehaviors,
+    ...buildRulesetCompileInputs(rulesetCtx),
     baseUrl,
     slotBindings,
     iconPack,

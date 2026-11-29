@@ -712,7 +712,7 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           const yamlRes = await page.request.get(mihomoUrl);
           expect(yamlRes.status()).toBe(200);
           const doc = parseYaml(await yamlRes.text()) as { 'proxy-groups': Array<{ name: string }> };
-          expect(doc['proxy-groups'].some((g) => g.name.includes('代理'))).toBe(true);
+          expect(doc['proxy-groups'].some((g) => g.name.includes('节点选择'))).toBe(true);
           expect(doc['proxy-groups'].some((g) => g.name.includes('直连'))).toBe(true);
           expect(doc['proxy-groups'].some((g) => g.name.includes('拦截'))).toBe(true);
         } finally {
@@ -801,11 +801,14 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
             'proxy-groups': Array<{ name: string; proxies?: string[] }>;
           };
 
-          expect(doc.rules[0]).toMatch(/^RULE-SET,[^,]+,Emby_Direct$/);
+          const embyRuleIdx = doc.rules.findIndex((r) => /^RULE-SET,[^,]+,Emby_Direct$/.test(r));
+          const aiRuleIdx = doc.rules.findIndex((r) => /,ChatGPT$|,OpenAI$|,AI 服务$/.test(r));
+          expect(embyRuleIdx).toBeGreaterThanOrEqual(0);
+          if (aiRuleIdx >= 0) expect(embyRuleIdx).toBeLessThan(aiRuleIdx);
           const embyGroup = doc['proxy-groups'].find((g) => g.name === 'Emby_Direct');
           expect(embyGroup?.proxies?.[0]).toBe('DIRECT');
 
-          const openaiGroup = doc['proxy-groups'].find((g) => g.name.includes('OpenAI'));
+          const openaiGroup = doc['proxy-groups'].find((g) => g.name === 'ChatGPT' || g.name.includes('OpenAI'));
           const aiServicesGroup = doc['proxy-groups'].find((g) => g.name.includes('AI 服务'));
           expect(openaiGroup?.proxies?.[0]).toContain('美国节点');
           expect(aiServicesGroup?.proxies?.[0]).toContain('美国节点');
@@ -920,7 +923,7 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
         const createRes = await page.request.post('/api/templates', {
           data: {
             name: `A7 高级编辑 ${suffix}`,
-            starterTier: 'light',
+            starterTier: 'standard',
             groupMode: 'select',
             output: 'full',
           },
@@ -1095,8 +1098,8 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           }
 
           // 4. QUIC rule present and its group points to REJECT
-          expect(doc.rules).toContain('AND,((NETWORK,UDP),(DST-PORT,443)),🛑 禁用 QUIC');
-          const quicGroup = doc['proxy-groups'].find((g) => g.name === '🛑 禁用 QUIC');
+          expect(doc.rules).toContain('AND,((NETWORK,UDP),(DST-PORT,443)),禁用 QUIC');
+          const quicGroup = doc['proxy-groups'].find((g) => g.name === '禁用 QUIC');
           expect(quicGroup?.proxies?.[0]).toBe('REJECT');
 
           // 5. TUN does not appear

@@ -1,6 +1,7 @@
 import type { ResolvedGeoSources } from '../../../builtin/geo-sources';
 import type { OutputProfile, TemplateClientId } from '../../../shared/clients';
 import type { CatalogEntry, RemoteRuleBehavior } from '../../../shared/schemas/card';
+import type { RuleType } from '../../../shared/schemas/rule';
 import type { TemplateBody } from '../../../shared/schemas/template';
 import type { NodeParseReport, ParsedNode } from '../../nodes/parse';
 import type { IconPackEntry } from '../icons';
@@ -27,6 +28,9 @@ export type CompatibilityItemCode =
   | 'STALE_NODE_SNAPSHOT'
   | 'SKIPPED_UNSUPPORTED_NODES'
   | 'MISSING_RULESET_URL'
+  | 'MISSING_RULESET_SOURCE'
+  | 'RULESET_ACCESS_DENIED'
+  | 'INLINE_PAYLOAD_UNAVAILABLE'
   | 'CATALOG_ENTRY_MISSING'
   | 'MISSING_CARD_REFERENCE'
   | 'MISSING_REGION_REFERENCE'
@@ -109,6 +113,14 @@ export type CompiledNodeSlotBinding =
       expiresAt?: string;
     };
 
+export type RulesetSourceRuleEntry = {
+  type: RuleType;
+  value: string;
+  options?: {
+    noResolve?: boolean;
+  };
+};
+
 export type CompileTemplateInput = {
   /** Resolved or raw template body. */
   body: TemplateBody;
@@ -124,6 +136,22 @@ export type CompileTemplateInput = {
   catalogIndex?: ReadonlyMap<string, CatalogEntry> | readonly CatalogEntry[];
   /** Optional per-ruleset behavior breakdown (`domain` / `classical` / `ipcidr` counts). */
   rulesetBehaviors?: ReadonlyMap<string, Partial<Record<RemoteRuleBehavior, number>>>;
+  /** Optional local DB ruleset rules keyed by ruleset ID/slug (used for priority inlining). */
+  rulesetRules?: ReadonlyMap<string, readonly RulesetSourceRuleEntry[]>;
+  /** Optional cached GeoSite rules keyed by lowercase GeoSite name (used for priority inlining). */
+  geositeRules?: ReadonlyMap<string, readonly RulesetSourceRuleEntry[]>;
+  /** Optional cached remote/catalog source rules keyed by normalized source URL (used for priority inlining). */
+  remoteRules?: ReadonlyMap<string, readonly RulesetSourceRuleEntry[]>;
+  /** Optional map of ruleset ID -> slug used when emitting self-hosted ruleset URLs. */
+  rulesetSlugs?: ReadonlyMap<string, string>;
+  /** Optional set of referenced ruleset IDs missing or disabled in storage. */
+  missingRulesetIds?: ReadonlySet<string>;
+  /** Optional set of referenced ruleset IDs denied by publication access policy. */
+  deniedRulesetIds?: ReadonlySet<string>;
+  /** Optional set of referenced GeoSite names whose cached source is denied by publication access policy. */
+  deniedGeositeNames?: ReadonlySet<string>;
+  /** Optional set of referenced remote/catalog URLs whose cached source is denied by publication access policy. */
+  deniedRemoteUrls?: ReadonlySet<string>;
   /** Optional inline rule payloads keyed by planned provider ID (e.g. for `type: inline` rule-providers). */
   inlineRulePayloads?: ReadonlyMap<string, readonly string[]> | Readonly<Record<string, readonly string[]>>;
   /** Optional base URL for self-hosted rulesets / converted GeoSite endpoints. */

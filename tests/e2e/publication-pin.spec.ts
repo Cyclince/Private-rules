@@ -50,7 +50,10 @@ test.describe('B4-P1a-fix2 Group D: PublicationFormDialog preserves snapshot & l
 
       // Capture snapshot with DIRECT (frozen target), then advance template to REJECT
       const directRes = await page.request.patch(`/api/templates/${templateId}`, {
-        data: { baseBody: { ...baseBody, final: { kind: 'builtin', id: 'DIRECT' } }, note: 'freeze-direct' },
+        data: {
+          baseBody: { ...baseBody, modules: [], final: { kind: 'builtin', id: 'DIRECT' } },
+          note: 'freeze-direct',
+        },
         headers: JSON_HEADERS,
       });
       expect(directRes.status()).toBe(200);
@@ -61,7 +64,10 @@ test.describe('B4-P1a-fix2 Group D: PublicationFormDialog preserves snapshot & l
       const frozenSnapId = snapshots[0].id;
 
       const rejectRes = await page.request.patch(`/api/templates/${templateId}`, {
-        data: { baseBody: { ...baseBody, final: { kind: 'builtin', id: 'REJECT' } }, note: 'live-reject' },
+        data: {
+          baseBody: { ...baseBody, modules: [], final: { kind: 'builtin', id: 'REJECT' } },
+          note: 'live-reject',
+        },
         headers: JSON_HEADERS,
       });
       expect(rejectRes.status()).toBe(200);
@@ -133,7 +139,7 @@ test.describe('B4-P1a-fix2 Group D: PublicationFormDialog preserves snapshot & l
       const legacyTplId = `tpl-leg-${suffix}`;
       const legacyPubId = `pub-leg-${suffix}`;
       const legacyPubSlug = `pin-legacy-b-${suffix}`;
-      const legacyDirectBody = { ...baseBody, final: { kind: 'builtin', id: 'DIRECT' } };
+      const legacyDirectBody = { ...baseBody, modules: [], final: { kind: 'builtin', id: 'DIRECT' } };
 
       const importLegacyRes = await page.request.put('/api/backup', {
         data: {
@@ -167,7 +173,10 @@ test.describe('B4-P1a-fix2 Group D: PublicationFormDialog preserves snapshot & l
 
       // Modify live legacy template to REJECT -> pinnedVersion=1 publication MUST stay frozen on DIRECT
       const liveUpdateLegacy = await page.request.patch(`/api/templates/${legacyTplId}`, {
-        data: { baseBody: { ...baseBody, final: { kind: 'builtin', id: 'REJECT' } }, note: 'post-import-reject' },
+        data: {
+          baseBody: { ...baseBody, modules: [], final: { kind: 'builtin', id: 'REJECT' } },
+          note: 'post-import-reject',
+        },
         headers: JSON_HEADERS,
       });
       expect(liveUpdateLegacy.status()).toBe(200);

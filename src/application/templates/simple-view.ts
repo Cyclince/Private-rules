@@ -131,6 +131,7 @@ export type SimpleTemplateView = {
   nodes: SimpleTemplateNodesView;
   outputs: SimpleTemplateOutputItem[];
   ruleTokenConfigured: boolean;
+  groupModeNotice?: string;
 };
 
 export type SimpleTemplateViewOptions = {
@@ -241,7 +242,7 @@ async function assembleSimpleTemplateView(
   const repos = createRepositories(env.DB);
   const [cards, { pools: effectiveBuiltinPools }, { modules: effectiveBuiltinModules }, allRulesets, allPublications] =
     await Promise.all([
-      loadCardLookup(env),
+      loadCardLookup(env, resolvedBody),
       loadEffectiveBuiltinPools(env),
       loadEffectiveBuiltinModules(env),
       repos.rulesets.listAll(),
@@ -504,6 +505,9 @@ async function assembleSimpleTemplateView(
     },
     outputs,
     ruleTokenConfigured: Boolean(env.RULE_TOKEN),
+    ...(resolvedBody.groupMode === 'fallback' && routing.groupModeNotice
+      ? { groupModeNotice: routing.groupModeNotice }
+      : {}),
   };
 }
 
@@ -549,7 +553,7 @@ export async function patchSimpleTemplateView(
     allRulesets,
     allPublications,
   ] = await Promise.all([
-    loadCardLookup(env),
+    loadCardLookup(env, currentResolved),
     loadEffectiveBuiltinCards(env),
     loadEffectiveBuiltinPools(env),
     loadEffectiveBuiltinModules(env),
@@ -856,7 +860,7 @@ export async function patchSimpleTemplateView(
     objectId: existing.id,
     reason: 'save',
     body: dualWrittenBody,
-    summary: input.note?.trim() || summarizeChangedFields(changedFields),
+    summary: input.note?.trim() || { key: 'changedFields', fields: changedFields },
     createdAt: timestamp,
   });
 

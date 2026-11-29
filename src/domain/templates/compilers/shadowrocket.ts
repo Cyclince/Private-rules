@@ -10,8 +10,10 @@ import {
 } from '../capabilities';
 import { DEFAULT_HEALTH_CHECK, resolveTemplateCards, type ResolvedTemplateCard } from '../model';
 import { applyEnhancementModules } from '../modules';
+import { formatPoolDisplayName } from '../naming';
 import { planRulesetReferences, type PlannedMatcherBinding, type PlannedProvider } from '../planner';
 import { getNormalizedBodyPools } from '../pools';
+import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
 import {
   evaluatePoolEmptyProtection,
   poolCompatibilityLocation,
@@ -477,7 +479,7 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
   }
 
   for (const pool of bodyPools) {
-    const original = pool.name;
+    const original = formatPoolDisplayName(pool, body.emojiPrefix);
     const sanitized = sanitizeShadowrocketGroupName(original, pool.id);
     const unique = allocateUniqueName(
       sanitized,
@@ -707,12 +709,15 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
   }
 
   // 4. Plan and compile [Rule] in strict top-to-bottom order
+  const legacyCompat = usesLegacyRuleOrder(body, enabledCards);
   const plan = planRulesetReferences({
     cards: enabledCards,
     client: 'shadowrocket',
     catalogIndex: input.catalogIndex,
     rulesetBehaviors: input.rulesetBehaviors,
+    rulesetSlugs: legacyCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    legacyInlinePriorityCompat: legacyCompat,
   });
 
   for (const warning of plan.warnings) {
@@ -775,55 +780,58 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
     rules.push(appendNoResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
   };
 
-  for (const card of enabledCards) {
+  const orderedEmissions = orderTemplateRuleEmissions({
+    enabledCards,
+    body,
+    catalogIndex: input.catalogIndex,
+  });
+
+  for (const { card, matcher, matcherIndex } of orderedEmissions) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
+    const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
-    card.effective.matchers.forEach((matcher, matcherIndex) => {
-      const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
+    if (matcher.kind === 'geoip') {
+      emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
+      continue;
+    }
 
-      if (matcher.kind === 'geoip') {
-        emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
-        return;
-      }
-
-      if (matcher.kind === 'inline') {
-        for (const cond of matcher.conditions) {
-          const line = compileShadowrocketTopLevelCondition(cond, policyName, card.cardId, items);
-          if (line) {
-            rules.push(line);
-          } else {
-            skippedRules += 1;
-          }
-        }
-        return;
-      }
-
-      if (!binding) return;
-      for (const providerId of binding.providerIds) {
-        const provider = providerById.get(providerId);
-        if (!provider) continue;
-        const remoteUrl = getProviderRemoteUrl(provider);
-        if (!remoteUrl) {
-          items.push({
-            code: 'MISSING_RULESET_URL',
-            severity: 'warning',
-            message: `规则集 ${provider.id} 未提供 baseUrl，已跳过该 RULE-SET 引用。`,
-            location: { cardId: card.cardId, providerId: provider.id },
-          });
+    if (matcher.kind === 'inline') {
+      for (const cond of matcher.conditions) {
+        const line = compileShadowrocketTopLevelCondition(cond, policyName, card.cardId, items);
+        if (line) {
+          rules.push(line);
+        } else {
           skippedRules += 1;
-          continue;
         }
-        if (!countedProviderIds.has(providerId)) {
-          countedProviderIds.add(providerId);
-          activeRuleProviders += 1;
-        }
-        rules.push(`RULE-SET,${sanitizeShadowrocketUrl(remoteUrl)},${policyName}`);
       }
-      if (binding.resolvedGeo?.geoip) {
-        emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
+      continue;
+    }
+
+    if (!binding) continue;
+    for (const providerId of binding.providerIds) {
+      const provider = providerById.get(providerId);
+      if (!provider) continue;
+      const remoteUrl = getProviderRemoteUrl(provider);
+      if (!remoteUrl) {
+        items.push({
+          code: 'MISSING_RULESET_URL',
+          severity: 'warning',
+          message: `规则集 ${provider.id} 未提供 baseUrl，已跳过该 RULE-SET 引用。`,
+          location: { cardId: card.cardId, providerId: provider.id },
+        });
+        skippedRules += 1;
+        continue;
       }
-    });
+      if (!countedProviderIds.has(providerId)) {
+        countedProviderIds.add(providerId);
+        activeRuleProviders += 1;
+      }
+      rules.push(`RULE-SET,${sanitizeShadowrocketUrl(remoteUrl)},${policyName}`);
+    }
+    if (binding.resolvedGeo?.geoip) {
+      emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
+    }
   }
 
   // 5. Final catch-all policy

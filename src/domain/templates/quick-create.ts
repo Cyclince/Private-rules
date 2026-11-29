@@ -130,8 +130,10 @@ export const WIZARD_SCENARIO_MAP = new Map<WizardScenarioId, WizardScenarioDefin
 export const ALWAYS_ENABLED_CARD_IDS: readonly string[] = [
   'auto-select',
   'proxy-select',
+  'direct-select',
+  'reject-select',
+  'foreign-domain-fallback',
   'gfw-proxy',
-  'proxy-ip',
   'non-standard-ports',
   'speedtest',
   'final-fallback',
@@ -139,41 +141,93 @@ export const ALWAYS_ENABLED_CARD_IDS: readonly string[] = [
 
 /** Canonical 7-layer stage order of all built-in cards. */
 export const CANONICAL_BUILTIN_CARD_ORDER: readonly string[] = [
-  // Hidden core hubs
-  'auto-select',
-  'proxy-select',
-  // Stage 1: pre-direct
+  // Stage 1: pre-direct (base direct/reject hubs first, then pre-direct matchers)
   'direct-select',
+  'reject-select',
   'lan-direct',
   'custom-direct',
+  'apple-push',
+  'iptv',
+  'gaming-download',
+  'pt-tracker',
   'ad-block',
-  // Stage 2: app
+  'tracker-block',
+  // Stage 2: app (L2 before parent L1)
   'openai',
+  'claude',
+  'gemini',
+  'copilot',
+  'grok',
+  'perplexity',
   'ai-services',
+  'ai-cn',
   'telegram',
-  'twitter',
   'discord',
+  'whatsapp',
+  'line',
+  'zoom',
+  'messaging',
+  'twitter',
+  'facebook-instagram',
+  'reddit',
+  'tiktok',
+  'social-media',
   'youtube',
   'netflix',
   'disney-plus',
+  'hbo-max',
+  'prime-video',
+  'apple-tvplus',
+  'twitch',
+  'bahamut',
+  'tvb',
   'bilibili-hkmt',
   'spotify',
-  'tiktok',
+  'apple-music',
+  'emby',
+  'foreign-media',
+  'steam',
+  'epic',
+  'playstation',
+  'xbox',
+  'nintendo',
+  'gaming-platforms',
   'github',
+  'gitlab',
+  'docker-hub',
+  'npm',
+  'huggingface',
+  'containers',
+  'developer-services',
+  'google-scholar',
+  'scholar',
+  'onedrive',
+  'dropbox',
+  'notion',
+  'foreign-netdisk',
   'google-fcm',
   'google',
+  'icloud',
   'apple',
-  'onedrive',
   'microsoft',
-  'steam',
-  'gaming-platforms',
+  'paypal',
+  'stripe',
+  'amazon',
+  'ebay',
+  'ecommerce',
+  'binance',
+  'cryptocurrency',
   'speedtest',
   // Stage 3: proxy-fallback
+  'proxy-select',
+  'auto-select',
+  'foreign-domain-fallback',
   'gfw-proxy',
-  // Stage 4: ip
+  // Stage 4: legacy ip
   'proxy-ip',
   // Stage 5: domestic
   'domestic-direct',
+  'domestic-cdn',
   // Stage 6: port
   'non-standard-ports',
   // Stage 7: final
@@ -781,27 +835,56 @@ export function buildQuickCreateTemplateBody(
       matchers: [{ kind: 'ruleset', ruleSetId: rs.rulesetId, updateIntervalSec: 1800 }],
     }));
 
+    const simplePoolOnlyCandidates = (baseCard: AppCard | undefined): PolicyRef[] => {
+      if (!baseCard)
+        return [
+          { kind: 'card', cardId: 'proxy-select' },
+          { kind: 'card', cardId: 'auto-select' },
+        ];
+      const filtered = baseCard.group.candidates.filter(
+        (ref) => ref.kind !== 'region' && (ref.kind !== 'pool' || ref.poolId === allAutoPool.id),
+      );
+      return filtered.length > 0
+        ? dedupePolicyRefs(filtered)
+        : [
+            { kind: 'card', cardId: 'proxy-select' },
+            { kind: 'card', cardId: 'auto-select' },
+            { kind: 'pool', poolId: allAutoPool.id },
+          ];
+    };
+
+    const makeSimpleCardRef = (cardId: string): TemplateCardRef => {
+      const baseCard = builtinCardMap.get(cardId);
+      const candidates = simplePoolOnlyCandidates(baseCard);
+      const changed = !baseCard || JSON.stringify(candidates) !== JSON.stringify(baseCard.group.candidates);
+      return changed ? { cardId, enabled: true, overrides: { group: { candidates } } } : { cardId, enabled: true };
+    };
+
     const cards: TemplateCardRef[] = [
+      { cardId: 'direct-select', enabled: true },
+      { cardId: 'reject-select', enabled: true },
+      ...generatedCards.map((card): TemplateCardRef => ({ cardId: card.id, enabled: true })),
+      makeSimpleCardRef('ai-services'),
+      makeSimpleCardRef('foreign-media'),
+      makeSimpleCardRef('apple'),
+      makeSimpleCardRef('google'),
       {
         cardId: 'proxy-select',
         enabled: true,
         overrides: {
-          name: '🚀 代理',
           group: {
             type: 'select',
             candidates: dedupePolicyRefs([
               { kind: 'pool', poolId: allAutoPool.id },
+              { kind: 'card', cardId: 'auto-select' },
               ...slotRefs,
               { kind: 'builtin', id: 'DIRECT' },
             ]),
           },
         },
       },
-      { cardId: 'direct-select', enabled: true },
-      ...generatedCards.map((card): TemplateCardRef => ({ cardId: card.id, enabled: true })),
-      { cardId: 'lan-direct', enabled: true },
-      { cardId: 'ad-block', enabled: true, overrides: { name: '🚫 拦截' } },
-      { cardId: 'domestic-direct', enabled: true },
+      { cardId: 'auto-select', enabled: true },
+      makeSimpleCardRef('final-fallback'),
     ];
 
     const wizardMeta: TemplateBody['wizardMeta'] = {
@@ -829,10 +912,12 @@ export function buildQuickCreateTemplateBody(
       pools: [structuredClone(allAutoPool)],
       regionGroups: [],
       complexity: 'simple',
+      cardLibrary: 'v2',
+      emojiPrefix: false,
       cards,
       groupMode: 'select',
       combineMode,
-      final: { kind: 'card', cardId: 'proxy-select' },
+      final: { kind: 'card', cardId: 'final-fallback' },
       output: 'full',
       modules: buildDefaultModulesForComplexity('simple', input.moduleRegistry),
       wizardMeta,
@@ -1107,6 +1192,8 @@ export function buildQuickCreateTemplateBody(
     pools,
     regionGroups,
     complexity,
+    cardLibrary: 'v2',
+    emojiPrefix: false,
     cards,
     groupMode: 'select',
     combineMode,

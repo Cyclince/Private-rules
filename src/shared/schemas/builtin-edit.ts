@@ -26,6 +26,7 @@ export const builtinModuleMetadataSchema = z.object({
   conflictsWith: z.array(z.string().trim().min(1)).optional(),
   conflictReasons: z.record(z.string().trim().min(1), z.string().trim().min(1)).optional(),
   supportedClients: z.array(templateClientIdSchema).min(1),
+  params: z.record(z.string(), z.unknown()).optional(),
 });
 export type BuiltinModuleMetadataRecord = z.output<typeof builtinModuleMetadataSchema>;
 

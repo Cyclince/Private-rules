@@ -1,5 +1,13 @@
 import type { AppCard, PolicyRef } from '../shared/schemas/card';
+import type { TemplateBody } from '../shared/schemas/template';
 import { DEFAULT_HEALTH_CHECK } from '../domain/templates/model';
+import {
+  BUILTIN_POLICY_GROUPS,
+  BUILTIN_POLICY_GROUP_MAP,
+  LEGACY_CARD_ID_MAP,
+  getBuiltinPolicyGroup,
+  resolvePolicyGroupIds,
+} from './policy-groups';
 
 const CORE_REGION_CANDIDATES: PolicyRef[] = [
   { kind: 'region', regionGroupId: 'region-hk' },
@@ -46,7 +54,7 @@ const HKMT_CANDIDATES: PolicyRef[] = [
  * Every card references only GeoSite / GeoIP / built-in catalog IDs / inline
  * port rules; no third-party rule content is bundled.
  */
-export const BUILTIN_CARDS: readonly AppCard[] = [
+const LEGACY_STARTER_CARDS: readonly AppCard[] = [
   // ---- Hidden / Core Routing Hubs ----
   {
     id: 'auto-select',
@@ -575,10 +583,72 @@ export const BUILTIN_CARDS: readonly AppCard[] = [
   },
 ];
 
+const LEGACY_STARTER_CARD_IDS = new Set(LEGACY_STARTER_CARDS.map((card) => card.id));
+
+const ENRICHED_LEGACY_CARDS: readonly AppCard[] = LEGACY_STARTER_CARDS.map((card) => {
+  const catalogCard = BUILTIN_POLICY_GROUP_MAP.get(card.id);
+  if (!catalogCard) return card;
+  return {
+    ...card,
+    ...(catalogCard.tier ? { tier: catalogCard.tier } : {}),
+    ...(catalogCard.parent ? { parent: catalogCard.parent } : {}),
+    ...(catalogCard.recommendedPools ? { recommendedPools: [...catalogCard.recommendedPools] } : {}),
+    ...(catalogCard.starterTiers ? { starterTiers: [...catalogCard.starterTiers] } : {}),
+    ...(catalogCard.description ? { description: catalogCard.description } : {}),
+  };
+});
+
+/** Frozen beta.3 built-in card definitions kept exclusively for backward-compatible compilation of saved beta.3 templates. */
+export const LEGACY_BETA3_CARDS: readonly AppCard[] = ENRICHED_LEGACY_CARDS;
+export const LEGACY_BETA3_CARD_MAP: ReadonlyMap<string, AppCard> = new Map(
+  LEGACY_BETA3_CARDS.map((card) => [card.id, card]),
+);
+
+const LEGACY_PROXY_IP_CARD: AppCard = ENRICHED_LEGACY_CARDS.find((card) => card.id === 'proxy-ip')!;
+
+/**
+ * Full v2 built-in policy group registry (all 83 groups from `docs/policy-groups-catalog.md`
+ * plus legacy compatibility card `proxy-ip` referenced by saved beta.3 templates).
+ */
+export const BUILTIN_CARDS: readonly AppCard[] = [...BUILTIN_POLICY_GROUPS, LEGACY_PROXY_IP_CARD];
+
+/**
+ * Detects whether a template body resolves built-in cards through the legacy beta.3
+ * catalog (`LEGACY_BETA3_CARD_MAP`).
+ *
+ * Separates three concerns:
+ * 1. Explicit storage choice (`body.cardLibrary`: `'legacy'` | `'v2'`)
+ * 2. New library selection: any *enabled* built-in card outside `LEGACY_STARTER_CARD_IDS`
+ *    (user/custom cards and disabled refs keep the legacy catalog)
+ * 3. Naming switch (`body.emojiPrefix`): does not force a card-library switch on legacy bodies
+ *    unless explicitly created under `'v2'` (`cardLibrary === 'v2'`).
+ */
+export function usesLegacyBeta3Cards(body: Pick<TemplateBody, 'cards' | 'emojiPrefix' | 'cardLibrary'>): boolean {
+  if (body.cardLibrary === 'v2') return false;
+  if (body.cardLibrary === 'legacy') return true;
+  for (const ref of body.cards) {
+    if (!ref.enabled || ref.cardId.startsWith('module-')) continue;
+    // Enabled G2-only built-in card switches template to the new policy library;
+    // custom user cards (not in BUILTIN_POLICY_GROUP_MAP) and disabled refs do not.
+    if (BUILTIN_POLICY_GROUP_MAP.has(ref.cardId) && !LEGACY_STARTER_CARD_IDS.has(ref.cardId)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export {
+  BUILTIN_POLICY_GROUPS,
+  BUILTIN_POLICY_GROUP_MAP,
+  LEGACY_CARD_ID_MAP,
+  getBuiltinPolicyGroup,
+  resolvePolicyGroupIds,
+};
+
 const BUILTIN_CARD_MAP = new Map<string, AppCard>(BUILTIN_CARDS.map((card) => [card.id, card]));
 
 export function getBuiltinCard(id: string): AppCard | undefined {
-  return BUILTIN_CARD_MAP.get(id);
+  return BUILTIN_CARD_MAP.get(id) ?? getBuiltinPolicyGroup(id);
 }
 
 export function getBuiltinCardMap(): ReadonlyMap<string, AppCard> {

@@ -1,7 +1,12 @@
 import type { BuiltinModuleMetadataRecord, BuiltinTemplateEditable } from '../shared/schemas/builtin-edit';
 import type { AppCard } from '../shared/schemas/card';
 import type { NodePool, TemplateRecord } from '../shared/schemas/template';
-import { ENHANCEMENT_MODULES, type EnhancementModule } from '../domain/templates/modules';
+import {
+  ENHANCEMENT_MODULES,
+  getDefaultModuleParams,
+  type EnhancementModule,
+  type ModuleCompileContext,
+} from '../domain/templates/modules';
 import { BUILTIN_CARDS } from './cards';
 import { BUILTIN_POOL_ENTRIES, BUILTIN_POOL_PREFIX, type BuiltinPoolEntry } from './pools';
 import { BUILTIN_TEMPLATES, buildComplexityStarterTemplate } from './templates';
@@ -64,6 +69,7 @@ export function getRegisteredBuiltinModule(id: string): EnhancementModule | unde
 
 /** Extracts JSON-serializable editable metadata from a runtime `EnhancementModule`. */
 export function toBuiltinModuleMetadata(mod: EnhancementModule): BuiltinModuleMetadataRecord {
+  const defaultParams = getDefaultModuleParams(mod.id);
   return structuredClone({
     id: mod.id,
     name: mod.name,
@@ -77,14 +83,34 @@ export function toBuiltinModuleMetadata(mod: EnhancementModule): BuiltinModuleMe
     ...(mod.conflictsWith ? { conflictsWith: [...mod.conflictsWith] } : {}),
     ...(mod.conflictReasons ? { conflictReasons: { ...mod.conflictReasons } } : {}),
     supportedClients: [...mod.supportedClients],
+    ...(defaultParams ? { params: defaultParams } : {}),
   });
 }
 
-/** Applies edited metadata back onto a runtime `EnhancementModule` without dropping its apply hooks. */
+/** Applies edited metadata (including edited default params) back onto a runtime `EnhancementModule`. */
 export function mergeModuleWithMetadata(
   mod: EnhancementModule,
   metadata: BuiltinModuleMetadataRecord,
 ): EnhancementModule {
+  const runtimeDefaults = getDefaultModuleParams(mod.id);
+  const mergedDefaults =
+    runtimeDefaults || metadata.params
+      ? {
+          ...(runtimeDefaults ?? {}),
+          ...(metadata.params ?? {}),
+        }
+      : undefined;
+  const mergeCtx = (ctx: ModuleCompileContext): ModuleCompileContext =>
+    mergedDefaults
+      ? {
+          ...ctx,
+          params: {
+            ...mergedDefaults,
+            ...(ctx.params ?? {}),
+          },
+        }
+      : ctx;
+
   return {
     ...mod,
     name: metadata.name,
@@ -98,6 +124,8 @@ export function mergeModuleWithMetadata(
     conflictsWith: metadata.conflictsWith ? [...metadata.conflictsWith] : undefined,
     conflictReasons: metadata.conflictReasons ? { ...metadata.conflictReasons } : undefined,
     supportedClients: [...metadata.supportedClients],
+    apply: (template, ctx) => mod.apply(template, mergeCtx(ctx)),
+    ...(mod.onDisabled ? { onDisabled: (template, ctx) => mod.onDisabled!(template, mergeCtx(ctx)) } : {}),
   };
 }
 

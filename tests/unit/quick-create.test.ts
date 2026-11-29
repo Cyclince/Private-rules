@@ -323,14 +323,18 @@ describe('M2a quick-create pure domain logic', () => {
       expect(body.pools?.map((p) => p.id)).toEqual(['pool-all-auto']);
       expect(body.pools?.[0]?.hidden).toBe(true);
       expect(body.cards.map((c) => c.cardId)).toEqual([
-        'proxy-select',
         'direct-select',
+        'reject-select',
         'c-direct',
         'c-reject',
         'c-proxy',
-        'lan-direct',
-        'ad-block',
-        'domestic-direct',
+        'ai-services',
+        'foreign-media',
+        'apple',
+        'google',
+        'proxy-select',
+        'auto-select',
+        'final-fallback',
       ]);
 
       expect(body.modules.filter((m) => m.enabled)).toEqual([
@@ -340,7 +344,7 @@ describe('M2a quick-create pure domain logic', () => {
       ]);
       expect(validateModuleCombination(body.modules).ok).toBe(true);
 
-      // Compiles cleanly in mihomo with strictly 3 visible groups and user rulesets before lan/ad/cn
+      // Compiles cleanly in mihomo with 9 core policy groups (+ dns leak final) and user rulesets before app groups
       const allCards: AppCard[] = [...BUILTIN_CARDS, ...generatedCards];
       const compiled = compileMihomo({
         body,
@@ -360,22 +364,34 @@ describe('M2a quick-create pure domain logic', () => {
       const doc = parseYaml(compiled.content) as Record<string, unknown>;
       const proxyGroups = doc['proxy-groups'] as Array<Record<string, unknown>>;
       const visibleGroups = proxyGroups.filter((g) => g.hidden !== true);
-      expect(visibleGroups.map((g) => g.name)).toEqual(['🚀 代理', '🎯 直连', '🚫 拦截']);
+      expect(visibleGroups.map((g) => g.name)).toEqual([
+        '直连',
+        '拦截',
+        'Emby_Direct',
+        'Ad_Reject',
+        'Work_Proxy',
+        'AI 服务',
+        '国外媒体',
+        'Apple 服务',
+        'Google 服务',
+        '节点选择',
+        '自动选择',
+        '漏网之鱼',
+        '防泄漏兜底',
+      ]);
 
       const rules = doc.rules as string[];
       const embyIdx = rules.findIndex((r) => r.includes('rs-direct'));
       const rejectIdx = rules.findIndex((r) => r.includes('rs-reject'));
       const workIdx = rules.findIndex((r) => r.includes('rs-proxy'));
-      const lanIdx = rules.findIndex((r) => r.includes('private'));
-      const adIdx = rules.findIndex((r) => r.includes('category-ads-all'));
-      const cnIdx = rules.findIndex((r) => r.includes('geosite-cn'));
+      const aiIdx = rules.findIndex((r) => r.includes('category-ai'));
+      const appleIdx = rules.findIndex((r) => r.includes('geosite-apple'));
       expect(embyIdx).toBe(0);
       expect(rejectIdx).toBeGreaterThan(embyIdx);
       expect(workIdx).toBeGreaterThan(rejectIdx);
-      expect(lanIdx).toBeGreaterThan(workIdx);
-      expect(adIdx).toBeGreaterThan(lanIdx);
-      expect(cnIdx).toBeGreaterThan(adIdx);
-      expect(rules[rules.length - 1]).toBe('MATCH,🔒 防泄漏兜底');
+      expect(aiIdx).toBeGreaterThan(workIdx);
+      expect(appleIdx).toBeGreaterThan(workIdx);
+      expect(rules[rules.length - 1]).toBe('MATCH,防泄漏兜底');
     });
 
     it('generates pro complexity with region + trait + provider + stability pools and conflict-free tierDefaults modules', () => {

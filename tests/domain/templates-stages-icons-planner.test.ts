@@ -448,9 +448,13 @@ describe('ruleset reference planner (deduplication & client strategies)', () => 
 
   it('marks remote providers preceding inline rules as inlineForPriority on Loon and Quantumult X', () => {
     const heavy = buildStarterTemplate('heavy');
-    const resolved = resolveTemplateCards(heavy.baseBody, BUILTIN_CARDS);
+    const heavyWithCustomDirect = {
+      ...structuredClone(heavy.baseBody),
+      cards: [{ cardId: 'custom-direct', enabled: true }, ...heavy.baseBody.cards],
+    };
+    const resolved = resolveTemplateCards(heavyWithCustomDirect, BUILTIN_CARDS);
 
-    // Heavy template has `custom-direct` (catalog remote) BEFORE `non-standard-ports` (inline rule)
+    // `custom-direct` (catalog remote in pro-ext) precedes `non-standard-ports` (inline port rule)
     const loonPlan = planRulesetReferences({
       cards: resolved.cards,
       client: 'loon',

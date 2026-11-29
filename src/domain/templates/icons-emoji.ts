@@ -319,6 +319,16 @@ function extractMatcherText(matchers: readonly Matcher[] | undefined): string {
   return parts.join(' ');
 }
 
+const REGION_EXTRA_ICON_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  KR: ['Korea'],
+  GB: ['United Kingdom', 'UK'],
+};
+
+function regionPackAliases(def: NonNullable<ReturnType<typeof getRegionDefinition>>): readonly string[] {
+  const extra = REGION_EXTRA_ICON_ALIASES[def.code] ?? [];
+  return [...extra, def.nameEn, def.code, def.nameZh];
+}
+
 /**
  * Recognizes a strategy group's emoji, semantic key, and candidate pack aliases
  * without pulling external icon-pack matching tables (safe for lightweight UI paths).
@@ -332,12 +342,12 @@ export function recognizeGroupEmoji(input: IconRecognitionInput): EmojiRecogniti
     if (service) return { key: service.key, packAliases: service.packAliases };
     if (input.region) {
       const def = getRegionDefinition(input.region);
-      if (def) return { key: def.code.toLowerCase(), packAliases: [def.nameEn, def.code, def.nameZh] };
+      if (def) return { key: def.code.toLowerCase(), packAliases: regionPackAliases(def) };
     }
     const detectedRegions = detectNodeRegions(input.name);
     if (detectedRegions.length > 0) {
       const def = getRegionDefinition(detectedRegions[0]);
-      if (def) return { key: def.code.toLowerCase(), packAliases: [def.nameEn, def.code, def.nameZh] };
+      if (def) return { key: def.code.toLowerCase(), packAliases: regionPackAliases(def) };
     }
     const role = ROLE_ICON_RULES.find((rule) => rule.pattern.test(combinedName));
     if (role) return { key: role.key, packAliases: role.packAliases };
@@ -379,7 +389,7 @@ export function recognizeGroupEmoji(input: IconRecognitionInput): EmojiRecogniti
         key: regionDef.code.toLowerCase(),
         emoji: regionDef.flag,
         source: 'region',
-        packAliases: [regionDef.nameEn, regionDef.code, regionDef.nameZh],
+        packAliases: regionPackAliases(regionDef),
       };
     }
   }
@@ -404,7 +414,7 @@ export function recognizeGroupEmoji(input: IconRecognitionInput): EmojiRecogniti
         key: regionDef.code.toLowerCase(),
         emoji: regionDef.flag,
         source: 'region',
-        packAliases: [regionDef.nameEn, regionDef.code, regionDef.nameZh],
+        packAliases: regionPackAliases(regionDef),
       };
     }
   }

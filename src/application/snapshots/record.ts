@@ -1,6 +1,12 @@
 import { createRepositories } from '../../data/repositories';
 import { id } from '../../domain/rules/slug';
-import { planSnapshotPrune } from '../../domain/snapshots';
+import {
+  encodeStructuredSummary,
+  formatSnapshotSummary,
+  planSnapshotPrune,
+  type SnapshotLocale,
+  type StructuredSnapshotSummary,
+} from '../../domain/snapshots';
 import { AppError } from '../../shared/errors';
 import type { SnapshotKind, SnapshotReason, SnapshotRecord } from '../../shared/schemas/snapshot';
 import type { Env } from '../../types';
@@ -11,14 +17,21 @@ export type RecordSnapshotInput = {
   objectId: string;
   reason: SnapshotReason;
   body: unknown;
-  summary?: string;
+  summary?: string | StructuredSnapshotSummary;
   createdAt?: string;
   pinned?: boolean;
   pruneNow?: Date | string | number;
+  locale?: SnapshotLocale;
 };
 
 function serializeSnapshotBody(body: unknown): string {
   return typeof body === 'string' ? body : JSON.stringify(body ?? {});
+}
+
+function serializeSnapshotSummary(summary?: string | StructuredSnapshotSummary): string {
+  if (!summary) return '';
+  if (typeof summary === 'string') return summary;
+  return encodeStructuredSummary(summary);
 }
 
 /**
@@ -48,7 +61,7 @@ export async function recordSnapshot(env: Env, input: RecordSnapshotInput): Prom
   const snapshotId = id('snap');
   const createdAt = input.createdAt ?? now();
   const bodyJson = serializeSnapshotBody(input.body);
-  const summary = input.summary ?? '';
+  const summary = serializeSnapshotSummary(input.summary);
   const pinned = input.pinned ? 1 : 0;
 
   await repos.snapshots.insert({
@@ -72,5 +85,8 @@ export async function recordSnapshot(env: Env, input: RecordSnapshotInput): Prom
       objectId: input.objectId,
     });
   }
-  return created;
+  return {
+    ...created,
+    summary: formatSnapshotSummary(created.summary, input.locale ?? 'zh-CN'),
+  };
 }

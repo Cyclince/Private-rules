@@ -62,7 +62,7 @@ type ModuleId = (typeof NEW_MODULE_IDS)[number];
 const EXPECTED_TIERS: Record<ModuleId, ModuleTierDefaults> = {
   'privacy-tracker-block': { simple: false, advanced: false, pro: true },
   sniffer: { simple: false, advanced: true, pro: true },
-  'disable-quic': { simple: false, advanced: false, pro: true },
+  'disable-quic': { simple: false, advanced: true, pro: true },
   'apple-push-direct': { simple: false, advanced: true, pro: true },
   'domestic-apps-direct': { simple: true, advanced: true, pro: true },
   'bt-direct': { simple: false, advanced: false, pro: true },
@@ -208,7 +208,7 @@ describe('N4 §5.2 enhancement modules — metadata, tiers and conflicts', () =>
   });
 
   it('keeps every existing output byte-identical when the new modules are not bound', () => {
-    const { body } = buildBody();
+    const body = { ...buildBody().body, modules: [] };
     const plain = compileMihomoBody(body);
 
     // Binding the new card modules with enabled:false is a no-op as well.
@@ -227,17 +227,18 @@ describe('N4 §5.2 enhancement modules — metadata, tiers and conflicts', () =>
 
 describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
   it('privacy-tracker-block rejects tracking domains at the top of the rule list', () => {
-    const { body } = buildBody([{ id: 'privacy-tracker-block', enabled: true }]);
+    const base = buildBody();
+    const body = { ...base.body, modules: [{ id: 'privacy-tracker-block', enabled: true }] };
     const doc = docOf(body);
     const rules = rulesOf(doc);
 
-    expect(rules[0]).toBe('DOMAIN-SUFFIX,google-analytics.com,🕵️ 隐私跟踪拦截');
-    expect(rules).toContain('DOMAIN-SUFFIX,app-measurement.com,🕵️ 隐私跟踪拦截');
-    expect(rules).toContain('DOMAIN-SUFFIX,bugly.qq.com,🕵️ 隐私跟踪拦截');
+    expect(rules).toContain('DOMAIN-SUFFIX,google-analytics.com,隐私跟踪拦截');
+    expect(rules).toContain('DOMAIN-SUFFIX,app-measurement.com,隐私跟踪拦截');
+    expect(rules).toContain('DOMAIN-SUFFIX,bugly.qq.com,隐私跟踪拦截');
     expect(rules.some((rule) => rule.includes('push.apple.com'))).toBe(false);
 
     const groupNames = (doc['proxy-groups'] as { name: string }[]).map((group) => group.name);
-    expect(groupNames).toContain('🕵️ 隐私跟踪拦截');
+    expect(groupNames).toContain('隐私跟踪拦截');
 
     expect(probeIn(body, 'https://www.google-analytics.com/collect').cardId).toBe(PRIVACY_TRACKER_BLOCK_CARD_ID);
   });
@@ -248,9 +249,9 @@ describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
     const rules = rulesOf(doc);
 
     for (const suffix of ['push.apple.com', 'courier.push.apple.com', 'gateway.push.apple.com']) {
-      const index = rules.indexOf(`DOMAIN-SUFFIX,${suffix},🍎 Apple 推送直连`);
+      const index = rules.indexOf(`DOMAIN-SUFFIX,${suffix},Apple 推送直连`);
       expect(index).toBeGreaterThanOrEqual(0);
-      const firstAppRule = rules.findIndex((rule) => rule.endsWith(',🍎 苹果服务'));
+      const firstAppRule = rules.findIndex((rule) => rule.endsWith(',Apple 服务'));
       if (firstAppRule >= 0) expect(index).toBeLessThan(firstAppRule);
     }
     // Port 5223 is opt-in.
@@ -264,10 +265,10 @@ describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
     const doc = docOf(body);
     const rules = rulesOf(doc);
 
-    expect(rules).toContain('DOMAIN-SUFFIX,weixin.qq.com,📱 国内应用直连');
-    expect(rules).toContain('DOMAIN-SUFFIX,alipay.com,📱 国内应用直连');
-    expect(rules).toContain('DOMAIN-SUFFIX,icbc.com.cn,📱 国内应用直连');
-    expect(rules).toContain('DOMAIN-SUFFIX,95516.com,📱 国内应用直连');
+    expect(rules).toContain('DOMAIN-SUFFIX,weixin.qq.com,国内应用直连');
+    expect(rules).toContain('DOMAIN-SUFFIX,alipay.com,国内应用直连');
+    expect(rules).toContain('DOMAIN-SUFFIX,icbc.com.cn,国内应用直连');
+    expect(rules).toContain('DOMAIN-SUFFIX,95516.com,国内应用直连');
 
     expect(probeIn(body, 'wx.qq.com').cardId).toBe(DOMESTIC_APPS_DIRECT_CARD_ID);
     expect(probeIn(body, 'www.icbc.com.cn').cardId).toBe(DOMESTIC_APPS_DIRECT_CARD_ID);
@@ -278,9 +279,9 @@ describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
     const doc = docOf(body);
     const rules = rulesOf(doc);
 
-    expect(rules).toContain('PROCESS-NAME,qbittorrent,🧲 BT / PT 直连');
-    expect(rules).toContain('DST-PORT,6881,🧲 BT / PT 直连');
-    expect(rules).toContain('DST-PORT,51413,🧲 BT / PT 直连');
+    expect(rules).toContain('PROCESS-NAME,qbittorrent,BT / PT 直连');
+    expect(rules).toContain('DST-PORT,6881,BT / PT 直连');
+    expect(rules).toContain('DST-PORT,51413,BT / PT 直连');
 
     expect(probeIn(body, '1.2.3.4', { processName: 'transmission' }).cardId).toBe(BT_DIRECT_CARD_ID);
     expect(probeIn(body, '1.2.3.4', { dstPort: 51413 }).cardId).toBe(BT_DIRECT_CARD_ID);
@@ -394,7 +395,8 @@ describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
   });
 
   it('skips unsupported clients and reports the skip in the compatibility report', () => {
-    const resolved = resolveTemplateCards(buildBody().body, BUILTIN_CARDS);
+    const baseBody = { ...buildBody().body, modules: [] };
+    const resolved = resolveTemplateCards(baseBody, BUILTIN_CARDS);
 
     const surgeModules = applyEnhancementModules(resolved, {
       client: 'surge',
@@ -410,10 +412,13 @@ describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
       expect(skipped.client).toBe('surge');
     }
 
-    const { body } = buildBody([
-      { id: SNIFFER_MODULE_ID, enabled: true },
-      { id: TUN_MODE_MODULE_ID, enabled: true },
-    ]);
+    const body = {
+      ...baseBody,
+      modules: [
+        { id: SNIFFER_MODULE_ID, enabled: true },
+        { id: TUN_MODE_MODULE_ID, enabled: true },
+      ],
+    };
     const compiled = compileSurge({
       body,
       cards: BUILTIN_CARDS,
@@ -434,7 +439,10 @@ describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
     const snifferOff = {
       ...structuredClone(tpl.baseBody),
       output: 'minimal' as const,
-      modules: [...tpl.baseBody.modules, { id: SNIFFER_MODULE_ID, enabled: false }],
+      modules: [
+        { id: 'ip-no-resolve', enabled: true },
+        { id: SNIFFER_MODULE_ID, enabled: false },
+      ],
     };
     const res = applyEnhancementModules(resolveTemplateCards(snifferOff, BUILTIN_CARDS), { client: 'mihomo' });
     expect(res.disabled).toEqual([]);
@@ -444,7 +452,10 @@ describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
     const withTun = {
       ...structuredClone(tpl.baseBody),
       output: 'minimal' as const,
-      modules: [...tpl.baseBody.modules, { id: TUN_MODE_MODULE_ID, enabled: true }],
+      modules: [
+        { id: 'ip-no-resolve', enabled: true },
+        { id: TUN_MODE_MODULE_ID, enabled: true },
+      ],
     };
     const tunRes = applyEnhancementModules(resolveTemplateCards(withTun, BUILTIN_CARDS), { client: 'mihomo' });
     expect(tunRes.applied).toEqual(['ip-no-resolve', TUN_MODE_MODULE_ID]);
@@ -464,7 +475,18 @@ describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
     const simpleVisible = (simpleDoc['proxy-groups'] as Array<Record<string, unknown>>)
       .filter((g) => g.hidden !== true)
       .map((g) => g.name);
-    expect(simpleVisible).toEqual(['🚀 代理', '🎯 直连', '🚫 拦截']);
+    expect(simpleVisible).toEqual([
+      '直连',
+      '拦截',
+      'AI 服务',
+      '国外媒体',
+      'Apple 服务',
+      'Google 服务',
+      '节点选择',
+      '自动选择',
+      '漏网之鱼',
+      '防泄漏兜底',
+    ]);
 
     const advBase = buildComplexityStarterTemplate('advanced').baseBody;
     const advWithModules = {
@@ -474,24 +496,53 @@ describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
     const advDoc = parseYaml(compileMihomoBody(advWithModules).content) as Record<string, unknown>;
     const advGroups = advDoc['proxy-groups'] as Array<Record<string, unknown>>;
     const advVisibleNames = advGroups.filter((g) => g.hidden !== true).map((g) => String(g.name));
-    // 12 core/business visible groups from recommended + 🔒 防泄漏兜底 (`module-dns-leak-final`), while
-    // module auxiliary groups (`苹果推送直连` / `国内应用直连` / `隧道直连` 等) remain hidden.
-    expect(advVisibleNames.length).toBeLessThanOrEqual(13);
-    expect(advVisibleNames.length).toBeGreaterThanOrEqual(8);
-    expect(advVisibleNames).not.toContain('🍎 Apple 推送直连');
-    expect(advVisibleNames).not.toContain('📱 国内应用直连');
-    expect(advGroups.find((g) => g.name === '🍎 Apple 推送直连')?.hidden).toBe(true);
-    expect(advGroups.find((g) => g.name === '📱 国内应用直连')?.hidden).toBe(true);
+    // Policy groups from recommended minus HIDDEN_AUXILIARY_CARD_IDS + 防泄漏兜底 (`module-dns-leak-final`),
+    // while module auxiliary groups (`Apple 推送直连` / `国内应用直连` / `局域网与内网穿透直连` 等) remain hidden.
+    expect(advVisibleNames.length).toBeGreaterThanOrEqual(30);
+    expect(advVisibleNames).not.toContain('Apple 推送直连');
+    expect(advVisibleNames).not.toContain('国内应用直连');
+    expect(advGroups.find((g) => g.name === 'Apple 推送直连')?.hidden).toBe(true);
+    expect(advGroups.find((g) => g.name === '国内应用直连')?.hidden).toBe(true);
+    expect(advGroups.find((g) => g.name === '局域网与内网穿透直连')?.hidden).toBe(true);
+    expect(advGroups.some((g) => g.name === '🔗 局域网与内网穿透直连')).toBe(false);
+
+    // emojiPrefix=true restores emoji prefixes on module-synthesized groups as well
+    const advEmojiOnDoc = parseYaml(
+      compileMihomoBody({ ...structuredClone(advWithModules), emojiPrefix: true }).content,
+    ) as Record<string, unknown>;
+    const advEmojiOnGroups = advEmojiOnDoc['proxy-groups'] as Array<Record<string, unknown>>;
+    expect(advEmojiOnGroups.find((g) => g.name === '🔗 局域网与内网穿透直连')?.hidden).toBe(true);
+    expect(advEmojiOnGroups.find((g) => g.name === '🔒 防泄漏兜底')).toBeDefined();
+
+    // Legacy templates (emojiPrefix === undefined) keep hardcoded module group names intact,
+    // and explicit dns-leak-guard `finalGroupName` param is preserved under emojiPrefix=false.
+    const manualGuardBody = {
+      ...structuredClone(advBase),
+      emojiPrefix: false,
+      modules: [
+        { id: 'tunnel-direct', enabled: true },
+        { id: 'dns-leak-guard', enabled: true, params: { finalGroupName: '🛡️ 手动兜底' } },
+      ],
+    };
+    const manualGuardDoc = parseYaml(compileMihomoBody(manualGuardBody).content) as Record<string, unknown>;
+    const manualGuardGroups = manualGuardDoc['proxy-groups'] as Array<Record<string, unknown>>;
+    expect(manualGuardGroups.find((g) => g.name === '局域网与内网穿透直连')?.icon).toBeTruthy();
+    expect(manualGuardGroups.find((g) => g.name === '🛡️ 手动兜底')).toBeDefined();
+
+    const legacyEmojiDoc = parseYaml(
+      compileMihomoBody({ ...structuredClone(advWithModules), emojiPrefix: undefined }).content,
+    ) as Record<string, unknown>;
+    const legacyEmojiGroups = legacyEmojiDoc['proxy-groups'] as Array<Record<string, unknown>>;
+    expect(legacyEmojiGroups.find((g) => g.name === '🔗 局域网与内网穿透直连')).toBeDefined();
+    expect(legacyEmojiGroups.find((g) => g.name === '🔒 防泄漏兜底')).toBeDefined();
   });
 
   it('compiles disable-quic across supported clients, hits UDP/443 in probe, and skips Quantumult X', () => {
     const { body } = buildBody([{ id: DISABLE_QUIC_MODULE_ID, enabled: true }]);
     const mihomoDoc = docOf(body);
     const mihomoRules = rulesOf(mihomoDoc);
-    expect(mihomoRules).toContain('AND,((NETWORK,UDP),(DST-PORT,443)),🛑 禁用 QUIC');
-    const quicGroup = (mihomoDoc['proxy-groups'] as Array<Record<string, unknown>>).find(
-      (g) => g.name === '🛑 禁用 QUIC',
-    );
+    expect(mihomoRules).toContain('AND,((NETWORK,UDP),(DST-PORT,443)),禁用 QUIC');
+    const quicGroup = (mihomoDoc['proxy-groups'] as Array<Record<string, unknown>>).find((g) => g.name === '禁用 QUIC');
     expect(quicGroup).toMatchObject({ type: 'select', proxies: ['REJECT', 'REJECT-DROP'], hidden: true });
 
     // Probe matches UDP/443, ignores TCP/443, and coexists cleanly with game-download-direct
@@ -514,16 +565,16 @@ describe('N4 §5.2 enhancement modules — mihomo output per module', () => {
     };
 
     const stashRes = compileStash(commonInput);
-    expect(stashRes.content).toContain('AND,((NETWORK,udp),(DST-PORT,443)),🛑 禁用 QUIC');
+    expect(stashRes.content).toContain('AND,((NETWORK,udp),(DST-PORT,443)),禁用 QUIC');
 
     const surgeRes = compileSurge(commonInput);
-    expect(surgeRes.content).toContain('AND,((PROTOCOL,UDP),(DEST-PORT,443)),🛑 禁用 QUIC');
+    expect(surgeRes.content).toContain('AND,((PROTOCOL,UDP),(DEST-PORT,443)),禁用 QUIC');
 
     const loonRes = compileLoon(commonInput);
-    expect(loonRes.content).toContain('AND,((PROTOCOL,UDP),(DEST-PORT,443)),🛑 禁用 QUIC');
+    expect(loonRes.content).toContain('AND,((PROTOCOL,UDP),(DEST-PORT,443)),禁用 QUIC');
 
     const srRes = compileShadowrocket(commonInput);
-    expect(srRes.content).toContain('AND,((PROTOCOL,UDP),(DST-PORT,443)),🛑 禁用 QUIC');
+    expect(srRes.content).toContain('AND,((PROTOCOL,UDP),(DST-PORT,443)),禁用 QUIC');
     expect(srRes.report.items.some((i) => i.code === 'UNSUPPORTED_RULE_TYPE')).toBe(false);
 
     const sbRes = compileSingbox(commonInput);

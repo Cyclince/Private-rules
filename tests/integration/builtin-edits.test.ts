@@ -267,7 +267,7 @@ describe('B4-P1c-a builtin edits (pool/card), snapshots, sync, backup, and copy 
     };
 
     const beforeDoc = await previewYaml(tplA);
-    const beforeHkGroup = beforeDoc['proxy-groups'].find((g) => g.name === rawHkPool.name)!;
+    const beforeHkGroup = beforeDoc['proxy-groups'].find((g) => g.name === '香港节点')!;
     expect(beforeHkGroup.interval).toBe(300);
 
     // Edit builtin:hk with 2 ops via PUT /api/builtin-edits/pool/hk
@@ -275,7 +275,7 @@ describe('B4-P1c-a builtin edits (pool/card), snapshots, sync, backup, and copy 
       method: 'PUT',
       body: JSON.stringify({
         ops: [
-          { op: 'set', path: 'name', value: '🇭🇰 香港精选' },
+          { op: 'set', path: 'name', value: '香港精选' },
           { op: 'set', path: 'test.intervalSec', value: 600 },
         ],
       }),
@@ -290,7 +290,7 @@ describe('B4-P1c-a builtin edits (pool/card), snapshots, sync, backup, and copy 
     expect(putJson.edited).toBe(true);
     expect(putJson.upstreamChanged).toBe(false);
     expect(putJson.descriptions).toEqual([
-      '把『🇭🇰 香港节点』池的名称改为 🇭🇰 香港精选',
+      '把『🇭🇰 香港节点』池的名称改为 香港精选',
       '把『🇭🇰 香港节点』池的测速间隔改为 600 秒',
     ]);
     expect(putJson.updatedTemplateIds).toContain(tplA);
@@ -299,7 +299,7 @@ describe('B4-P1c-a builtin edits (pool/card), snapshots, sync, backup, and copy 
     // Both templates compile with the updated pool name & interval
     for (const tplId of [tplA, tplB]) {
       const doc = await previewYaml(tplId);
-      const group = doc['proxy-groups'].find((g) => g.name === '🇭🇰 香港精选');
+      const group = doc['proxy-groups'].find((g) => g.name === '香港精选');
       expect(group).toBeDefined();
       expect(group!.interval).toBe(600);
       const snapsRes = await h.adminFetch(`/api/snapshots?kind=template&objectId=${tplId}`);
@@ -312,7 +312,7 @@ describe('B4-P1c-a builtin edits (pool/card), snapshots, sync, backup, and copy 
     const poolGet = (await poolGetRes.json()) as {
       pool: { name: string; edited: boolean; test: { intervalSec: number } };
     };
-    expect(poolGet.pool.name).toBe('🇭🇰 香港精选');
+    expect(poolGet.pool.name).toBe('香港精选');
     expect(poolGet.pool.edited).toBe(true);
     expect(poolGet.pool.test.intervalSec).toBe(600);
 
@@ -323,7 +323,7 @@ describe('B4-P1c-a builtin edits (pool/card), snapshots, sync, backup, and copy 
     });
     expect(revertRes.status).toBe(200);
     const revertedDoc = await previewYaml(tplA);
-    const revertedGroup = revertedDoc['proxy-groups'].find((g) => g.name === rawHkPool.name);
+    const revertedGroup = revertedDoc['proxy-groups'].find((g) => g.name === '香港节点');
     expect(revertedGroup).toBeDefined();
     expect(revertedGroup!.interval).toBe(600);
 
@@ -334,14 +334,14 @@ describe('B4-P1c-a builtin edits (pool/card), snapshots, sync, backup, and copy 
     });
     expect(poolPutRes.status).toBe(200);
     const afterPoolPut = await previewYaml(tplA);
-    expect(afterPoolPut['proxy-groups'].find((g) => g.name === rawHkPool.name)?.filter).toContain('IEPL');
+    expect(afterPoolPut['proxy-groups'].find((g) => g.name === '香港节点')?.filter).toContain('IEPL');
 
     // Reset to default via DELETE /api/builtin-edits/pool/hk
     const delRes = await h.adminFetch('/api/builtin-edits/pool/hk', { method: 'DELETE' });
     expect(delRes.status).toBe(200);
 
     const resetDoc = await previewYaml(tplA);
-    const resetGroup = resetDoc['proxy-groups'].find((g) => g.name === rawHkPool.name)!;
+    const resetGroup = resetDoc['proxy-groups'].find((g) => g.name === '香港节点')!;
     expect(resetGroup.interval).toBe(300);
     expect(resetGroup.filter).not.toContain('IEPL');
 
@@ -356,7 +356,7 @@ describe('B4-P1c-a builtin edits (pool/card), snapshots, sync, backup, and copy 
     const restoreRes = await h.adminFetch(`/api/snapshots/${preResetSnap.id}/restore`, { method: 'POST', body: '{}' });
     expect(restoreRes.status).toBe(200);
     const restoredDoc = await previewYaml(tplA);
-    expect(restoredDoc['proxy-groups'].find((g) => g.name === rawHkPool.name)?.interval).toBe(600);
+    expect(restoredDoc['proxy-groups'].find((g) => g.name === '香港节点')?.interval).toBe(600);
 
     // Clean up via DELETE /api/pools/builtin:hk
     expect((await h.adminFetch('/api/pools/builtin:hk', { method: 'DELETE' })).status).toBe(200);
@@ -394,20 +394,20 @@ describe('B4-P1c-a builtin edits (pool/card), snapshots, sync, backup, and copy 
     const putCardRes = await h.adminFetch('/api/builtin-edits/card/openai', {
       method: 'PUT',
       body: JSON.stringify({
-        ops: [{ op: 'set', path: 'name', value: '🤖 OpenAI 专属' }],
+        ops: [{ op: 'set', path: 'name', value: 'OpenAI 专属' }],
       }),
     });
     expect(putCardRes.status).toBe(200);
-    expect(await previewCard()).toContain('🤖 OpenAI 专属');
+    expect(await previewCard()).toContain('OpenAI 专属');
 
     // GET /api/cards/openai reflects edited name
     const cardGetRes = await h.adminFetch('/api/cards/openai');
-    expect(((await cardGetRes.json()) as { card: { name: string } }).card.name).toBe('🤖 OpenAI 专属');
+    expect(((await cardGetRes.json()) as { card: { name: string } }).card.name).toBe('OpenAI 专属');
 
     // Reset to default -> output reverts to original name
     expect((await h.adminFetch('/api/builtin-edits/card/openai', { method: 'DELETE' })).status).toBe(200);
     expect(await previewCard()).toContain(rawOpenAi.name);
-    expect(await previewCard()).not.toContain('🤖 OpenAI 专属');
+    expect(await previewCard()).not.toContain('OpenAI 专属');
   });
 
   it('allows duplicate names without "(副本)" suffix when copying cards and templates', async () => {

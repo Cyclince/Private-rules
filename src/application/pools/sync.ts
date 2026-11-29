@@ -1,4 +1,5 @@
 import { createRepositories } from '../../data/repositories';
+import type { StructuredSnapshotSummary } from '../../domain/snapshots';
 import { applyOverlay, serializeTemplateBodyForStorage } from '../../domain/templates';
 import type { NodePoolRecord } from '../../shared/schemas/pool';
 import type { SnapshotReason } from '../../shared/schemas/snapshot';
@@ -16,7 +17,7 @@ export async function syncTemplatesReferencingPool(
   env: Env,
   poolOrRef: NodePoolRecord | string,
   options: {
-    snapshotSummary: string;
+    snapshotSummary: string | StructuredSnapshotSummary;
     snapshotReason?: SnapshotReason;
     timestamp?: string;
   },

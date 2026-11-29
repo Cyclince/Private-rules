@@ -980,7 +980,7 @@ export const en: Messages = {
     'Download client processes and default ports go direct, so airports never flag BitTorrent traffic.',
   'module.tun-mode.name': 'TUN Mode (Router / Transparent Proxy)',
   'module.tun-mode.description':
-    'Writes a tun block for virtual gateways such as OpenClash; GUI clients use their own switch, so nothing is written by default.',
+    'Disabled by default: TUN intercepts all device traffic at the OS network layer and usually requires elevated/root privileges. Desktop and mobile GUI clients (such as Clash Verge Rev) provide their own TUN toggle, so only enable this for routers or transparent gateways like OpenClash.',
   'templates.editorPatchesHint': 'Inject custom YAML/text patches per client; merged into the compiled configuration.',
   'templates.editorPanelLint': 'Inspector',
   'templates.editorPanelProbe': 'Hit Probe',

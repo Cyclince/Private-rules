@@ -97,7 +97,7 @@ export const ENHANCEMENT_MODULE_METADATA: readonly EnhancementModuleMetadata[] =
     group: 'accuracy',
     description: '拦截 UDP 443 的 QUIC 流量，促使浏览器与应用回退到 TCP / TLS，提升规则识别与分流准确度。',
     defaultEnabled: false,
-    tierDefaults: { simple: false, advanced: false, pro: true },
+    tierDefaults: { simple: false, advanced: true, pro: true },
     order: 14,
     affects: ['rules', 'groups'],
     conflictsWith: [],
@@ -204,7 +204,7 @@ export const ENHANCEMENT_MODULE_METADATA: readonly EnhancementModuleMetadata[] =
     icon: '🚇',
     group: 'runtime',
     description:
-      '为 OpenClash 等虚拟网关写入 mihomo 的 tun 段（auto-route、DNS 劫持）。图形客户端请用自带的 TUN 开关，默认不写。',
+      '默认关闭：开启后代理工具会接管整机全部流量，且通常需要系统管理员或 Root 权限。Clash Verge 等桌面/手机客户端自带图形化 TUN 开关，直接开启更方便；仅在使用 OpenClash 等软路由透明网关时需要启用。',
     defaultEnabled: false,
     tierDefaults: { simple: false, advanced: false, pro: false },
     order: 60,

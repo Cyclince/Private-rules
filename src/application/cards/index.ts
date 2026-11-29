@@ -1,8 +1,18 @@
-import { getRegisteredBuiltinCard } from '../../builtin';
+import { BUILTIN_CARDS, LEGACY_BETA3_CARD_MAP, getRegisteredBuiltinCard, usesLegacyBeta3Cards } from '../../builtin';
 import { createRepositories, serializeCardBody } from '../../data/repositories';
 import { id, slugify } from '../../domain/rules/slug';
 import { AppError } from '../../shared/errors';
-import type { AppCard, AppCardGroup, CardOrigin, CatalogCategory, Matcher, Stage } from '../../shared/schemas/card';
+import type {
+  AppCard,
+  AppCardGroup,
+  CardOrigin,
+  CatalogCategory,
+  Matcher,
+  PolicyGroupStarterTier,
+  PolicyGroupTier,
+  Stage,
+} from '../../shared/schemas/card';
+import type { TemplateBody } from '../../shared/schemas/template';
 import type { Env } from '../../types';
 import { loadEffectiveBuiltinCards } from '../builtin-edits';
 import { now } from '../rulesets';
@@ -16,8 +26,10 @@ export type ListCardsOptions = {
   limit?: number;
 };
 
+export type CardApiItem = AppCard & { edited: boolean };
+
 export type ListCardsResult = {
-  cards: AppCard[];
+  cards: CardApiItem[];
   total: number;
   nextCursor: string | null;
   hasMore: boolean;
@@ -32,6 +44,11 @@ export type CreateCardInput = {
   group: AppCardGroup;
   matchers: Matcher[];
   hidden?: boolean;
+  tier?: PolicyGroupTier;
+  parent?: string;
+  recommendedPools?: string[];
+  starterTiers?: PolicyGroupStarterTier[];
+  description?: string;
 };
 
 export type UpdateCardInput = {
@@ -43,6 +60,11 @@ export type UpdateCardInput = {
   group?: AppCardGroup;
   matchers?: Matcher[];
   hidden?: boolean;
+  tier?: PolicyGroupTier | null;
+  parent?: string | null;
+  recommendedPools?: string[] | null;
+  starterTiers?: PolicyGroupStarterTier[] | null;
+  description?: string | null;
 };
 
 export type ForkCardInput = {
@@ -54,6 +76,11 @@ export type ForkCardInput = {
   group?: AppCardGroup;
   matchers?: Matcher[];
   hidden?: boolean;
+  tier?: PolicyGroupTier;
+  parent?: string;
+  recommendedPools?: string[];
+  starterTiers?: PolicyGroupStarterTier[];
+  description?: string;
 };
 
 function decodeOffsetCursor(raw?: string): number {
@@ -68,15 +95,37 @@ function decodeOffsetCursor(raw?: string): number {
 /**
  * Loads the complete app card map (`BUILTIN_CARDS` overlaid with DB `app_cards`)
  * used by template linting, probing, and compilation.
+ *
+ * When `body` represents a legacy beta.3 saved template (`emojiPrefix === undefined` and
+ * no v2-only group references), resolves built-in card metadata through `LEGACY_BETA3_CARD_MAP`
+ * (keeping any user edits) so existing beta.3 templates compile byte-for-byte identically.
  */
-export async function loadCardLookup(env: Env): Promise<Map<string, AppCard>> {
-  const [{ cards: builtinCards }, customCards] = await Promise.all([
+export async function loadCardLookup(
+  env: Env,
+  body?: Pick<TemplateBody, 'cards' | 'emojiPrefix' | 'cardLibrary'>,
+): Promise<Map<string, AppCard>> {
+  const [{ cards: builtinCards, editedKeys }, customCards] = await Promise.all([
     loadEffectiveBuiltinCards(env),
     createRepositories(env.DB).cards.listAll(),
   ]);
   const map = new Map<string, AppCard>();
+  const useLegacy = body ? usesLegacyBeta3Cards(body) : false;
   for (const card of builtinCards) {
+    if (useLegacy && !editedKeys.has(card.id)) {
+      const legacyBase = LEGACY_BETA3_CARD_MAP.get(card.id);
+      if (legacyBase) {
+        map.set(card.id, structuredClone(legacyBase));
+        continue;
+      }
+    }
     map.set(card.id, structuredClone(card));
+  }
+  if (!useLegacy) {
+    for (const fallbackCard of BUILTIN_CARDS) {
+      if (!map.has(fallbackCard.id)) {
+        map.set(fallbackCard.id, structuredClone(fallbackCard));
+      }
+    }
   }
   for (const card of customCards) {
     map.set(card.id, card);
@@ -109,8 +158,24 @@ async function resolveUniqueCardSlug(
 }
 
 export async function listCards(env: Env, options: ListCardsOptions = {}): Promise<ListCardsResult> {
-  const lookup = await loadCardLookup(env);
-  let cards = [...lookup.values()];
+  const [{ cards: builtinCards, editedKeys }, customCards] = await Promise.all([
+    loadEffectiveBuiltinCards(env),
+    createRepositories(env.DB).cards.listAll(),
+  ]);
+  const map = new Map<string, CardApiItem>();
+  for (const card of builtinCards) {
+    map.set(card.id, { ...structuredClone(card), edited: editedKeys.has(card.id) });
+  }
+  for (const fallbackCard of BUILTIN_CARDS) {
+    if (!map.has(fallbackCard.id)) {
+      map.set(fallbackCard.id, { ...structuredClone(fallbackCard), edited: false });
+    }
+  }
+  for (const card of customCards) {
+    map.set(card.id, { ...card, edited: false });
+  }
+
+  let cards = [...map.values()];
 
   if (options.category) {
     cards = cards.filter((card) => card.category === options.category);
@@ -147,12 +212,12 @@ export async function listCards(env: Env, options: ListCardsOptions = {}): Promi
   };
 }
 
-export async function getCardById(env: Env, cardId: string): Promise<AppCard> {
+export async function getCardById(env: Env, cardId: string): Promise<CardApiItem> {
   const dbCard = await createRepositories(env.DB).cards.findById(cardId);
-  if (dbCard) return dbCard;
-  const { byId } = await loadEffectiveBuiltinCards(env);
+  if (dbCard) return { ...dbCard, edited: false };
+  const { byId, editedKeys } = await loadEffectiveBuiltinCards(env);
   const builtin = byId.get(cardId);
-  if (builtin) return structuredClone(builtin);
+  if (builtin) return { ...structuredClone(builtin), edited: editedKeys.has(cardId) };
   throw new AppError('CARD_NOT_FOUND', '应用组件不存在。');
 }
 
@@ -172,6 +237,11 @@ export async function createCard(env: Env, input: CreateCardInput): Promise<AppC
       group: input.group,
       matchers: input.matchers,
       hidden: input.hidden,
+      tier: input.tier,
+      parent: input.parent?.trim() || undefined,
+      recommendedPools: input.recommendedPools,
+      starterTiers: input.starterTiers,
+      description: input.description?.trim() || undefined,
     }),
     origin: 'user',
     forkedFrom: null,
@@ -201,11 +271,28 @@ export async function updateCard(env: Env, cardId: string, patch: UpdateCardInpu
   const nextName = patch.name !== undefined ? patch.name.trim() : existing.name;
   const nextIcon = patch.icon === undefined ? (existing.icon ?? null) : patch.icon?.trim() || null;
   const nextCategory = patch.category ?? existing.category;
+  const nextTier = patch.tier === null ? undefined : (patch.tier ?? existing.tier);
+  const nextParent =
+    patch.parent === undefined ? existing.parent : patch.parent === null ? undefined : patch.parent.trim() || undefined;
+  const nextRecommendedPools =
+    patch.recommendedPools === null ? undefined : (patch.recommendedPools ?? existing.recommendedPools);
+  const nextStarterTiers = patch.starterTiers === null ? undefined : (patch.starterTiers ?? existing.starterTiers);
+  const nextDescription =
+    patch.description === undefined
+      ? existing.description
+      : patch.description === null
+        ? undefined
+        : patch.description.trim() || undefined;
   const nextBody = serializeCardBody({
     stage: patch.stage ?? existing.stage,
     group: patch.group ?? existing.group,
     matchers: patch.matchers ?? existing.matchers,
     hidden: patch.hidden ?? existing.hidden,
+    tier: nextTier,
+    parent: nextParent,
+    recommendedPools: nextRecommendedPools,
+    starterTiers: nextStarterTiers,
+    description: nextDescription,
   });
   const timestamp = now();
 
@@ -240,6 +327,21 @@ export async function forkCard(env: Env, sourceCardId: string, input: ForkCardIn
       group: structuredClone(input.group ?? source.group),
       matchers: structuredClone(input.matchers ?? source.matchers),
       hidden: input.hidden ?? source.hidden,
+      tier: input.tier ?? source.tier,
+      parent: input.parent !== undefined ? input.parent.trim() || undefined : source.parent,
+      recommendedPools:
+        input.recommendedPools !== undefined
+          ? [...input.recommendedPools]
+          : source.recommendedPools
+            ? [...source.recommendedPools]
+            : undefined,
+      starterTiers:
+        input.starterTiers !== undefined
+          ? [...input.starterTiers]
+          : source.starterTiers
+            ? [...source.starterTiers]
+            : undefined,
+      description: input.description !== undefined ? input.description.trim() || undefined : source.description,
     }),
     origin: 'fork',
     forkedFrom: source.id,

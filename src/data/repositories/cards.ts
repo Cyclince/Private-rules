@@ -27,6 +27,15 @@ function parseCardBody(raw: string): AppCardBody {
         : { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
     matchers: Array.isArray(record.matchers) ? (record.matchers as AppCardBody['matchers']) : [],
     ...(typeof record.hidden === 'boolean' ? { hidden: record.hidden } : {}),
+    ...(record.tier === 'L1' || record.tier === 'L2' || record.tier === 'L3' ? { tier: record.tier } : {}),
+    ...(typeof record.parent === 'string' && record.parent.trim() ? { parent: record.parent.trim() } : {}),
+    ...(Array.isArray(record.recommendedPools)
+      ? { recommendedPools: record.recommendedPools.filter((v): v is string => typeof v === 'string') }
+      : {}),
+    ...(Array.isArray(record.starterTiers) ? { starterTiers: record.starterTiers as AppCardBody['starterTiers'] } : {}),
+    ...(typeof record.description === 'string' && record.description.trim()
+      ? { description: record.description.trim() }
+      : {}),
   };
 }
 
@@ -43,6 +52,11 @@ export function mapAppCardRow(row: AppCardRow): AppCard {
     group: body.group,
     matchers: body.matchers,
     ...(body.hidden !== undefined ? { hidden: body.hidden } : {}),
+    ...(body.tier !== undefined ? { tier: body.tier } : {}),
+    ...(body.parent !== undefined ? { parent: body.parent } : {}),
+    ...(body.recommendedPools !== undefined ? { recommendedPools: body.recommendedPools } : {}),
+    ...(body.starterTiers !== undefined ? { starterTiers: body.starterTiers } : {}),
+    ...(body.description !== undefined ? { description: body.description } : {}),
     origin: row.origin as CardOrigin,
     forkedFrom: row.forkedFrom ?? undefined,
     createdAt: row.createdAt,
@@ -50,12 +64,22 @@ export function mapAppCardRow(row: AppCardRow): AppCard {
   };
 }
 
-export function serializeCardBody(card: Pick<AppCard, 'stage' | 'group' | 'matchers' | 'hidden'>): string {
+export function serializeCardBody(
+  card: Pick<
+    AppCard,
+    'stage' | 'group' | 'matchers' | 'hidden' | 'tier' | 'parent' | 'recommendedPools' | 'starterTiers' | 'description'
+  >,
+): string {
   const body: AppCardBody = {
     stage: card.stage,
     group: card.group,
     matchers: card.matchers,
     ...(card.hidden !== undefined ? { hidden: card.hidden } : {}),
+    ...(card.tier !== undefined ? { tier: card.tier } : {}),
+    ...(card.parent !== undefined ? { parent: card.parent } : {}),
+    ...(card.recommendedPools !== undefined ? { recommendedPools: card.recommendedPools } : {}),
+    ...(card.starterTiers !== undefined ? { starterTiers: card.starterTiers } : {}),
+    ...(card.description !== undefined ? { description: card.description } : {}),
   };
   return JSON.stringify(body);
 }

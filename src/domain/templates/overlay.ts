@@ -238,6 +238,7 @@ export function applyOverlay(baseBody: TemplateBody, overlay: readonly TemplateO
         } else {
           resolved.cards.splice(fromIdx, 0, item);
         }
+        resolved.manualCardOrder = true;
         appliedCount += 1;
         return;
       }

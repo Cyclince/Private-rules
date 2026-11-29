@@ -157,7 +157,9 @@ test.describe('M2b Template Detail 3-Tab Simple Flows, Redirects & Mobile Layout
       const mihomoBeforeDoc = parseYaml(mihomoBeforeText) as {
         'proxy-groups': Array<{ name: string; proxies?: string[] }>;
       };
-      const aiGroupBefore = mihomoBeforeDoc['proxy-groups'].find((g) => g.name.includes('OpenAI'));
+      const aiGroupBefore = mihomoBeforeDoc['proxy-groups'].find(
+        (g) => g.name === 'ChatGPT' || g.name.includes('OpenAI'),
+      );
       expect(aiGroupBefore?.proxies?.[0]).not.toBe('DIRECT');
 
       // ------------------------------------------------------------
@@ -180,7 +182,9 @@ test.describe('M2b Template Detail 3-Tab Simple Flows, Redirects & Mobile Layout
       const mihomoAfterRouteDoc = parseYaml(await mihomoAfterRouteRes.text()) as {
         'proxy-groups': Array<{ name: string; proxies?: string[] }>;
       };
-      const aiGroupAfter = mihomoAfterRouteDoc['proxy-groups'].find((g) => g.name.includes('OpenAI'));
+      const aiGroupAfter = mihomoAfterRouteDoc['proxy-groups'].find(
+        (g) => g.name === 'ChatGPT' || g.name.includes('OpenAI'),
+      );
       expect(aiGroupAfter?.proxies?.[0]).toBe('DIRECT');
 
       // ------------------------------------------------------------

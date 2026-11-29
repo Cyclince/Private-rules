@@ -8,7 +8,7 @@ import { Miniflare } from 'miniflare';
 import { describe, expect, it, vi } from 'vitest';
 import { ensureDatabaseMigrated, migrateDatabase } from '../../src/data/migrate';
 import { loadCachedIconPackEntries, updateTemplate } from '../../src/application/templates';
-import { BUILTIN_CARDS } from '../../src/builtin/cards';
+import { LEGACY_BETA3_CARDS } from '../../src/builtin/cards';
 import { BUILTIN_CATALOG } from '../../src/builtin/catalog';
 import { compileMihomo } from '../../src/domain/templates/compilers';
 import type { TemplateBody } from '../../src/shared/schemas/template';
@@ -767,7 +767,7 @@ describe('1.1.0 schema and migrations', () => {
         const iconPack = await loadCachedIconPackEntries(env);
         const beforeYaml = compileMihomo({
           body: JSON.parse(v2Body) as TemplateBody,
-          cards: BUILTIN_CARDS,
+          cards: LEGACY_BETA3_CARDS,
           templateName: 'Beta3 Template',
           generatedAt: '2026-11-21T00:00:00.000Z',
           output: 'full',
@@ -777,7 +777,7 @@ describe('1.1.0 schema and migrations', () => {
         }).content;
         const beforePinnedYaml = compileMihomo({
           body: JSON.parse(v1Body) as TemplateBody,
-          cards: BUILTIN_CARDS,
+          cards: LEGACY_BETA3_CARDS,
           templateName: 'Beta3 Template',
           generatedAt: '2026-11-20T00:00:00.000Z',
           output: 'full',

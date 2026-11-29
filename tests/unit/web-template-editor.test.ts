@@ -43,25 +43,25 @@ describe('template-editor-helpers', () => {
   });
 
   it('buildAddCardOp places a new card inside its canonical 7-layer stage', () => {
-    const starter = buildStarterTemplate('minimal');
-    const aiCard = cardMap.get('ai-services')!;
-    const addOp = buildAddCardOp(starter.baseBody.cards, cardMap, aiCard);
+    const starter = buildStarterTemplate('standard');
+    const perplexityCard = cardMap.get('perplexity')!;
+    const addOp = buildAddCardOp(starter.baseBody.cards, cardMap, perplexityCard);
     expect(addOp.op).toBe('addCard');
     if (addOp.op === 'addCard') {
-      expect(addOp.cardId).toBe('ai-services');
+      expect(addOp.cardId).toBe('perplexity');
       expect(addOp.enabled).toBe(true);
     }
 
     const resolved = resolveDraftBody(starter.baseBody, [addOp]);
     const lanIdx = resolved.cards.findIndex((c) => c.cardId === 'lan-direct');
-    const aiIdx = resolved.cards.findIndex((c) => c.cardId === 'ai-services');
+    const addedIdx = resolved.cards.findIndex((c) => c.cardId === 'perplexity');
     const domIdx = resolved.cards.findIndex((c) => c.cardId === 'domestic-direct');
-    expect(aiIdx).toBeGreaterThan(lanIdx);
-    expect(aiIdx).toBeLessThan(domIdx);
+    expect(addedIdx).toBeGreaterThan(lanIdx);
+    expect(addedIdx).toBeLessThan(domIdx);
   });
 
   it('buildSortByStageOps restores out-of-order cards back to 7-layer stage order', () => {
-    const starter = buildStarterTemplate('light');
+    const starter = buildStarterTemplate('standard');
     const moved = buildMoveCardOp(starter.baseBody.cards, 'domestic-direct', 'ai-services')!;
     const sortOps = buildSortByStageOps(moved.nextCards, cardMap);
     expect(sortOps.length).toBeGreaterThan(0);
@@ -114,7 +114,7 @@ describe('template-editor-helpers', () => {
     const before = buildStarterTemplate('all').baseBody;
     const after = resolveDraftBody(before, [
       { op: 'setGroupMode', groupMode: 'fallback' },
-      { op: 'setModule', moduleId: 'dns-leak-guard', enabled: true },
+      { op: 'setModule', moduleId: 'tun-mode', enabled: true },
       { op: 'setPatch', client: 'mihomo', patch: 'ipv6: true' },
       { op: 'removeCard', cardId: 'netflix' },
     ]);

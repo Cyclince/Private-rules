@@ -213,6 +213,13 @@ describe('template hit-test probe engine (design §10.8)', () => {
         ['private', [{ type: 'DOMAIN-SUFFIX', value: 'local' }]],
         ['category-ads-all', [{ type: 'DOMAIN-SUFFIX', value: 'doubleclick.net' }]],
         ['openai', [{ type: 'DOMAIN-SUFFIX', value: 'openai.com' }]],
+        ['category-game-platforms-download', []],
+        ['category-games@cn', []],
+        ['steam@cn', []],
+        ['category-telemetry', []],
+        ['category-ads-and-telemetry', []],
+        ['category-pt', []],
+        ['category-public-tracker', []],
       ]),
       catalogRules: new Map([['domestic-direct-custom', []]]),
     };
@@ -226,7 +233,7 @@ describe('template hit-test probe engine (design §10.8)', () => {
     });
     expect(resRecommended.cardId).toBe('openai');
     expect(resRecommended.stage).toBe('app');
-    expect(resRecommended.finalPolicy).toEqual({ kind: 'slot', slotId: 'slot-main' });
+    expect(resRecommended.finalPolicy).toEqual({ kind: 'region', regionGroupId: 'region-us' });
     expect(resRecommended.unresolvedSources).toEqual([]);
 
     const allTier = buildStarterTemplate('all');

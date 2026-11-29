@@ -131,7 +131,7 @@ describe('B3 domain simple-view mapping and patching', () => {
     // Minimal starter also maps without throwing
     const minimal = buildStarterTemplate('minimal');
     const mappedMin = mapTemplateToSimpleRouting(minimal.baseBody, cardMap, new Map(), BUILTIN_STATIC_POOLS);
-    expect(mappedMin.scenarios.find((s) => s.id === 'domestic-direct')?.enabled).toBe(true);
+    expect(mappedMin.scenarios.find((s) => s.id === 'ai')?.enabled).toBe(true);
     expect(mappedMin.scenarios.find((s) => s.id === 'streaming')?.enabled).toBe(false);
   });
 

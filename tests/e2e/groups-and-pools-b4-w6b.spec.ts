@@ -6,7 +6,7 @@ const SHOT_DIR = '.baseline/b4-w6b';
 const JSON_HEADERS = { origin: E2E_ORIGIN, 'content-type': 'application/json' };
 
 const BUILTIN_CARD_ID = 'openai';
-const BUILTIN_CARD_NAME = '🤖 OpenAI / ChatGPT';
+const BUILTIN_CARD_NAME = 'ChatGPT';
 const BUILTIN_LOW_RATE_POOL = 'builtin:trait-low-rate';
 
 async function signIn(page: Page) {

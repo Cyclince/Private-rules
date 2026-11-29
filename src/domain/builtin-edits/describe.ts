@@ -1,6 +1,7 @@
 import type { BuiltinEditOp } from '../../shared/schemas/builtin-edit';
 import type { Matcher, PolicyRef } from '../../shared/schemas/card';
 import type { NodePool } from '../../shared/schemas/template';
+import { getModuleParamFieldLabel } from '../templates/modules';
 import type { EditableBuiltinObject } from './ops';
 
 export type BuiltinEditLocale = 'zh-CN' | 'zh-TW' | 'en';
@@ -53,6 +54,7 @@ const FIELD_LABELS: Readonly<Record<string, FieldLabels>> = {
   conflictsWith: { zhCN: '互斥模块', zhTW: '互斥模組', en: 'mutually exclusive modules' },
   conflictReasons: { zhCN: '互斥原因', zhTW: '互斥原因', en: 'incompatibility notes' },
   supportedClients: { zhCN: '支持客户端', zhTW: '支援客戶端', en: 'supported clients' },
+  params: { zhCN: '模块参数', zhTW: '模組參數', en: 'module parameters' },
   'baseBody.slots': { zhCN: '节点槽位', zhTW: '節點槽位', en: 'node slots' },
   'baseBody.poolRefs': { zhCN: '引用节点池', zhTW: '引用節點池', en: 'pool references' },
   'baseBody.pools': { zhCN: '节点池', zhTW: '節點池', en: 'node pools' },
@@ -107,7 +109,16 @@ function isTemplateLike(base: unknown): boolean {
   return Boolean(base && typeof base === 'object' && 'baseBody' in base && 'baseKind' in base);
 }
 
-function getFieldLabel(path: string, locale: BuiltinEditLocale): string {
+function getFieldLabel(
+  path: string,
+  locale: BuiltinEditLocale,
+  base?: EditableBuiltinObject | { name?: string; id?: string },
+): string {
+  if (path.startsWith('params.') && base && typeof (base as { id?: string }).id === 'string') {
+    const paramKey = path.slice('params.'.length);
+    const paramLabel = getModuleParamFieldLabel((base as { id: string }).id, paramKey, locale);
+    if (paramLabel) return paramLabel;
+  }
   const entry = FIELD_LABELS[path];
   if (!entry) return path;
   if (locale === 'zh-TW') return entry.zhTW;
@@ -277,7 +288,7 @@ export function describeOp(
   locale: BuiltinEditLocale = 'zh-CN',
 ): string {
   const subject = formatSubject(base, locale);
-  const fieldLabel = getFieldLabel(op.path, locale);
+  const fieldLabel = getFieldLabel(op.path, locale, base);
 
   if (op.op === 'set') {
     if (op.value === undefined || op.value === null) {

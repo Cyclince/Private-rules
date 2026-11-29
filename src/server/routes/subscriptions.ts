@@ -7,6 +7,7 @@ import { pullObjectIdForRulesetSlug, type PullObjectType } from '../../domain/st
 import { createLogger } from '../../infrastructure/logging/logger';
 import { safeFileName, tokenMatches } from '../../lib/auth';
 import { json } from '../../lib/response';
+import { AppError } from '../../shared/errors';
 import { SUPPORTED_TEMPLATE_CLIENTS, TEMPLATE_CLIENTS } from '../../shared/clients';
 import {
   computeSubscriptionEtag,
@@ -155,6 +156,13 @@ async function servePublication(c: AppContext, slug: string, file: string, acces
   }
 
   const compiled = await compilePublicationDelivery(c.env, delivery, baseUrl);
+  const errorItems = compiled.report.items.filter((item) => item.severity === 'error');
+  if (errorItems.length > 0) {
+    const code = errorItems.every((item) => item.code === 'RULESET_ACCESS_DENIED') ? 'FORBIDDEN' : 'CONFLICT';
+    throw new AppError(code, errorItems.map((item) => item.message).join('；'), {
+      items: errorItems,
+    });
+  }
   const reportHasStale = compiled.report.items.some((item) => item.code === 'STALE_NODE_SNAPSHOT');
   const isStale = hasStaleFromDelivery || reportHasStale;
 

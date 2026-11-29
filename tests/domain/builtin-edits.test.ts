@@ -6,7 +6,7 @@ import {
   toBuiltinModuleMetadata,
   toEditableBuiltinTemplate,
 } from '../../src/builtin';
-import { ENHANCEMENT_MODULES } from '../../src/domain/templates/modules';
+import { ENHANCEMENT_MODULES, getDefaultModuleParams } from '../../src/domain/templates/modules';
 import {
   applyBuiltinEditOps,
   buildPoolEditOpsFromPatch,
@@ -34,17 +34,17 @@ describe('builtin-edits domain ops & describeOp', () => {
       path: 'matchers',
       value: { kind: 'geosite', name: 'netflix-extra' },
     };
-    expect(describeOp(addOp, netflixCard, 'zh-CN')).toBe('向『🎬 Netflix』添加规则来源 geosite:netflix-extra');
-    expect(describeOp(addOp, netflixCard, 'zh-TW')).toBe('向『🎬 Netflix』新增規則來源 geosite:netflix-extra');
-    expect(describeOp(addOp, netflixCard, 'en')).toBe('Add geosite:netflix-extra to rule sources of "🎬 Netflix"');
+    expect(describeOp(addOp, netflixCard, 'zh-CN')).toBe('向『Netflix』添加规则来源 geosite:netflix-extra');
+    expect(describeOp(addOp, netflixCard, 'zh-TW')).toBe('向『Netflix』新增規則來源 geosite:netflix-extra');
+    expect(describeOp(addOp, netflixCard, 'en')).toBe('Add geosite:netflix-extra to rule sources of "Netflix"');
 
     const removeMatcherOp: BuiltinEditOp = {
       op: 'remove',
       path: 'matchers',
       value: netflixCard.matchers[0],
     };
-    expect(describeOp(removeMatcherOp, netflixCard, 'zh-CN')).toContain('从『🎬 Netflix』里移除规则来源');
-    expect(describeOp(removeMatcherOp, netflixCard, 'zh-TW')).toContain('從『🎬 Netflix』移除規則來源');
+    expect(describeOp(removeMatcherOp, netflixCard, 'zh-CN')).toContain('从『Netflix』里移除规则来源');
+    expect(describeOp(removeMatcherOp, netflixCard, 'zh-TW')).toContain('從『Netflix』移除規則來源');
     expect(describeOp(removeMatcherOp, netflixCard, 'en')).toContain('Remove');
 
     const moveMemberOp: BuiltinEditOp = {
@@ -179,5 +179,134 @@ describe('builtin-edits domain ops & describeOp', () => {
     expect(replay.opResults[1]?.status).toBe('orphaned');
     expect(replay.resolved.name).toBe('我的 Netflix');
     expect(replay.resolved.matchers).toEqual([{ kind: 'geosite', name: 'netflix-v2' }]);
+  });
+
+  it('supports editing module params.* with schema validation and 3-locale descriptions (Phase 4)', async () => {
+    const { toBuiltinModuleMetadata, mergeModuleWithMetadata } = await import('../../src/builtin');
+    const { getEnhancementModule, getModuleParamDescriptors, resolveTemplateCards } =
+      await import('../../src/domain/templates');
+
+    const tunRaw = getEnhancementModule('tun-mode')!;
+    expect(tunRaw).toBeDefined();
+    expect(getModuleParamDescriptors('tun-mode').map((d) => d.field)).toContain('stack');
+
+    const tunMeta = toBuiltinModuleMetadata(tunRaw);
+    expect(tunMeta.params).toMatchObject({ stack: 'mixed', autoRoute: true });
+
+    const editOps = [
+      { op: 'set' as const, path: 'params.stack', value: 'gvisor' },
+      { op: 'set' as const, path: 'params.autoRoute', value: false },
+    ];
+    const applied = applyBuiltinEditOps('module', tunMeta, editOps);
+    expect(applied.ok).toBe(true);
+    expect(applied.resolved.params).toMatchObject({ stack: 'gvisor', autoRoute: false });
+
+    expect(describeOp(editOps[0], tunMeta, 'zh-CN')).toBe('把『TUN 模式（路由器 / 透明代理）』模块的协议栈改为 gvisor');
+    expect(describeOp(editOps[0], tunMeta, 'zh-TW')).toContain('協定堆疊');
+    expect(describeOp(editOps[0], tunMeta, 'en')).toContain('gvisor');
+
+    const invalidEnum = applyBuiltinEditOps('module', tunMeta, [
+      { op: 'set', path: 'params.stack', value: 'invalid-stack' },
+    ]);
+    expect(invalidEnum.ok).toBe(false);
+
+    const unknownKey = applyBuiltinEditOps('module', tunMeta, [
+      { op: 'set', path: 'params.nonExistentKey', value: true },
+    ]);
+    expect(unknownKey.ok).toBe(false);
+
+    // Merged module passes edited defaults into apply() when ctx.params omits overridden keys
+    const mergedTun = mergeModuleWithMetadata(tunRaw, applied.resolved);
+    const resolvedInput = resolveTemplateCards(
+      {
+        slots: [],
+        pools: [],
+        cards: [],
+        final: { kind: 'builtin', id: 'DIRECT' },
+        modules: [{ id: 'tun-mode', enabled: true }],
+      },
+      new Map(),
+    );
+    const compiled = mergedTun.apply(resolvedInput, { client: 'mihomo' });
+    expect(compiled.body.clientPatches?.mihomo).toContain('stack: gvisor');
+    expect(compiled.body.clientPatches?.mihomo).toContain('auto-route: false');
+
+    // TUN description explains why default is OFF
+    expect(tunRaw.description).toContain('TUN');
+    expect(tunRaw.description).toContain('默认关闭');
+  });
+
+  it('rejects nested params.*, prototype keys, unknown fields, and invalid whole-object params replacements before mutating', () => {
+    const tunRaw = ENHANCEMENT_MODULES.find((m) => m.id === 'tun-mode')!;
+    const tunMeta = toBuiltinModuleMetadata(tunRaw);
+    const baseSnapshot = structuredClone(tunMeta);
+
+    const invalidCases: BuiltinEditOp[][] = [
+      [{ op: 'set', path: 'params.unknownField', value: 'x' }],
+      [{ op: 'set', path: 'params.a.b', value: 'nested' }],
+      [{ op: 'set', path: 'params.__proto__', value: 'polluted' }],
+      [{ op: 'set', path: 'params.constructor', value: 'polluted' }],
+      [{ op: 'set', path: 'params.prototype', value: 'polluted' }],
+      [{ op: 'set', path: 'params.stack', value: 123 }],
+      [{ op: 'set', path: 'params', value: { stack: 'mixed', unknownKey: true } }],
+      [{ op: 'set', path: 'params', value: JSON.parse('{"__proto__":{"polluted":true},"stack":"mixed"}') }],
+      [{ op: 'set', path: 'params', value: 'not-an-object' }],
+      [{ op: 'remove', path: 'params.a.b', value: undefined }],
+      [{ op: 'remove', path: 'params.nonexistent', value: undefined }],
+    ];
+
+    for (const ops of invalidCases) {
+      const result = applyBuiltinEditOps('module', tunMeta, ops);
+      expect(result.ok).toBe(false);
+      const replayed = replayBuiltinEditOpsOnUpstream('module', tunMeta, ops);
+      expect(replayed.appliedOps).toHaveLength(0);
+      expect(replayed.resolved).toEqual(baseSnapshot);
+      // Base metadata stays untouched and Object.prototype is never polluted
+      expect(tunMeta).toEqual(baseSnapshot);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    }
+
+    // Whole-object `remove params` resets module overrides to defaults cleanly
+    const withOverride = applyBuiltinEditOps('module', tunMeta, [{ op: 'set', path: 'params.stack', value: 'gvisor' }]);
+    expect(withOverride.ok).toBe(true);
+    const resetParams = applyBuiltinEditOps('module', withOverride.resolved, [
+      { op: 'remove', path: 'params', value: undefined },
+    ]);
+    expect(resetParams.ok).toBe(true);
+    expect(resetParams.resolved.params).toBeUndefined();
+  });
+
+  it('keeps block-encrypted-dns and all 12 module schema defaults aligned with runtime defaults', () => {
+    const dnsDefault = getDefaultModuleParams('block-encrypted-dns');
+    expect(dnsDefault).toEqual({ action: 'REJECT-DROP', extraDomains: [], extraIps: [] });
+
+    const blockDnsRaw = ENHANCEMENT_MODULES.find((m) => m.id === 'block-encrypted-dns')!;
+    const runtimeDefaultOutput = blockDnsRaw.apply(
+      {
+        body: {
+          slots: [{ id: 'slot-main', name: 'Main', excludeInfo: true, udp: true }],
+          cards: [],
+          groupMode: 'select',
+          final: { kind: 'builtin', id: 'DIRECT' },
+          output: 'minimal',
+          dns: { mode: 'fake-ip' },
+          modules: [{ id: 'block-encrypted-dns', enabled: true }],
+        },
+        cards: [],
+        clientPatches: {},
+      },
+      { moduleId: 'block-encrypted-dns', client: 'mihomo' },
+    );
+    const insertedCard = runtimeDefaultOutput.cards.find((c) => c.cardId === 'module-block-encrypted-dns');
+    expect(insertedCard?.effective.group.candidates[0]).toEqual({ kind: 'builtin', id: 'REJECT-DROP' });
+
+    // Every registered module with schema params has a valid object returned by getDefaultModuleParams
+    for (const mod of ENHANCEMENT_MODULES) {
+      const defaults = getDefaultModuleParams(mod.id);
+      if (defaults) {
+        const meta = toBuiltinModuleMetadata(mod);
+        expect(meta.params).toEqual(defaults);
+      }
+    }
   });
 });

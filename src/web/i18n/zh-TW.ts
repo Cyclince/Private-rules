@@ -789,7 +789,8 @@ export const zhTW: Messages = {
   'module.bt-direct.name': 'BT / PT 直連',
   'module.bt-direct.description': '下載工具程序與預設埠直連，避免機場風控判定為 BT 流量。',
   'module.tun-mode.name': 'TUN 模式（路由器 / 透明代理）',
-  'module.tun-mode.description': '為 OpenClash 等虛擬閘道器寫入 tun 段；圖形客戶端請用自帶開關，預設不寫。',
+  'module.tun-mode.description':
+    '預設關閉：開啟後代理工具會接管整機全部流量，且通常需要系統管理員或 Root 許可權。Clash Verge 等桌面/手機客戶端自帶圖形化 TUN 開關，直接開啟更方便；僅在使用 OpenClash 等軟路由透明閘道器時需要啟用。',
   'templates.editorPatchesHint': '針對特定客戶端注入自定義 YAML/文本補丁片段，將在編譯最終設定時深度合併。',
   'templates.editorPanelLint': '檢查器',
   'templates.editorPanelProbe': '命中測試',

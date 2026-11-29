@@ -25,8 +25,10 @@ import {
 import { recognizeGroupIcon } from '../icons';
 import { DEFAULT_HEALTH_CHECK, resolveTemplateCards, type ResolvedTemplateCard } from '../model';
 import { applyEnhancementModules } from '../modules';
+import { formatPoolDisplayName } from '../naming';
 import { planRulesetReferences, type PlannedMatcherBinding, type PlannedProvider } from '../planner';
 import { getNormalizedBodyPools } from '../pools';
+import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
 import {
   evaluatePoolEmptyProtection,
   poolCompatibilityLocation,
@@ -835,7 +837,8 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
   }
 
   for (const pool of bodyPools) {
-    const sanitized = sanitizeStashGroupName(pool.name, pool.id);
+    const displayName = formatPoolDisplayName(pool, body.emojiPrefix);
+    const sanitized = sanitizeStashGroupName(displayName, pool.id);
     const finalName = allocateUniqueName(
       sanitized,
       usedGroupNames,
@@ -850,7 +853,7 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
           });
         }
       },
-      pool.name,
+      displayName,
     );
     poolGroupNameById.set(pool.id, finalName);
   }
@@ -1264,12 +1267,15 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
   }
 
   // 6. Plan rule-providers & compile rules
+  const legacyCompat = usesLegacyRuleOrder(body, enabledCards);
   const plan = planRulesetReferences({
     cards: enabledCards,
     client: 'stash',
     catalogIndex: input.catalogIndex,
     rulesetBehaviors: input.rulesetBehaviors,
+    rulesetSlugs: legacyCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    legacyInlinePriorityCompat: legacyCompat,
   });
 
   for (const warning of plan.warnings) {
@@ -1327,59 +1333,60 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
     rules.push(appendNoResolve ? `GEOIP,${name},${policyName},no-resolve` : `GEOIP,${name},${policyName}`);
   };
 
-  for (const card of enabledCards) {
+  const orderedEmissions = orderTemplateRuleEmissions({
+    enabledCards,
+    body,
+    catalogIndex: input.catalogIndex,
+  });
+
+  for (const { card, matcher, matcherIndex } of orderedEmissions) {
     if (card.effective.hidden) continue;
     const policyName = cardGroupNameById.get(card.cardId)!;
+    const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
-    card.effective.matchers.forEach((matcher, matcherIndex) => {
-      const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
+    if (matcher.kind === 'geosite') {
+      emitGeositeRule(matcher.name, policyName, card.cardId);
+      continue;
+    }
 
-      if (matcher.kind === 'geosite') {
-        emitGeositeRule(matcher.name, policyName, card.cardId);
-        return;
-      }
+    if (matcher.kind === 'geoip') {
+      emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
+      continue;
+    }
 
-      if (matcher.kind === 'geoip') {
-        emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
-        return;
-      }
-
-      if (matcher.kind === 'inline') {
-        for (const cond of matcher.conditions) {
-          const compiled = compileStashTopLevelCondition(cond, policyName, card.cardId, items, reportedGeosites);
-          if (compiled) {
-            rules.push(compiled.topLevel);
-          } else {
-            skippedRules += 1;
-          }
+    if (matcher.kind === 'inline') {
+      for (const cond of matcher.conditions) {
+        const compiled = compileStashTopLevelCondition(cond, policyName, card.cardId, items, reportedGeosites);
+        if (compiled) {
+          rules.push(compiled.topLevel);
+        } else {
+          skippedRules += 1;
         }
-        return;
       }
+      continue;
+    }
 
-      if (matcher.kind === 'catalog' && binding?.resolvedGeo) {
-        if (binding.resolvedGeo.geosite) {
-          emitGeositeRule(binding.resolvedGeo.geosite, policyName, card.cardId);
-        }
-        if (binding.resolvedGeo.geoip) {
-          emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
-        }
-        return;
+    if (matcher.kind === 'catalog' && binding?.resolvedGeo) {
+      if (binding.resolvedGeo.geosite) {
+        emitGeositeRule(binding.resolvedGeo.geosite, policyName, card.cardId);
       }
+      if (binding.resolvedGeo.geoip) {
+        emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
+      }
+      continue;
+    }
 
-      // 'ruleset' | 'catalog' | 'remote' -> emit planned RULE-SET lines
-      if (!binding || binding.providerIds.length === 0) return;
-      for (const providerId of binding.providerIds) {
-        const providerKey = ruleProviderKeyById.get(providerId);
-        if (!providerKey) continue;
-        const behavior = ruleProviderBehaviorById.get(providerId);
-        const appendNoResolve = behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false);
-        rules.push(
-          appendNoResolve
-            ? `RULE-SET,${providerKey},${policyName},no-resolve`
-            : `RULE-SET,${providerKey},${policyName}`,
-        );
-      }
-    });
+    // 'ruleset' | 'catalog' | 'remote' -> emit planned RULE-SET lines
+    if (!binding || binding.providerIds.length === 0) continue;
+    for (const providerId of binding.providerIds) {
+      const providerKey = ruleProviderKeyById.get(providerId);
+      if (!providerKey) continue;
+      const behavior = ruleProviderBehaviorById.get(providerId);
+      const appendNoResolve = behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false);
+      rules.push(
+        appendNoResolve ? `RULE-SET,${providerKey},${policyName},no-resolve` : `RULE-SET,${providerKey},${policyName}`,
+      );
+    }
   }
 
   // 7. Resolve final catch-all MATCH policy

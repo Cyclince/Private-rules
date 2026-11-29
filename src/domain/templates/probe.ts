@@ -11,6 +11,7 @@ import type { TemplateBody } from '../../shared/schemas/template';
 import { parseCidrRange } from '../rules/conflicts';
 import { resolveTemplateCards, type CardLookup, type ResolvedTemplateCard } from './model';
 import { getNormalizedBodyPools } from './pools';
+import { orderTemplateRuleEmissions } from './rule-order';
 
 export type ProbeTargetKind = 'domain' | 'url' | 'ipv4' | 'ipv6';
 
@@ -649,171 +650,21 @@ export function probeTemplate(input: ProbeInput): ProbeResult {
   const dnsResolutionPoints: ProbeDnsResolutionPoint[] = [];
   const unresolvedSources: ProbeUnresolvedSource[] = [];
 
-  for (const resolvedCard of resolved.cards) {
-    if (!resolvedCard.enabled) continue;
+  const enabledCards = resolved.cards.filter((entry) => entry.enabled && !entry.effective.hidden);
+  const orderedEmissions = orderTemplateRuleEmissions({
+    enabledCards,
+    body: resolved.body,
+    catalogIndex: input.caches?.catalogIndex,
+  });
+
+  for (const { card: resolvedCard, matcher, matcherIndex } of orderedEmissions) {
     const card = resolvedCard.effective;
-    if (card.hidden) continue;
 
-    for (let matcherIndex = 0; matcherIndex < card.matchers.length; matcherIndex += 1) {
-      const matcher = card.matchers[matcherIndex];
-
-      switch (matcher.kind) {
-        case 'inline': {
-          for (const cond of matcher.conditions) {
-            const outcome = evalCondition(cond, target, input.meta, input.caches);
-            if (outcome.status === 'matched') {
-              const policy: PolicyRef = { kind: 'card', cardId: card.id };
-              const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
-              return {
-                target,
-                matched: true,
-                matchedByFinal: false,
-                cardId: card.id,
-                cardName: card.name,
-                stage: card.stage,
-                matchedRule: {
-                  type: outcome.ruleType,
-                  value: outcome.ruleValue,
-                  matcherKind: 'inline',
-                  matcherIndex,
-                  sourceLabel: `inline:${card.id}`,
-                  summary: outcome.summary,
-                  noResolve: outcome.noResolve,
-                },
-                policy,
-                policyChain,
-                finalPolicy,
-                dnsResolutionPoints,
-                unresolvedSources,
-                indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
-              };
-            }
-            if (outcome.status === 'needs-dns') {
-              for (const rule of outcome.rules) {
-                const noResolve = Boolean(rule.options?.noResolve);
-                dnsResolutionPoints.push({
-                  cardId: card.id,
-                  cardName: card.name,
-                  stage: card.stage,
-                  matcherIndex,
-                  ruleSummary: `${rule.type},${rule.value}${noResolve ? ',no-resolve' : ''}`,
-                  noResolve,
-                  triggersDnsLookup: !noResolve,
-                  message: noResolve
-                    ? `规则 ${rule.type},${rule.value},no-resolve 需要解析后的 IP，可能在此处更早命中。`
-                    : `规则 ${rule.type},${rule.value} 未加 no-resolve，会触发 DNS 解析并可能在此处更早命中。`,
-                });
-              }
-            }
-            if (outcome.status === 'unresolved') {
-              for (const item of outcome.items) {
-                unresolvedSources.push({
-                  cardId: card.id,
-                  cardName: card.name,
-                  stage: card.stage,
-                  matcherIndex,
-                  matcherKind: 'inline',
-                  sourceLabel: item.label,
-                  reason: item.reason,
-                  message: item.message,
-                });
-              }
-            }
-          }
-          break;
-        }
-
-        case 'geosite': {
-          const geoName = matcher.name.trim().toLowerCase();
-          const cached = input.caches?.geositeRules?.get(geoName);
-          if (!cached) {
-            unresolvedSources.push({
-              cardId: card.id,
-              cardName: card.name,
-              stage: card.stage,
-              matcherIndex,
-              matcherKind: 'geosite',
-              sourceLabel: `GEOSITE,${matcher.name}`,
-              reason: 'uncached-geosite',
-              message: `GEOSITE(${matcher.name}) 未加载缓存规则，无法离线判定。`,
-            });
-            break;
-          }
-          const matchedRule = buildRuleListOutcome(
-            cached,
-            target,
-            input.meta,
-            input.caches,
-            card,
-            matcherIndex,
-            'geosite',
-            `GEOSITE,${matcher.name}`,
-            dnsResolutionPoints,
-          );
-          if (matchedRule) {
-            const policy: PolicyRef = { kind: 'card', cardId: card.id };
-            const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
-            return {
-              target,
-              matched: true,
-              matchedByFinal: false,
-              cardId: card.id,
-              cardName: card.name,
-              stage: card.stage,
-              matchedRule,
-              policy,
-              policyChain,
-              finalPolicy,
-              dnsResolutionPoints,
-              unresolvedSources,
-              indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
-            };
-          }
-          break;
-        }
-
-        case 'geoip': {
-          const effectiveIp = target.ip ?? input.meta?.resolvedIp;
-          const noResolve = Boolean(matcher.noResolve);
-          const geoName = matcher.name.trim().toLowerCase();
-          if (!effectiveIp) {
-            dnsResolutionPoints.push({
-              cardId: card.id,
-              cardName: card.name,
-              stage: card.stage,
-              matcherIndex,
-              ruleSummary: `GEOIP,${matcher.name}${noResolve ? ',no-resolve' : ''}`,
-              noResolve,
-              triggersDnsLookup: !noResolve,
-              message: noResolve
-                ? `GEOIP,${matcher.name},no-resolve 需要域名解析后的 IP，可能在此处更早命中。`
-                : `GEOIP,${matcher.name} 未加 no-resolve，会触发 DNS 解析并可能在此处更早命中。`,
-            });
-            break;
-          }
-
-          const cached = input.caches?.geoipRules?.get(geoName);
-          const isMatched = cached
-            ? cached.some((entry) => ipMatchesCidr(effectiveIp, entry.value))
-            : geoName === 'private'
-              ? isPrivateIp(effectiveIp)
-              : null;
-
-          if (isMatched === null) {
-            unresolvedSources.push({
-              cardId: card.id,
-              cardName: card.name,
-              stage: card.stage,
-              matcherIndex,
-              matcherKind: 'geoip',
-              sourceLabel: `GEOIP,${matcher.name}`,
-              reason: 'uncached-geoip',
-              message: `GEOIP(${matcher.name}) 未加载缓存数据，无法离线判定 IP 归属。`,
-            });
-            break;
-          }
-
-          if (isMatched) {
+    switch (matcher.kind) {
+      case 'inline': {
+        for (const cond of matcher.conditions) {
+          const outcome = evalCondition(cond, target, input.meta, input.caches);
+          if (outcome.status === 'matched') {
             const policy: PolicyRef = { kind: 'card', cardId: card.id };
             const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
             return {
@@ -824,13 +675,13 @@ export function probeTemplate(input: ProbeInput): ProbeResult {
               cardName: card.name,
               stage: card.stage,
               matchedRule: {
-                type: 'GEOIP',
-                value: matcher.name,
-                matcherKind: 'geoip',
+                type: outcome.ruleType,
+                value: outcome.ruleValue,
+                matcherKind: 'inline',
                 matcherIndex,
-                sourceLabel: `GEOIP,${matcher.name}`,
-                summary: `GEOIP,${matcher.name}${noResolve ? ',no-resolve' : ''}`,
-                noResolve,
+                sourceLabel: `inline:${card.id}`,
+                summary: outcome.summary,
+                noResolve: outcome.noResolve,
               },
               policy,
               policyChain,
@@ -840,155 +691,306 @@ export function probeTemplate(input: ProbeInput): ProbeResult {
               indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
             };
           }
+          if (outcome.status === 'needs-dns') {
+            for (const rule of outcome.rules) {
+              const noResolve = Boolean(rule.options?.noResolve);
+              dnsResolutionPoints.push({
+                cardId: card.id,
+                cardName: card.name,
+                stage: card.stage,
+                matcherIndex,
+                ruleSummary: `${rule.type},${rule.value}${noResolve ? ',no-resolve' : ''}`,
+                noResolve,
+                triggersDnsLookup: !noResolve,
+                message: noResolve
+                  ? `规则 ${rule.type},${rule.value},no-resolve 需要解析后的 IP，可能在此处更早命中。`
+                  : `规则 ${rule.type},${rule.value} 未加 no-resolve，会触发 DNS 解析并可能在此处更早命中。`,
+              });
+            }
+          }
+          if (outcome.status === 'unresolved') {
+            for (const item of outcome.items) {
+              unresolvedSources.push({
+                cardId: card.id,
+                cardName: card.name,
+                stage: card.stage,
+                matcherIndex,
+                matcherKind: 'inline',
+                sourceLabel: item.label,
+                reason: item.reason,
+                message: item.message,
+              });
+            }
+          }
+        }
+        break;
+      }
+
+      case 'geosite': {
+        const geoName = matcher.name.trim().toLowerCase();
+        const cached = input.caches?.geositeRules?.get(geoName);
+        if (!cached) {
+          unresolvedSources.push({
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
+            matcherIndex,
+            matcherKind: 'geosite',
+            sourceLabel: `GEOSITE,${matcher.name}`,
+            reason: 'uncached-geosite',
+            message: `GEOSITE(${matcher.name}) 未加载缓存规则，无法离线判定。`,
+          });
+          break;
+        }
+        const matchedRule = buildRuleListOutcome(
+          cached,
+          target,
+          input.meta,
+          input.caches,
+          card,
+          matcherIndex,
+          'geosite',
+          `GEOSITE,${matcher.name}`,
+          dnsResolutionPoints,
+        );
+        if (matchedRule) {
+          const policy: PolicyRef = { kind: 'card', cardId: card.id };
+          const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
+          return {
+            target,
+            matched: true,
+            matchedByFinal: false,
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
+            matchedRule,
+            policy,
+            policyChain,
+            finalPolicy,
+            dnsResolutionPoints,
+            unresolvedSources,
+            indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
+          };
+        }
+        break;
+      }
+
+      case 'geoip': {
+        const effectiveIp = target.ip ?? input.meta?.resolvedIp;
+        const noResolve = Boolean(matcher.noResolve);
+        const geoName = matcher.name.trim().toLowerCase();
+        if (!effectiveIp) {
+          dnsResolutionPoints.push({
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
+            matcherIndex,
+            ruleSummary: `GEOIP,${matcher.name}${noResolve ? ',no-resolve' : ''}`,
+            noResolve,
+            triggersDnsLookup: !noResolve,
+            message: noResolve
+              ? `GEOIP,${matcher.name},no-resolve 需要域名解析后的 IP，可能在此处更早命中。`
+              : `GEOIP,${matcher.name} 未加 no-resolve，会触发 DNS 解析并可能在此处更早命中。`,
+          });
           break;
         }
 
-        case 'ruleset': {
-          const cached = input.caches?.rulesetRules?.get(matcher.ruleSetId);
-          if (!cached) {
-            unresolvedSources.push({
-              cardId: card.id,
-              cardName: card.name,
-              stage: card.stage,
-              matcherIndex,
-              matcherKind: 'ruleset',
-              sourceLabel: `ruleset:${matcher.ruleSetId}`,
-              reason: 'uncached-ruleset',
-              message: `规则集 ${matcher.ruleSetId} 未加载规则缓存，无法判定是否命中。`,
-            });
-            break;
-          }
-          const matchedRule = buildRuleListOutcome(
-            cached,
-            target,
-            input.meta,
-            input.caches,
-            card,
+        const cached = input.caches?.geoipRules?.get(geoName);
+        const isMatched = cached
+          ? cached.some((entry) => ipMatchesCidr(effectiveIp, entry.value))
+          : geoName === 'private'
+            ? isPrivateIp(effectiveIp)
+            : null;
+
+        if (isMatched === null) {
+          unresolvedSources.push({
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
             matcherIndex,
-            'ruleset',
-            `ruleset:${matcher.ruleSetId}`,
-            dnsResolutionPoints,
-          );
-          if (matchedRule) {
-            const policy: PolicyRef = { kind: 'card', cardId: card.id };
-            const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
-            return {
-              target,
-              matched: true,
-              matchedByFinal: false,
-              cardId: card.id,
-              cardName: card.name,
-              stage: card.stage,
-              matchedRule,
-              policy,
-              policyChain,
-              finalPolicy,
-              dnsResolutionPoints,
-              unresolvedSources,
-              indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
-            };
-          }
+            matcherKind: 'geoip',
+            sourceLabel: `GEOIP,${matcher.name}`,
+            reason: 'uncached-geoip',
+            message: `GEOIP(${matcher.name}) 未加载缓存数据，无法离线判定 IP 归属。`,
+          });
           break;
         }
 
-        case 'catalog': {
-          const catalogEntry = catalogMap.get(matcher.entryId);
-          const cached =
-            input.caches?.catalogRules?.get(matcher.entryId) ??
-            (catalogEntry ? input.caches?.remoteRules?.get(catalogEntry.sourceUrl) : undefined);
-          if (!cached) {
-            unresolvedSources.push({
-              cardId: card.id,
-              cardName: card.name,
-              stage: card.stage,
-              matcherIndex,
-              matcherKind: 'catalog',
-              sourceLabel: `catalog:${matcher.entryId}`,
-              reason: 'uncached-catalog',
-              message: `规则目录条目 ${matcher.entryId} 未缓存，无法离线判定是否命中。`,
-            });
-            break;
-          }
-          const matchedRule = buildRuleListOutcome(
-            cached,
+        if (isMatched) {
+          const policy: PolicyRef = { kind: 'card', cardId: card.id };
+          const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
+          return {
             target,
-            input.meta,
-            input.caches,
-            card,
-            matcherIndex,
-            'catalog',
-            `catalog:${matcher.entryId}`,
+            matched: true,
+            matchedByFinal: false,
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
+            matchedRule: {
+              type: 'GEOIP',
+              value: matcher.name,
+              matcherKind: 'geoip',
+              matcherIndex,
+              sourceLabel: `GEOIP,${matcher.name}`,
+              summary: `GEOIP,${matcher.name}${noResolve ? ',no-resolve' : ''}`,
+              noResolve,
+            },
+            policy,
+            policyChain,
+            finalPolicy,
             dnsResolutionPoints,
-          );
-          if (matchedRule) {
-            const policy: PolicyRef = { kind: 'card', cardId: card.id };
-            const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
-            return {
-              target,
-              matched: true,
-              matchedByFinal: false,
-              cardId: card.id,
-              cardName: card.name,
-              stage: card.stage,
-              matchedRule,
-              policy,
-              policyChain,
-              finalPolicy,
-              dnsResolutionPoints,
-              unresolvedSources,
-              indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
-            };
-          }
-          break;
+            unresolvedSources,
+            indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
+          };
         }
+        break;
+      }
 
-        case 'remote': {
-          const cached = input.caches?.remoteRules?.get(matcher.url);
-          if (!cached) {
-            unresolvedSources.push({
-              cardId: card.id,
-              cardName: card.name,
-              stage: card.stage,
-              matcherIndex,
-              matcherKind: 'remote',
-              sourceLabel: matcher.url,
-              reason: 'uncached-remote',
-              message: `远程规则集 ${matcher.url} 未缓存，无法判定是否命中。`,
-            });
-            break;
-          }
-          const matchedRule = buildRuleListOutcome(
-            cached,
-            target,
-            input.meta,
-            input.caches,
-            card,
+      case 'ruleset': {
+        const cached = input.caches?.rulesetRules?.get(matcher.ruleSetId);
+        if (!cached) {
+          unresolvedSources.push({
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
             matcherIndex,
-            'remote',
-            matcher.url,
-            dnsResolutionPoints,
-          );
-          if (matchedRule) {
-            const policy: PolicyRef = { kind: 'card', cardId: card.id };
-            const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
-            return {
-              target,
-              matched: true,
-              matchedByFinal: false,
-              cardId: card.id,
-              cardName: card.name,
-              stage: card.stage,
-              matchedRule,
-              policy,
-              policyChain,
-              finalPolicy,
-              dnsResolutionPoints,
-              unresolvedSources,
-              indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
-            };
-          }
+            matcherKind: 'ruleset',
+            sourceLabel: `ruleset:${matcher.ruleSetId}`,
+            reason: 'uncached-ruleset',
+            message: `规则集 ${matcher.ruleSetId} 未加载规则缓存，无法判定是否命中。`,
+          });
           break;
         }
+        const matchedRule = buildRuleListOutcome(
+          cached,
+          target,
+          input.meta,
+          input.caches,
+          card,
+          matcherIndex,
+          'ruleset',
+          `ruleset:${matcher.ruleSetId}`,
+          dnsResolutionPoints,
+        );
+        if (matchedRule) {
+          const policy: PolicyRef = { kind: 'card', cardId: card.id };
+          const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
+          return {
+            target,
+            matched: true,
+            matchedByFinal: false,
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
+            matchedRule,
+            policy,
+            policyChain,
+            finalPolicy,
+            dnsResolutionPoints,
+            unresolvedSources,
+            indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
+          };
+        }
+        break;
+      }
+
+      case 'catalog': {
+        const catalogEntry = catalogMap.get(matcher.entryId);
+        const cached =
+          input.caches?.catalogRules?.get(matcher.entryId) ??
+          (catalogEntry ? input.caches?.remoteRules?.get(catalogEntry.sourceUrl) : undefined);
+        if (!cached) {
+          unresolvedSources.push({
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
+            matcherIndex,
+            matcherKind: 'catalog',
+            sourceLabel: `catalog:${matcher.entryId}`,
+            reason: 'uncached-catalog',
+            message: `规则目录条目 ${matcher.entryId} 未缓存，无法离线判定是否命中。`,
+          });
+          break;
+        }
+        const matchedRule = buildRuleListOutcome(
+          cached,
+          target,
+          input.meta,
+          input.caches,
+          card,
+          matcherIndex,
+          'catalog',
+          `catalog:${matcher.entryId}`,
+          dnsResolutionPoints,
+        );
+        if (matchedRule) {
+          const policy: PolicyRef = { kind: 'card', cardId: card.id };
+          const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
+          return {
+            target,
+            matched: true,
+            matchedByFinal: false,
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
+            matchedRule,
+            policy,
+            policyChain,
+            finalPolicy,
+            dnsResolutionPoints,
+            unresolvedSources,
+            indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
+          };
+        }
+        break;
+      }
+
+      case 'remote': {
+        const cached = input.caches?.remoteRules?.get(matcher.url);
+        if (!cached) {
+          unresolvedSources.push({
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
+            matcherIndex,
+            matcherKind: 'remote',
+            sourceLabel: matcher.url,
+            reason: 'uncached-remote',
+            message: `远程规则集 ${matcher.url} 未缓存，无法判定是否命中。`,
+          });
+          break;
+        }
+        const matchedRule = buildRuleListOutcome(
+          cached,
+          target,
+          input.meta,
+          input.caches,
+          card,
+          matcherIndex,
+          'remote',
+          matcher.url,
+          dnsResolutionPoints,
+        );
+        if (matchedRule) {
+          const policy: PolicyRef = { kind: 'card', cardId: card.id };
+          const { policyChain, finalPolicy } = resolvePolicyChain(policy, input.body, resolvedCardById);
+          return {
+            target,
+            matched: true,
+            matchedByFinal: false,
+            cardId: card.id,
+            cardName: card.name,
+            stage: card.stage,
+            matchedRule,
+            policy,
+            policyChain,
+            finalPolicy,
+            dnsResolutionPoints,
+            unresolvedSources,
+            indeterminate: dnsResolutionPoints.length > 0 || unresolvedSources.length > 0,
+          };
+        }
+        break;
       }
     }
   }
