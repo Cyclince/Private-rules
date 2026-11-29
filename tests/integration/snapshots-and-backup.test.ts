@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { getBackupData, importRulesData } from '../../src/application/backup';
+import { getBackupData, importBackupWithMetadata, importRulesData } from '../../src/application/backup';
 import { createCard } from '../../src/application/cards';
 import type { DatabasePort } from '../../src/application/ports/database';
 import { createPublication, updatePublication } from '../../src/application/publications';
@@ -1426,6 +1426,133 @@ function runSnapshotsAndBackupSuite(
         }),
       ).rejects.toThrow();
       findSpy.mockRestore();
+    });
+
+    it('keeps node slot bindings for publications that survive a backup import or its undo, and drops them together with deleted publications', async () => {
+      const tpl = await createTemplate(env, {
+        name: `Binding Tpl ${name}`,
+        slug: `binding-tpl-${name}`,
+        starterTier: 'light',
+      });
+
+      const seedPublication = async (label: string, secret: string) => {
+        const created = await createPublication(env, {
+          slug: `binding-${label}-${name}`,
+          templateId: tpl.template.id,
+          clients: ['mihomo'],
+          access: 'token',
+        });
+        const publicationId = created.publication.id;
+        const slotId = created.publication.slots[0]?.id ?? 'slot-main';
+        const bindRes = await adminFetch(`/api/publications/${publicationId}/slots/${slotId}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            subscriptionUrl: `https://binding-${label}.example.test/api/v1/client/subscribe?token=${secret}`,
+          }),
+        });
+        expect(bindRes.status, await bindRes.clone().text()).toBe(200);
+        return { publicationId, slotId, secret, host: `binding-${label}.example.test` };
+      };
+
+      const kept = await seedPublication('kept', `KEPT_SECRET_${name}`);
+      const dropped = await seedPublication('dropped', `DROPPED_SECRET_${name}`);
+
+      const countBindings = async (publicationId: string) => {
+        const row = await database
+          .prepare('SELECT COUNT(*) AS c FROM node_bindings WHERE publication_id = ?')
+          .bind(publicationId)
+          .first<{ c: number }>();
+        return row?.c ?? 0;
+      };
+      const readBindings = async (publicationId: string) => {
+        const res = await adminFetch(`/api/publications/${publicationId}`);
+        expect(res.status, await res.clone().text()).toBe(200);
+        const body = (await res.json()) as {
+          publication: { bindings: Array<{ slotId: string; maskedUrl: string; needsRebind: boolean }> };
+        };
+        return body.publication.bindings;
+      };
+
+      expect(await countBindings(kept.publicationId)).toBe(1);
+      expect(await countBindings(dropped.publicationId)).toBe(1);
+
+      // The backup JSON still carries no bindings and no plaintext subscription URL (design unchanged).
+      const backup = await getBackupData(env, { includeSnapshots: false });
+      expect(backup.publications?.map((publication) => publication.id)).toEqual(
+        expect.arrayContaining([kept.publicationId, dropped.publicationId]),
+      );
+      const backupJson = JSON.stringify(backup);
+      for (const secretFragment of [kept.secret, dropped.secret, 'subscription_url_enc', 'binding-kept.example.test']) {
+        expect(backupJson).not.toContain(secretFragment);
+      }
+
+      // 1. Import that keeps both publications -> bindings survive (and stay decryptable with the same AAD).
+      const { beforeRestoreSnapshotId } = await importBackupWithMetadata(env, backup, {
+        beforeRestoreSummary: '绑定保留测试导入前',
+      });
+      expect(await countBindings(kept.publicationId)).toBe(1);
+      expect(await countBindings(dropped.publicationId)).toBe(1);
+      const keptAfterImport = await readBindings(kept.publicationId);
+      expect(keptAfterImport).toEqual([
+        expect.objectContaining({
+          slotId: kept.slotId,
+          maskedUrl: `https://${kept.host}/***`,
+          needsRebind: false,
+        }),
+      ]);
+      // Never carry the plaintext: the stored secret stays encrypted.
+      const keptRow = await database
+        .prepare('SELECT subscription_url_enc FROM node_bindings WHERE publication_id = ? AND slot_id = ?')
+        .bind(kept.publicationId, kept.slotId)
+        .first<{ subscription_url_enc: string }>();
+      expect(keptRow?.subscription_url_enc ?? '').not.toContain(kept.secret);
+
+      // 2. Undo that import through its `before-restore-backup` snapshot -> bindings still usable.
+      const undoResult = await restoreSnapshot(env, beforeRestoreSnapshotId);
+      expect(undoResult.restored).toBe(true);
+      expect(await countBindings(kept.publicationId)).toBe(1);
+      expect(await readBindings(kept.publicationId)).toEqual([
+        expect.objectContaining({
+          slotId: kept.slotId,
+          maskedUrl: `https://${kept.host}/***`,
+          needsRebind: false,
+        }),
+      ]);
+
+      // 3. Import a backup that no longer contains the second publication -> only that binding disappears.
+      const backupWithoutDropped = {
+        ...backup,
+        publications: (backup.publications ?? []).filter((publication) => publication.id !== dropped.publicationId),
+      };
+      await importRulesData(env, backupWithoutDropped);
+      expect(await countBindings(dropped.publicationId)).toBe(0);
+      const droppedRow = await database
+        .prepare('SELECT id FROM publications WHERE id = ?')
+        .bind(dropped.publicationId)
+        .first<{ id: string }>();
+      expect(droppedRow).toBeFalsy();
+      expect(await countBindings(kept.publicationId)).toBe(1);
+      expect(await readBindings(kept.publicationId)).toEqual([
+        expect.objectContaining({ slotId: kept.slotId, maskedUrl: `https://${kept.host}/***`, needsRebind: false }),
+      ]);
+
+      // 4. Binding ciphertext is bound to `publication:<id>:slot:<slotId>` (AAD), so a backup publication
+      //    that comes back under a different ID is a new publication: it imports cleanly and starts unbound
+      //    instead of carrying an undecryptable blob (only same-ID publications keep their bindings).
+      const backupWithoutPublicationIds = {
+        ...backup,
+        publications: (backup.publications ?? []).map(({ id: _ignoredId, ...rest }) => rest),
+      };
+      await importRulesData(env, backupWithoutPublicationIds);
+      const remappedRow = await database
+        .prepare('SELECT id FROM publications WHERE slug = ?')
+        .bind(`binding-kept-${name}`)
+        .first<{ id: string }>();
+      expect(remappedRow?.id).toBeTruthy();
+      expect(remappedRow?.id).not.toBe(kept.publicationId);
+      expect(await countBindings(kept.publicationId)).toBe(0);
+      expect(await countBindings(remappedRow!.id)).toBe(0);
+      expect(await readBindings(remappedRow!.id)).toEqual([]);
     });
   });
 }

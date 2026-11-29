@@ -43,6 +43,11 @@ import type { TemplateClientId } from '../../shared/clients';
 import type { Env } from '../../types';
 import type { BackupRuleCategory, BackupRuleSource, RulesData } from '../../types/domain-rules';
 import { getRulesData, getRulesOverview, normalizeUserAgent, now, sourceNameFromUrl } from '../rulesets';
+import {
+  buildCarriedSlotBindingStatements,
+  collectSurvivingPublicationIds,
+  loadPublicationSlotOwnedRows,
+} from './slot-bindings';
 
 export class BackupValidationError extends AppError {
   constructor(readonly problems: string[]) {
@@ -355,12 +360,16 @@ export async function importBackupWithMetadata(
   const { parsed: data, summary } = validateBackupPayload(input);
   const timestamp = now();
   const repos = createRepositories(env.DB);
-  const [preImportRawBackup, existingTemplates, existingPublications, existingNodePools] = await Promise.all([
-    getBackupData(env, { includeSnapshots: false }),
-    repos.templates.listAll(),
-    repos.publications.listAll(),
-    repos.nodePools.listAll(),
-  ]);
+  const [preImportRawBackup, existingTemplates, existingPublications, existingNodePools, existingSlotOwnedRows] =
+    await Promise.all([
+      getBackupData(env, { includeSnapshots: false }),
+      repos.templates.listAll(),
+      repos.publications.listAll(),
+      repos.nodePools.listAll(),
+      // Only needed when publications are replaced: their bindings are never exported,
+      // so they must be carried over explicitly (see `./slot-bindings`).
+      data.publications !== undefined ? loadPublicationSlotOwnedRows(env.DB) : Promise.resolve(undefined),
+    ]);
   const preImportBackup: ExportedBackup = {
     ...preImportRawBackup,
     ...(preImportRawBackup.snapshots
@@ -753,6 +762,18 @@ export async function importBackupWithMetadata(
     throw new BackupValidationError(allValidationProblems);
   }
 
+  // `DELETE FROM publications` below cascades into node_bindings / node_snapshots /
+  // node_subscription_usage / node_subscription_alerts, but the backup JSON never
+  // contains them (encrypted, write-only). Re-attach the existing rows to the
+  // publications the import re-creates with the same ID; publications dropped by
+  // the backup keep losing their bindings with their row.
+  const survivingPublicationIds = existingSlotOwnedRows
+    ? collectSurvivingPublicationIds(
+        existingPublications,
+        resolvedPublicationPins.map((entry) => ({ targetId: entry.pubId, sourceId: entry.source.id })),
+      )
+    : new Set<string>();
+
   const statements = [
     ...serializeSettingsEntries(settings).map((entry) =>
       env.DB.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(entry.key, entry.value),
@@ -964,6 +985,10 @@ export async function importBackupWithMetadata(
         ),
       );
     }
+  }
+
+  if (existingSlotOwnedRows && survivingPublicationIds.size > 0) {
+    statements.push(...buildCarriedSlotBindingStatements(env.DB, existingSlotOwnedRows, survivingPublicationIds));
   }
 
   // Restore nodePools & builtinEdits when provided, or treat missing as empty on full v2 restores.
