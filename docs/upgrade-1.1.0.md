@@ -1,8 +1,16 @@
 # Private Rules 1.0.x → 1.1.0 升级指南
 
-本指南适用于从 **1.0.0–1.0.7** 升级至 **1.1.0**（含 `1.1.0-beta.3` 公测版）的 Docker Compose 与 Cloudflare Workers 部署。
+本指南适用于从 **1.0.0–1.0.7** 升级至 **1.1.0**（含 `1.1.0-beta.1`–`1.1.0-beta.4` 各公测版）的 Docker Compose 与 Cloudflare Workers 部署。beta.4 的专属步骤（新迁移、手动备份、回退细节）见 [beta.4 升级与回退指南](./upgrade-1.1.0-beta.4.md)。
 
 升级后，原有的规则数据、上游来源与订阅链接（`/rules/:file`、`/sub/:token/:file`）全部保持兼容，输出与 1.0.7 逐字节一致（仅 `PROCESS-NAME` 规则有小幅优化，见下文）。`docker-compose.yml` 与 1.0.x 完全一致，Docker 用户只需修改镜像标签就能升级。
+
+> ### 从 `1.1.0-beta.3` 升级到 `1.1.0-beta.4`
+>
+> - **只改镜像标签 / 重新部署即可**：Docker 用户把 `image` 改为 `cyclince/private-rules:1.1.0-beta.4`（或 `:beta`）后重新拉取启动；Cloudflare Workers 用户重新构建部署。已有规则、订阅、模板、发布和加密节点订阅都会保留。
+> - **beta.3 → beta.4 不会自动生成 `.bak-1.0.x`**：那段逻辑只对 1.0.x 的库生效。升级前请先在后台「设置 → 备份与恢复」导出一次 JSON 备份，并复制一份数据库文件 / 执行 `wrangler d1 export`。
+> - **新增三个迁移（0004 / 0005 / 0006）**：节点池与历史快照、机场流量缓存、拉取统计。都是只追加、可重入，自动执行；模板输出保持不变。
+> - **有意的小范围输出变化**：规则集输出开始按客户端过滤不支持的规则类型（例如 Shadowrocket / Loon / Quantumult X / sing-box 不再收到 `PROCESS-NAME`），1.0.7 已出现过的类型仍逐字节一致。
+> - 完整步骤、回退与常见问题见 [beta.4 升级与回退指南](./upgrade-1.1.0-beta.4.md)。
 
 > ### 从 `1.1.0-beta.2` 升级到 `1.1.0-beta.3`
 >
