@@ -87,24 +87,39 @@ describe('rule type support matrix', () => {
     }
   });
 
-  it('keeps 1.0.7 golden rule types untouched for every formatter that ever wrote them', () => {
+  it('keeps the ten 1.0.7 rule types, and skips them only where 1.0.7 already skipped them', () => {
+    // Expectations are written out on purpose, not derived from the matrix under test.
+    // 1.0.7 printed all ten types everywhere except sing-box / JSON, whose `singBoxJson()`
+    // had no branch for GEOSITE / GEOIP / IP-ASN. Evidence (real 1.0.7 output, commit
+    // 5cb9012): tests/fixtures/legacy-db/expected-10-types/.
+    const legacyTypes = [
+      'DOMAIN',
+      'DOMAIN-SUFFIX',
+      'DOMAIN-KEYWORD',
+      'IP-CIDR',
+      'SRC-IP-CIDR',
+      'IP-ASN',
+      'DST-PORT',
+      'SRC-PORT',
+      'GEOSITE',
+      'GEOIP',
+    ] as const;
+    const SING_BOX_MISSING = ['GEOSITE', 'GEOIP', 'IP-ASN'];
+    const REWRITES: Partial<Record<string, Record<string, string>>> = {
+      'quantumult-x': { DOMAIN: 'HOST', 'DOMAIN-SUFFIX': 'HOST-SUFFIX', 'DOMAIN-KEYWORD': 'HOST-KEYWORD' },
+      loon: { 'DST-PORT': 'DEST-PORT' },
+    };
+
     for (const formatterId of RULE_TYPE_SUPPORT_FORMATTER_IDS) {
-      if (formatterId === 'url') continue;
-      for (const type of [
-        'DOMAIN',
-        'DOMAIN-SUFFIX',
-        'DOMAIN-KEYWORD',
-        'IP-CIDR',
-        'SRC-IP-CIDR',
-        'DST-PORT',
-        'SRC-PORT',
-      ] as const) {
+      for (const type of legacyTypes) {
         const support = ruleTypeSupport(formatterId, type);
-        // Only Quantumult X (HOST*) and Loon (DEST-PORT) legitimately rewrite these.
-        if (support.startsWith('rewrite:')) {
-          expect(['quantumult-x', 'loon']).toContain(formatterId);
+        const label = `${formatterId} × ${type}`;
+        if (formatterId === 'sing-box' || formatterId === 'json') {
+          expect(support, label).toBe(SING_BOX_MISSING.includes(type) ? 'drop' : 'supported');
+          continue;
         }
-        expect(support).not.toBe('drop');
+        const rewritten = REWRITES[formatterId]?.[type];
+        expect(support, label).toBe(rewritten ? `rewrite:${rewritten}` : 'supported');
       }
     }
   });
@@ -231,10 +246,21 @@ describe('ruleset compatibility report', () => {
     const report = rulesetCompatibilityReport(ALL_TYPES_CATEGORY);
     const byFormatter = new Map(report.map((entry) => [entry.formatterId, entry]));
 
-    expect(byFormatter.get('surge')?.skipped.map((item) => item.type)).toEqual(
-      expect.arrayContaining(['DOMAIN-REGEX', 'GEOSITE']),
-    );
+    // GEOSITE is a 1.0.7 type, so Surge keeps it (1.0.7 printed it); only 1.1-only DOMAIN-REGEX is skipped.
+    expect(
+      byFormatter
+        .get('surge')
+        ?.skipped.map((item) => item.type)
+        .sort(),
+    ).toEqual(['DOMAIN-REGEX']);
     expect(byFormatter.get('surge')?.skipped.map((item) => item.type)).not.toContain('PROCESS-NAME');
+    // sing-box keeps the 1.0.7 behaviour: GEOIP / GEOSITE / IP-ASN were never mapped by 1.0.7 either.
+    expect(
+      byFormatter
+        .get('sing-box')
+        ?.skipped.map((item) => item.type)
+        .sort(),
+    ).toEqual(['GEOIP', 'GEOSITE', 'IP-ASN', 'PROCESS-NAME', 'URL-REGEX', 'USER-AGENT']);
     expect(byFormatter.get('surge')?.label).toBe('Surge');
     expect(byFormatter.get('shadowrocket')?.skippedCount).toBe(byFormatter.get('shadowrocket')!.skipped.length);
     // Stash shares the `.yaml` output with the mihomo family, so its report lists the same skips.
@@ -306,6 +332,29 @@ describe('ruleset compatibility report', () => {
         normalize(reportEntry?.skipped ?? []),
       );
     }
+  });
+
+  it('does not report 1.0.7 types as skipped for clients that always printed them (B4-W15-fix3)', () => {
+    // The defect: a 1.0.x ruleset holding only GEOSITE / GEOIP / IP-ASN suddenly showed
+    // them as skipped for every `.list` client, although 1.0.7 printed them.
+    const category: RuleCategory = {
+      ...ALL_TYPES_CATEGORY,
+      slug: 'legacy-only',
+      rules: [
+        rule('l1', 'GEOSITE', 'cn'),
+        rule('l2', 'GEOIP', 'cn'),
+        rule('l3', 'IP-ASN', '13335'),
+        rule('l4', 'DOMAIN', 'legacy.example'),
+      ],
+    };
+    const report = rulesetCompatibilityReport(category);
+    // Only sing-box never mapped these three types in 1.0.7 (its own output skipped them too).
+    expect(report.map((entry) => entry.formatterId)).toEqual(['sing-box']);
+    expect(report[0].skipped.map((item) => `${item.type},${item.value}`)).toEqual([
+      'GEOSITE,cn',
+      'GEOIP,cn',
+      'IP-ASN,13335',
+    ]);
   });
 
   it('caps detailed rows while keeping the full count', () => {

@@ -1,0 +1,233 @@
+{
+  "purpose": "1.0.7 output for the ten rule types 1.0.7 accepts (B4-W15-fix3)",
+  "sourceVersion": "1.0.7",
+  "sourceCommit": "5cb9012",
+  "generatedAt": "2026-11-29",
+  "generator": "scripts/generate-107-ten-types-fixture.ts",
+  "access": "token",
+  "ruleToken": "legacy-10-types-token",
+  "category": {
+    "name": "Legacy 10 Types",
+    "slug": "legacy-10-types",
+    "note": "1.0.7 ten rule types",
+    "updatedAt": "2026-11-15T12:30:00.000Z"
+  },
+  "settings": {
+    "policyName": "LEGACY-DIRECT"
+  },
+  "importText": "# exact host\nDOMAIN,legacy10.example\nDOMAIN-SUFFIX,suffix.legacy10.example\nDOMAIN-KEYWORD,legacy10kw\n# IPv4 network\nIP-CIDR,192.0.2.0/24\n# IPv6 network\nIP-CIDR,2001:db8::/32\nSRC-IP-CIDR,198.51.100.0/24\nSRC-IP-CIDR,2001:db8:1::/48\n# ASN\nIP-ASN,13335\nDST-PORT,8080\nDST-PORT,8000-8010\nSRC-PORT,8443\nSRC-PORT,9000-9100\nGEOSITE,cn\nGEOSITE,geolocation-!cn\nGEOIP,cn\nGEOIP,us\nDOMAIN,disabled.legacy10.example\n",
+  "rules": [
+    {
+      "type": "DOMAIN",
+      "value": "legacy10.example",
+      "note": "exact host",
+      "enabled": true
+    },
+    {
+      "type": "DOMAIN-SUFFIX",
+      "value": "suffix.legacy10.example",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "DOMAIN-KEYWORD",
+      "value": "legacy10kw",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "IP-CIDR",
+      "value": "192.0.2.0/24",
+      "note": "IPv4 network",
+      "enabled": true
+    },
+    {
+      "type": "IP-CIDR",
+      "value": "2001:db8::/32",
+      "note": "IPv6 network",
+      "enabled": true
+    },
+    {
+      "type": "SRC-IP-CIDR",
+      "value": "198.51.100.0/24",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "SRC-IP-CIDR",
+      "value": "2001:db8:1::/48",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "IP-ASN",
+      "value": "13335",
+      "note": "ASN",
+      "enabled": true
+    },
+    {
+      "type": "DST-PORT",
+      "value": "8080",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "DST-PORT",
+      "value": "8000-8010",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "SRC-PORT",
+      "value": "8443",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "SRC-PORT",
+      "value": "9000-9100",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "GEOSITE",
+      "value": "cn",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "GEOSITE",
+      "value": "geolocation-!cn",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "GEOIP",
+      "value": "cn",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "GEOIP",
+      "value": "us",
+      "note": "",
+      "enabled": true
+    },
+    {
+      "type": "DOMAIN",
+      "value": "disabled.legacy10.example",
+      "note": "",
+      "enabled": false
+    }
+  ],
+  "files": [
+    {
+      "suffix": ".yaml",
+      "fileName": "legacy-10-types.yaml",
+      "path": "/sub/legacy-10-types-token/legacy-10-types.yaml",
+      "file": "legacy-10-types.yaml"
+    },
+    {
+      "suffix": ".yml",
+      "fileName": "legacy-10-types.yml",
+      "path": "/sub/legacy-10-types-token/legacy-10-types.yml",
+      "file": "legacy-10-types.yml"
+    },
+    {
+      "suffix": "_Classical.yaml",
+      "fileName": "legacy-10-types_Classical.yaml",
+      "path": "/sub/legacy-10-types-token/legacy-10-types_Classical.yaml",
+      "file": "legacy-10-types_Classical.yaml"
+    },
+    {
+      "suffix": "_Domain.yaml",
+      "fileName": "legacy-10-types_Domain.yaml",
+      "path": "/sub/legacy-10-types-token/legacy-10-types_Domain.yaml",
+      "file": "legacy-10-types_Domain.yaml"
+    },
+    {
+      "suffix": "_Domian.yaml",
+      "fileName": "legacy-10-types_Domian.yaml",
+      "path": "/sub/legacy-10-types-token/legacy-10-types_Domian.yaml",
+      "file": "legacy-10-types_Domian.yaml"
+    },
+    {
+      "suffix": "_IPCIDR.yaml",
+      "fileName": "legacy-10-types_IPCIDR.yaml",
+      "path": "/sub/legacy-10-types-token/legacy-10-types_IPCIDR.yaml",
+      "file": "legacy-10-types_IPCIDR.yaml"
+    },
+    {
+      "suffix": ".list",
+      "fileName": "legacy-10-types.list",
+      "path": "/sub/legacy-10-types-token/legacy-10-types.list",
+      "file": "legacy-10-types.list"
+    },
+    {
+      "suffix": ".conf",
+      "fileName": "legacy-10-types.conf",
+      "path": "/sub/legacy-10-types-token/legacy-10-types.conf",
+      "file": "legacy-10-types.conf"
+    },
+    {
+      "suffix": ".txt",
+      "fileName": "legacy-10-types.txt",
+      "path": "/sub/legacy-10-types-token/legacy-10-types.txt",
+      "file": "legacy-10-types.txt"
+    },
+    {
+      "suffix": "-loon.list",
+      "fileName": "legacy-10-types-loon.list",
+      "path": "/sub/legacy-10-types-token/legacy-10-types-loon.list",
+      "file": "legacy-10-types-loon.list"
+    },
+    {
+      "suffix": "-qx.list",
+      "fileName": "legacy-10-types-qx.list",
+      "path": "/sub/legacy-10-types-token/legacy-10-types-qx.list",
+      "file": "legacy-10-types-qx.list"
+    },
+    {
+      "suffix": "-surge.list",
+      "fileName": "legacy-10-types-surge.list",
+      "path": "/sub/legacy-10-types-token/legacy-10-types-surge.list",
+      "file": "legacy-10-types-surge.list"
+    },
+    {
+      "suffix": "-shadowrocket.list",
+      "fileName": "legacy-10-types-shadowrocket.list",
+      "path": "/sub/legacy-10-types-token/legacy-10-types-shadowrocket.list",
+      "file": "legacy-10-types-shadowrocket.list"
+    },
+    {
+      "suffix": "-egern.list",
+      "fileName": "legacy-10-types-egern.list",
+      "path": "/sub/legacy-10-types-token/legacy-10-types-egern.list",
+      "file": "legacy-10-types-egern.list"
+    },
+    {
+      "suffix": "-surfboard.list",
+      "fileName": "legacy-10-types-surfboard.list",
+      "path": "/sub/legacy-10-types-token/legacy-10-types-surfboard.list",
+      "file": "legacy-10-types-surfboard.list"
+    },
+    {
+      "suffix": "-sing-box.json",
+      "fileName": "legacy-10-types-sing-box.json",
+      "path": "/sub/legacy-10-types-token/legacy-10-types-sing-box.json",
+      "file": "legacy-10-types-sing-box.json"
+    },
+    {
+      "suffix": "-v2ray.list",
+      "fileName": "legacy-10-types-v2ray.list",
+      "path": "/sub/legacy-10-types-token/legacy-10-types-v2ray.list",
+      "file": "legacy-10-types-v2ray.list"
+    },
+    {
+      "suffix": ".json",
+      "fileName": "legacy-10-types.json",
+      "path": "/sub/legacy-10-types-token/legacy-10-types.json",
+      "file": "legacy-10-types.json"
+    }
+  ]
+}

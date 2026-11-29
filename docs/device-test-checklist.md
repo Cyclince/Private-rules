@@ -22,7 +22,7 @@
 
 ### 0.1 准备：造一份「带新规则类型」的规则集
 
-- [ ] **造数据**：在「分流规则 → 规则」新建一个规则集，手工加几条 1.0.7 里没有、1.1 才支持的类型：`PROCESS-NAME,Spotify`、`DOMAIN-REGEX,^ad[0-9]+\.`、`URL-REGEX,^https?://.*\.m3u8`、`USER-AGENT,SomeApp/*`、`NETWORK,UDP`、`IP-ASN,13335`、`GEOSITE,category-media`、`GEOIP,CN`；再从任一上游来源同步一份含 `PROCESS-NAME` 的列表。
+- [ ] **造数据**：在「分流规则 → 规则」新建一个规则集，手工加几条 1.1 才支持的类型：`PROCESS-NAME,Spotify`、`DOMAIN-REGEX,^ad[0-9]+\.`、`URL-REGEX,^https?://.*\.m3u8`、`USER-AGENT,SomeApp/*`、`NETWORK,UDP`；再加几条 1.0.7 就支持、升级后必须原样保留的：`IP-ASN,13335`、`GEOSITE,category-media`、`GEOIP,CN`；再从任一上游来源同步一份含 `PROCESS-NAME` 的列表。
   → **预期**：后端接受这些类型，规则集详情页能列出它们；发布中心能看到这条规则集的链接。
 
 ### 0.2 逐客户端：规则集不再报错（重点 PROCESS-NAME）
@@ -32,12 +32,12 @@
 | 客户端 | 被复制的后缀 | 步骤 | 预期 |
 | --- | --- | --- | --- |
 | Surge（iOS / Mac） | `-surge.list` | 远程规则 → 添加地址并更新 | 导入无报错。文件里**保留** `PROCESS-NAME`：iOS 上被忽略且不报错，Mac 上生效。`DOMAIN-REGEX` / `URL-REGEX` / `USER-AGENT` / `IP-ASN` / `GEOIP` 保留，`NETWORK` 写成 `PROTOCOL` |
-| Shadowrocket | `-shadowrocket.list` | 配置 → 添加配置 URL → 更新 | 导入无报错。文件里**不含** `PROCESS-NAME`（也不含 `DOMAIN-REGEX` / `URL-REGEX` / `USER-AGENT` / `NETWORK` / `GEOSITE` / `GEOIP` / `IP-ASN`）。1.0.7 输出里出现过的 7 种类型照旧 |
+| Shadowrocket | `-shadowrocket.list` | 配置 → 添加配置 URL → 更新 | 导入无报错。文件里**不含** `PROCESS-NAME` / `DOMAIN-REGEX` / `URL-REGEX` / `USER-AGENT` / `NETWORK`；`GEOSITE` / `GEOIP` / `IP-ASN` **保留**（1.0.7 就输出这三类，升级不能丢） |
 | Loon | `-loon.list` | 配置 → 规则 → 远程规则 → 添加地址并更新 | 导入无报错。不含 `PROCESS-NAME`；`DST-PORT` 写成 `DEST-PORT`，`NETWORK` 写成 `PROTOCOL`；`GEOIP` / `IP-ASN` / `USER-AGENT` / `URL-REGEX` 保留 |
 | Quantumult X | `-qx.list` | 分流 → 引用 → 新建远程资源并更新 | 导入无报错。不含 `PROCESS-NAME`；`DOMAIN*` 写成 `HOST*`，`GEOIP` / `IP-ASN` / `USER-AGENT` 保留；IPv6 用 `ip6-cidr`；不出现 `no-resolve` |
 | Stash | `.yaml`（与 mihomo 共用） | 规则集 → 添加远程 YAML 资源 | 导入无报错。**保留** `PROCESS-NAME`（iOS 忽略不报错，桌面客户端生效）、`GEOSITE` / `GEOIP` / `DOMAIN-REGEX` / `NETWORK` / `IP-ASN`；`URL-REGEX` / `USER-AGENT` 被跳过 |
 | mihomo 系（Clash Verge / OpenClash / FlClash 等） | `.yaml` | 规则集 / rule-providers 添加该地址并更新 | 导入无报错。保留 `PROCESS-NAME`、`GEOSITE`、`GEOIP`、`DOMAIN-REGEX`、`NETWORK`、`IP-ASN`；不含 `URL-REGEX` / `USER-AGENT` |
-| sing-box | `-sing-box.json` | route rule_set 添加远程 JSON 并更新 | 导入无报错。不含 `PROCESS-NAME`；`DOMAIN-REGEX` / `NETWORK` 保留；1.0.7 输出里出现过的类型照旧 |
+| sing-box | `-sing-box.json` | route rule_set 添加远程 JSON 并更新 | 导入无报错。不含 `PROCESS-NAME`；`DOMAIN-REGEX` / `NETWORK` 保留；`GEOSITE` / `GEOIP` / `IP-ASN` **不出现**（1.0.7 的 sing-box 输出本来就没有这三类） |
 
 - [ ] **后台对照**：打开这条规则集的详情页，确认出现「订阅输出中被跳过」一栏，并列出上面这些客户端。
   → **预期**：列出的客户端与该客户端文件里实际缺的条目一致（客户端文件里的实际内容与后台说明不能互相矛盾）。
@@ -241,7 +241,7 @@
   - 确认 IPv6 规则以 `IP-CIDR`（非 `IP-CIDR6`）输出且可正常解析，`,no-resolve` 生效。
   - 确认 `AND`/`OR`/`NOT` 逻辑规则与 `REJECT-DROP`、`FINAL` 正常生效；`DST-PORT` / `PROCESS-NAME` 已跳过并在报告注明。
 - [ ] **beta.4 新增：`-shadowrocket.list` 过滤核对**：按 §0.2 导入一次带新规则类型的规则集。
-  - 预期：导入无报错；文件里只保留 1.0.7 输出里出现过的 7 种类型，`PROCESS-NAME` / `DOMAIN-REGEX` / `URL-REGEX` / `USER-AGENT` / `NETWORK` / `GEOSITE` / `GEOIP` / `IP-ASN` 均不出现。
+  - 预期：导入无报错；文件里保留 1.0.7 已支持的 10 种类型（含 `GEOSITE` / `GEOIP` / `IP-ASN`），只有 1.1 新增的 `PROCESS-NAME` / `DOMAIN-REGEX` / `URL-REGEX` / `USER-AGENT` / `NETWORK` 不出现。
 - [ ] **`full` vs `minimal` 分流实测**：
   - `full` 模式检查 `[General]`（`bypass-tun`、`dns-server`、`ipv6`、`prefer-ipv6`）生效；`minimal` 模式检查省略 `[General]` 后仍可用。
   - 实测国内直连、海外代理、AI 专用组、广告拦截与 `FINAL` 兜底均正确分流。

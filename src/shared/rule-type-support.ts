@@ -18,10 +18,14 @@ import { RULE_TYPE_VALUES, type RuleType } from './schemas/rule';
  *   `rewrite:<类型>` 改写成目标客户端的写法（如 Loon 的 DST-PORT → DEST-PORT）
  *   `drop`           输出时静默跳过，只写进兼容性报告
  *
- * 1.0.7 兼容：1.0.7 的黄金输出（DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、IP-CIDR、
- * SRC-IP-CIDR、DST-PORT、SRC-PORT）保持原样，因此矩阵里这些类型在能出现它们的
- * 客户端上一律是 `supported`。调研表建议的 `SRC-IP` / `DEST-PORT` 改写（Surge、
- * Stash、Surfboard）与 1.0.7 实测输出冲突，按「黄金文件优先」保留旧写法。
+ * 1.0.7 兼容：1.0.7 的格式化器对规则类型不做任何过滤（`src/lib/formatters/index.ts` 的 `list()` /
+ * `yaml()` / `quantumultX()` 逐条输出 `TYPE,value`，只看 `enabled`），因此它实际输出的 10 种类型
+ * （DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、IP-CIDR、SRC-IP-CIDR、IP-ASN、DST-PORT、SRC-PORT、
+ * GEOSITE、GEOIP）在 1.1 里必须保持 1.0.7 的输出：能输出就输出、改写就改写、跳过就跳过。依据是
+ * 1.0.7 源码与夹具 `tests/fixtures/legacy-db/expected-10-types/`（由 1.0.7 commit `5cb9012` 实际
+ * 生成）。调研表建议的 `SRC-IP` / `DEST-PORT` 改写（Surge、Stash、Surfboard）与 1.0.7 实测输出冲突，
+ * 按「1.0.7 输出优先」保留旧写法。只有 1.1 新增的 5 种类型（PROCESS-NAME、DOMAIN-REGEX、
+ * URL-REGEX、USER-AGENT、NETWORK）按调研表的「未确认一律 drop」过滤。
  */
 export type RuleTypeSupport = 'supported' | 'drop' | `rewrite:${string}`;
 export type RuleTypeSupportRow = Record<RuleType, RuleTypeSupport>;
@@ -52,8 +56,31 @@ export const RULE_TYPE_SUPPORT_FORMATTER_IDS = [
 
 export type RuleTypeSupportFormatterId = (typeof RULE_TYPE_SUPPORT_FORMATTER_IDS)[number];
 
-/** 1.0.7 的 10 种规则类型中，黄金文件里实际出现过的 7 种（必须逐字节保持）。 */
-const RULE_TYPES_IN_1_0_7_OUTPUT: readonly RuleType[] = [
+/**
+ * 1.0.7 原样输出（`list()` / `yaml()` / `quantumultX()` / `url()`）的 10 种类型。
+ *
+ * 依据：1.0.7 源码 `src/lib/formatters/index.ts`——这些格式化器逐条写 `TYPE,value`，不按类型过滤；
+ * 以及夹具 `tests/fixtures/legacy-db/expected-10-types/`（1.0.7 commit `5cb9012` 实际生成，
+ * 2026-11-29）：`.list` / `.yaml` / `-loon.list` / `-qx.list` / `.txt` 里都有 GEOSITE、GEOIP、IP-ASN。
+ */
+const RULE_TYPES_PRINTED_BY_1_0_7: readonly RuleType[] = [
+  'DOMAIN',
+  'DOMAIN-SUFFIX',
+  'DOMAIN-KEYWORD',
+  'IP-CIDR',
+  'SRC-IP-CIDR',
+  'IP-ASN',
+  'DST-PORT',
+  'SRC-PORT',
+  'GEOSITE',
+  'GEOIP',
+];
+
+/**
+ * 1.0.7 的 sing-box / `.json` 只有这 7 种映射分支（`singBoxJson()`），GEOSITE、GEOIP、IP-ASN
+ * 在 1.0.7 里本来就被静默跳过，这里保持一致（1.0.7 跳过，1.1 也跳过）。
+ */
+const RULE_TYPES_IN_1_0_7_SING_BOX: readonly RuleType[] = [
   'DOMAIN',
   'DOMAIN-SUFFIX',
   'DOMAIN-KEYWORD',
@@ -66,14 +93,18 @@ const RULE_TYPES_IN_1_0_7_OUTPUT: readonly RuleType[] = [
 type RowOverrides = Partial<RuleTypeSupportRow>;
 
 /**
- * `legacy`：1.0.7 黄金文件里出现过的类型保持原样，其余默认 `drop`（最保守）。
+ * `legacy`：1.0.7 会原样输出的 10 种类型 `supported`，其余（1.1 新增类型）默认 `drop`。
+ * `legacy-sing-box`：1.0.7 的 sing-box / JSON 只写 7 种，GEOSITE / GEOIP / IP-ASN `drop`。
  * `all`：默认全部支持，再逐个覆盖成 `drop` / `rewrite`。
  */
-function supportRow(base: 'legacy' | 'all', overrides: RowOverrides): RuleTypeSupportRow {
+type SupportBase = 'legacy' | 'legacy-sing-box' | 'all';
+
+function supportRow(base: SupportBase, overrides: RowOverrides): RuleTypeSupportRow {
   const row = {} as RuleTypeSupportRow;
   for (const type of RULE_TYPE_VALUES) {
     if (base === 'all') row[type] = 'supported';
-    else row[type] = RULE_TYPES_IN_1_0_7_OUTPUT.includes(type) ? 'supported' : 'drop';
+    else if (base === 'legacy') row[type] = RULE_TYPES_PRINTED_BY_1_0_7.includes(type) ? 'supported' : 'drop';
+    else row[type] = RULE_TYPES_IN_1_0_7_SING_BOX.includes(type) ? 'supported' : 'drop';
   }
   return { ...row, ...overrides };
 }
@@ -81,14 +112,12 @@ function supportRow(base: 'legacy' | 'all', overrides: RowOverrides): RuleTypeSu
 /**
  * Surge iOS：manual.nssurge.com/rules/process.html——「Surge iOS ignores these rules」，
  * 规则集里的无效行只被跳过并警告，因此保留 PROCESS-NAME 对 iOS 安全；
- * 规则集 URL-REGEX / USER-AGENT / IP-ASN / GEOIP 官方文档有列出。
+ * 规则集 URL-REGEX / USER-AGENT 官方文档有列出。IP-ASN / GEOIP 是 1.0.7 就输出的类型。
  */
 const SURGE_IOS_ROW = supportRow('legacy', {
   NETWORK: 'rewrite:PROTOCOL',
   'USER-AGENT': 'supported',
   'URL-REGEX': 'supported',
-  'IP-ASN': 'supported',
-  GEOIP: 'supported',
   // manual.nssurge.com/rules/process.html：iOS 忽略进程规则，Mac 完整支持。
   'PROCESS-NAME': 'supported',
 });
@@ -98,8 +127,8 @@ const SURGE_MAC_ROW: RuleTypeSupportRow = SURGE_IOS_ROW;
 
 /**
  * Shadowrocket 没有官方规则文档（docs/research/rule-type-support-2026-11.md）：
- * 只保留黄金文件覆盖的 1.0.7 基础类型，其余按保守策略 `drop`（不是 1.0.7 的全部 10 种）；
- * 用户没有提供 beta.3 出问题的客户端，因此这里不做任何归因。
+ * 1.0.7 原样输出的 10 种类型保持原样（它历史上一直用同一个 `list()`），1.1 新增类型
+ * 按保守策略 `drop`。用户没有提供 beta.3 出问题的客户端，因此这里不做任何归因。
  */
 const SHADOWROCKET_ROW = supportRow('legacy', {});
 
@@ -115,28 +144,28 @@ const SURFBOARD_ROW = supportRow('legacy', {
   'PROCESS-NAME': 'supported',
   'USER-AGENT': 'supported',
   NETWORK: 'rewrite:PROTOCOL',
-  // getsurfboard.com/docs/profile-format/rule：GEOIP 是官方列出的规则类型。
-  GEOIP: 'supported',
 });
 
-/** Loon：nsloon.app/docs/Rule/（DST-PORT 与 NETWORK 的改写沿用 1.1 既有实现）。 */
+/**
+ * Loon：nsloon.app/docs/Rule/。`DST-PORT → DEST-PORT` 与 `NETWORK → PROTOCOL` 的改写沿用 1.0.7
+ * 的实现（1.0.7 的 `list(category, true)` 只改写 DST-PORT），夹具 `-loon.list` 可证。
+ */
 const LOON_ROW = supportRow('legacy', {
   'DST-PORT': 'rewrite:DEST-PORT',
   NETWORK: 'rewrite:PROTOCOL',
   'USER-AGENT': 'supported',
   'URL-REGEX': 'supported',
-  'IP-ASN': 'supported',
-  GEOIP: 'supported',
 });
 
-/** Quantumult X：官方 sample.conf（HOST* 改写沿用 1.1 既有实现）。 */
+/**
+ * Quantumult X：官方 sample.conf。`DOMAIN* → HOST*` 沿用 1.0.7 的实现
+ * （1.0.7 的 `qxType()`），夹具 `-qx.list` 可证；1.0.7 不跳过的类型这里也不跳过。
+ */
 const QUANTUMULT_X_ROW = supportRow('legacy', {
   DOMAIN: 'rewrite:HOST',
   'DOMAIN-SUFFIX': 'rewrite:HOST-SUFFIX',
   'DOMAIN-KEYWORD': 'rewrite:HOST-KEYWORD',
   'USER-AGENT': 'supported',
-  'IP-ASN': 'supported',
-  GEOIP: 'supported',
 });
 
 /**
@@ -151,23 +180,24 @@ const QUANTUMULT_X_ROW = supportRow('legacy', {
 const YAML_ROW = supportRow('legacy', {
   'DOMAIN-REGEX': 'supported',
   NETWORK: 'supported',
-  'IP-ASN': 'supported',
-  GEOSITE: 'supported',
-  GEOIP: 'supported',
   // mihomo 系支持；Stash 在 iOS 上会忽略，不报错。
   'PROCESS-NAME': 'supported',
 });
 
-/** sing-box：sing-box.sagernet.org/configuration/route/rule/（App Store 版无进程规则）。 */
-const SING_BOX_ROW = supportRow('legacy', {
+/**
+ * sing-box：sing-box.sagernet.org/configuration/route/rule/（App Store 版无进程规则）。
+ * GEOSITE / GEOIP / IP-ASN 在 1.0.7 的 `singBoxJson()` 里就没有分支，1.0.7 已经跳过它们；
+ * 夹具 `-sing-box.json` 里没有这三类规则，所以这里保持 `drop`。
+ */
+const SING_BOX_ROW = supportRow('legacy-sing-box', {
   'DOMAIN-REGEX': 'supported',
   NETWORK: 'supported',
 });
 
-/** V2Ray：.list 由 v2rayN 等客户端手动导入，规则类型无官方确认，按最保守处理。 */
+/** V2Ray：.list 由 v2rayN 等客户端手动导入；1.0.7 输出什么就继续输出什么。 */
 const V2RAY_ROW = supportRow('legacy', {});
 
-/** 通用 LIST / `.conf`：给多数客户端手动导入，按最保守处理（不输出进程等新类型）。 */
+/** 通用 LIST / `.conf`：1.0.7 原样输出 10 种类型，1.1 新增类型不输出。 */
 const GENERAL_ROW = supportRow('legacy', {});
 
 export const RULE_TYPE_SUPPORT: Record<RuleTypeSupportFormatterId, RuleTypeSupportRow> = {
@@ -186,6 +216,8 @@ export const RULE_TYPE_SUPPORT: Record<RuleTypeSupportFormatterId, RuleTypeSuppo
   'clash-verge': YAML_ROW,
   yaml: YAML_ROW,
   'yaml-classical': YAML_ROW,
+  // `.yaml` 家族里的 Domain / IP·Port 变体由 formatter 自己按 1.0.7 的硬编码筛选
+  // （`domainYaml()` / `ipcidrYaml()`），不查矩阵；这两行只是为了矩阵完整性。
   'yaml-domain': YAML_ROW,
   'yaml-ipcidr': YAML_ROW,
   'sing-box': SING_BOX_ROW,

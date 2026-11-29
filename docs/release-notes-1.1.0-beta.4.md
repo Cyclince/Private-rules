@@ -89,8 +89,8 @@
 ### 规则类型按客户端过滤（beta.3 用户报告的修复）
 
 - 现象：给 iOS 客户端输出的规则集里带着 `PROCESS-NAME` 等它们不支持的规则，客户端解析报错。
-- 现在有一张「客户端 × 规则类型」支持表（`src/shared/rule-type-support.ts`），所有 `.list` / `.yaml` / sing-box 的输出都按它过滤：不支持的条目**静默跳过**并写进兼容性报告，规则集详情页会显示「订阅输出中被跳过」。（`12bb6b3`）
-- 1.0.7 里出现过的 7 种类型（DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、IP-CIDR、SRC-IP-CIDR、DST-PORT、SRC-PORT）在所有客户端上保持逐字节不变；1.0.7 的黄金文件仍然有效。
+- 现在有一张「客户端 × 规则类型」支持表（`src/shared/rule-type-support.ts`），所有 `.list` / `.yaml` / sing-box 的输出都按它过滤：不支持的条目**静默跳过**并写进兼容性报告，规则集详情页会显示「订阅输出中被跳过」。过滤只针对 1.1 新增的 5 种类型（PROCESS-NAME、DOMAIN-REGEX、URL-REGEX、USER-AGENT、NETWORK）。（`12bb6b3`、`B4-W15-fix3`）
+- 1.0.7 里出现过的 10 种类型（DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、IP-CIDR、SRC-IP-CIDR、IP-ASN、DST-PORT、SRC-PORT、GEOSITE、GEOIP）在所有客户端上保持 1.0.7 的逐字节输出（1.0.7 本来就不输出的 sing-box / JSON 里的 GEOSITE、GEOIP、IP-ASN 继续不输出）；1.0.7 的黄金文件仍然有效。只有 1.1 新增的 5 种类型按客户端过滤。
 
 ### 首次使用：先问一句新手还是老手
 
@@ -112,7 +112,7 @@
 
 | #   | 变化                                                                                        | 影响                                                                                                                                                                                                    | 你需要做什么                                                                                     |
 | --- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 1   | 规则集输出按客户端过滤不支持的规则类型（`12bb6b3`）                                         | Shadowrocket、Egern、Loon、Quantumult X、sing-box、通用 `.list` / `.conf`、V2Ray 的输出里不再出现 `PROCESS-NAME`；`-surge.list` 和共享 `.yaml` 保留（iOS 会忽略进程规则而不报错，桌面 mihomo 系要用它） | 之前为「让规则集能导入」而停用的规则可以重新启用；规则集详情页会列出「订阅输出中被跳过」的客户端 |
+| 1   | 规则集输出按客户端过滤不支持的**新增**规则类型（`12bb6b3`、`B4-W15-fix3`）                   | 只影响 1.1 新增的 5 种类型（PROCESS-NAME、DOMAIN-REGEX、URL-REGEX、USER-AGENT、NETWORK）：Shadowrocket、Egern、Loon、Quantumult X、sing-box、通用 `.list` / `.conf`、V2Ray 的输出里不再出现 `PROCESS-NAME`；`-surge.list` 和共享 `.yaml` 保留（iOS 会忽略进程规则而不报错，桌面 mihomo 系要用它）。1.0.7 已支持的 10 种类型（DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、IP-CIDR、SRC-IP-CIDR、IP-ASN、DST-PORT、SRC-PORT、GEOSITE、GEOIP）保持 1.0.7 的输出，GEOIP / GEOSITE / IP-ASN 分流不会丢 | 之前为「让规则集能导入」而停用的规则可以重新启用；规则集详情页会列出「订阅输出中被跳过」的客户端（只含上面 5 种新增类型，sing-box 另含 GEOSITE / GEOIP / IP-ASN，因为 1.0.7 本来也不输出它们） |
 | 2   | 内置规则来源从已归档的 blackmatrix7 换成 MetaCubeX（`887a49e`）                             | 内置规则集的地址换成了 MetaCubeX 的 GeoSite / GeoIP；id、名称、父子关系不变，已有卡片和模板照常解析；编译结果只在 `steam@cn` 与 `tailscale` 两处有变化（已复核）                                        | 不用做什么。你自己添加的、仍指向 blackmatrix7 的规则源不会被改动，只会标「上游已归档，建议替换」 |
 | 3   | 「订阅中心」改名**发布中心**（`e19da9b`）                                                   | 导航文字变为「发布」，页面标题为「发布中心」；路由仍是 `/subscriptions`，`/publish` 会跳转过来                                                                                                          | 不用改书签或地址；文档/教程里提到「订阅中心」的地方按新名字理解即可                              |
 | 4   | 模板不再有「版本号」，改成按时间的历史（`7b8cb44`）                                         | 模板详情页的版本徽标和版本面板被「历史」抽屉取代；发布固定的是某条历史，而不是 `v1` / `v2`                                                                                                              | 需要回到某次保存，就在「历史」里对比后「还原」；想长期留住的点「标记保留」                       |
@@ -136,8 +136,8 @@
 
 ### 输出字节
 
-- **1.0.7 的黄金输出仍然逐字节一致**（含 1.0.7 时代已经出现过的 7 种规则类型）；1.0.7 的旧客户端配置不会因为升级而变化。
-- 从 beta.3 升上来的话，**部分规则集输出会变短**：被支持表判定为该客户端不支持的类型会被跳过（第 1 条行为变化）。完整配置的输出只在上面第 2 条的 `steam@cn` / `tailscale` 两处有变化。
+- **1.0.7 的黄金输出仍然逐字节一致**（含 1.0.7 已支持的 10 种规则类型：DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、IP-CIDR、SRC-IP-CIDR、IP-ASN、DST-PORT、SRC-PORT、GEOSITE、GEOIP）；1.0.7 的旧客户端配置不会因为升级而变化。
+- 从 beta.3 升上来的话，**部分规则集输出会变短**：被支持表判定为该客户端不支持的类型会被跳过（第 1 条行为变化，只涉及 1.1 新增的 5 种类型）。完整配置的输出只在上面第 2 条的 `steam@cn` / `tailscale` 两处有变化。
 
 ### 备份
 

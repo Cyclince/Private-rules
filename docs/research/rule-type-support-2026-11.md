@@ -1,6 +1,6 @@
 # 规则类型 × 客户端支持调研（2026-11-28，W15 依据）
 
-来源以各客户端官方文档为准；未被官方来源确认的标为「未确认」。下表记录的是**原生能力与文档证据**，不是所有订阅后缀的实际输出策略。W15 的矩阵记录规则集输出时的保留、转写或跳过；未确认的新增类型保守跳过，1.0.7 黄金输出保留兼容例外。不能把「本链接没有输出」等同于「客户端核心绝不支持」。
+来源以各客户端官方文档为准；未被官方来源确认的标为「未确认」。下表记录的是**原生能力与文档证据**，不是所有订阅后缀的实际输出策略。W15 的矩阵记录规则集输出时的保留、转写或跳过；1.1 新增的未确认类型保守跳过，1.0.7 已支持的 10 种类型保留 1.0.7 的输出。不能把「本链接没有输出」等同于「客户端核心绝不支持」。
 
 当前 `RULE_TYPE_VALUES` 定义 **15 种存储类型**；`IP-CIDR6` 仅是导入别名，`PROCESS-PATH` 仅纳入本次调研、尚未进入存储 schema。
 
@@ -49,3 +49,4 @@ Y = 官方文档列出；N = 未列出；I = 文档写明在 iOS 上被忽略；
 1. 共享 `.yaml` / `.yml` / `_Classical.yaml` 保留进程类规则（iOS 客户端忽略而不报错），但丢弃 mihomo 系不支持的 USER-AGENT 与 URL-REGEX；`.list` 家族按矩阵各行决定。
 2. 「未确认」的格子一律当作不支持，宁可少写，也不要让客户端报错。
 3. 现有格式化器已经把 `DST-PORT` 转写为 `DEST-PORT`、`NETWORK` 转写为 `PROTOCOL`（Loon）。W15 要把这些转写统一到矩阵里，其他客户端按矩阵套用。
+4. **「未确认一律 drop」只适用于 1.1 新增的 5 种类型**（PROCESS-NAME、DOMAIN-REGEX、URL-REGEX、USER-AGENT、NETWORK）。1.0.7 已经支持并输出过的 10 种类型（DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、IP-CIDR、SRC-IP-CIDR、IP-ASN、DST-PORT、SRC-PORT、GEOSITE、GEOIP）**保持 1.0.7 的输出**：1.0.7 输出就输出、改写就改写（Loon 的 DEST-PORT、QX 的 HOST\*）、跳过就跳过（sing-box / JSON 本来就不映射 GEOSITE、GEOIP、IP-ASN）。证据是 1.0.7（commit `5cb9012`）实际跑出来的夹具 `tests/fixtures/legacy-db/expected-10-types/`，升级 1.0.x 不会丢掉 GEOIP / GEOSITE / IP-ASN 分流。

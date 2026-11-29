@@ -1,0 +1,18 @@
+# Generated for Legacy 10 Types by Private Rules
+# UPDATED: 2026-11-15 20:30:00
+legacy10.example
+suffix.legacy10.example
+legacy10kw
+192.0.2.0/24
+2001:db8::/32
+198.51.100.0/24
+2001:db8:1::/48
+13335
+8080
+8000-8010
+8443
+9000-9100
+cn
+geolocation-!cn
+cn
+us

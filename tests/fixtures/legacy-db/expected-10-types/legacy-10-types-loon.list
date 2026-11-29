@@ -1,0 +1,23 @@
+# Generated for Legacy 10 Types by Private Rules
+# UPDATED: 2026-11-15 20:30:00
+# --- 1.0.7 ten rule types ---
+# exact host
+DOMAIN,legacy10.example
+DOMAIN-SUFFIX,suffix.legacy10.example
+DOMAIN-KEYWORD,legacy10kw
+# IPv4 network
+IP-CIDR,192.0.2.0/24
+# IPv6 network
+IP-CIDR,2001:db8::/32
+SRC-IP-CIDR,198.51.100.0/24
+SRC-IP-CIDR,2001:db8:1::/48
+# ASN
+IP-ASN,13335
+DEST-PORT,8080
+DEST-PORT,8000-8010
+SRC-PORT,8443
+SRC-PORT,9000-9100
+GEOSITE,cn
+GEOSITE,geolocation-!cn
+GEOIP,cn
+GEOIP,us

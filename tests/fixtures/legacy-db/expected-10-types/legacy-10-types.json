@@ -1,0 +1,40 @@
+{
+  "version": 2,
+  "rules": [
+    {
+      "domain": [
+        "legacy10.example"
+      ],
+      "domain_suffix": [
+        "suffix.legacy10.example"
+      ],
+      "domain_keyword": [
+        "legacy10kw"
+      ],
+      "ip_cidr": [
+        "192.0.2.0/24",
+        "2001:db8::/32"
+      ]
+    },
+    {
+      "source_ip_cidr": [
+        "198.51.100.0/24",
+        "2001:db8:1::/48"
+      ],
+      "source_port": [
+        8443
+      ],
+      "source_port_range": [
+        "9000:9100"
+      ]
+    },
+    {
+      "port": [
+        8080
+      ],
+      "port_range": [
+        "8000:8010"
+      ]
+    }
+  ]
+}

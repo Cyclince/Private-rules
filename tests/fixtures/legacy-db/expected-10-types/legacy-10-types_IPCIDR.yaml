@@ -1,0 +1,14 @@
+# Generated for Legacy 10 Types by Private Rules
+# UPDATED: 2026-11-15 20:30:00
+payload:
+  # --- 1.0.7 ten rule types ---
+  # IPv4 network
+  - IP-CIDR,192.0.2.0/24,no-resolve
+  # IPv6 network
+  - IP-CIDR,2001:db8::/32,no-resolve
+  - SRC-IP-CIDR,198.51.100.0/24
+  - SRC-IP-CIDR,2001:db8:1::/48
+  - DST-PORT,8080
+  - DST-PORT,8000-8010
+  - SRC-PORT,8443
+  - SRC-PORT,9000-9100
