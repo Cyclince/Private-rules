@@ -517,6 +517,45 @@ function resolveIssueLine(issue: LintIssue, anchors: LintAnchors): { line: numbe
   return { line: null };
 }
 
+function rawGroupDisplayName(name: string, rawEmoji: string | undefined, groupLines: readonly NameLine[]): string {
+  if (rawEmoji) {
+    const withSpace = `${rawEmoji} ${name}`;
+    if (findLine(groupLines, withSpace) !== null) return withSpace;
+    const withoutSpace = `${rawEmoji}${name}`;
+    if (findLine(groupLines, withoutSpace) !== null) return withoutSpace;
+  }
+  if (findLine(groupLines, name) !== null) return name;
+  const suffixMatch = groupLines.find((entry) => entry.name.endsWith(name) && entry.name.trim() !== name);
+  return suffixMatch ? suffixMatch.name : rawEmoji ? `${rawEmoji} ${name}` : name;
+}
+
+type NormalizedProPool = {
+  id: string;
+  name: string;
+  type: string;
+  region?: string;
+  slotId?: string;
+};
+
+function readImportedPools(body: TemplateBody, groupLines: readonly NameLine[]): NormalizedProPool[] {
+  if (body.pools && body.pools.length > 0) {
+    return body.pools.map((pool) => ({
+      id: pool.id,
+      name: rawGroupDisplayName(pool.name, undefined, groupLines),
+      type: pool.type,
+      region: pool.region,
+      slotId: Array.isArray(pool.sources) && pool.sources.length === 1 ? pool.sources[0] : undefined,
+    }));
+  }
+  return (body.regionGroups ?? []).map((pool) => ({
+    id: pool.id,
+    name: rawGroupDisplayName(pool.name, undefined, groupLines),
+    type: pool.type,
+    region: pool.region,
+    slotId: pool.slotId,
+  }));
+}
+
 function buildBlocks(
   body: TemplateBody,
   cards: readonly AppCard[],
@@ -546,15 +585,19 @@ function buildBlocks(
     });
   }
 
-  // 2. Node pools (importer keeps mihomo filter groups as region groups)
-  for (const pool of body.regionGroups ?? []) {
+  // 2. Node pools (beta.4 `pools`, falling back to legacy `regionGroups`)
+  for (const pool of readImportedPools(body, index.groupLines)) {
     blocks.push({
       id: `pool:${pool.id}`,
       kind: 'pool',
       name: pool.name,
       line: groupLine(pool.name) ?? 1,
       sectionKey: 'proxy-groups',
-      tags: [`type:${pool.type}`, `region:${pool.region}`, ...(pool.slotId ? [`slot:${pool.slotId}`] : [])],
+      tags: [
+        `type:${pool.type}`,
+        ...(pool.region ? [`region:${pool.region}`] : []),
+        ...(pool.slotId ? [`slot:${pool.slotId}`] : []),
+      ],
       counts: [],
       refId: pool.id,
     });
@@ -572,12 +615,13 @@ function buildBlocks(
     return null;
   };
   for (const card of cards) {
-    const ownLine = groupLine(card.name);
-    const anchoredRuleLine = ownLine === null ? ruleTargetLine(card.name) : null;
+    const displayName = rawGroupDisplayName(card.name, card.rawEmoji, index.groupLines);
+    const ownLine = groupLine(displayName) ?? groupLine(card.name);
+    const anchoredRuleLine = ownLine === null ? (ruleTargetLine(displayName) ?? ruleTargetLine(card.name)) : null;
     blocks.push({
       id: `group:${card.id}`,
       kind: 'group',
-      name: card.name,
+      name: displayName,
       line: ownLine ?? anchoredRuleLine ?? 1,
       sectionKey: ownLine !== null ? 'proxy-groups' : anchoredRuleLine !== null ? 'rules' : 'proxy-groups',
       tags: [
@@ -724,19 +768,24 @@ function buildStructure(
       .map((block) => block.id.slice('group:'.length)),
   );
 
-  const groups: ProStructureGroup[] = cards.map((card) => ({
-    cardId: card.id,
-    name: card.name,
-    line: lineById.get(`group:${card.id}`) ?? null,
-    type: card.group.type,
-    hidden: Boolean(card.hidden),
-    declared: declaredGroupIds.has(card.id),
-    hasMembers: declaredGroupIds.has(card.id) ? (index.groupHasMembers.get(card.name) ?? true) : true,
-    candidates: card.group.candidates,
-    matchers: card.matchers.length,
-  }));
+  const groups: ProStructureGroup[] = cards.map((card) => {
+    const displayName = rawGroupDisplayName(card.name, card.rawEmoji, index.groupLines);
+    return {
+      cardId: card.id,
+      name: displayName,
+      line: lineById.get(`group:${card.id}`) ?? null,
+      type: card.group.type,
+      hidden: Boolean(card.hidden),
+      declared: declaredGroupIds.has(card.id),
+      hasMembers: declaredGroupIds.has(card.id)
+        ? (index.groupHasMembers.get(displayName) ?? index.groupHasMembers.get(card.name) ?? true)
+        : true,
+      candidates: card.group.candidates,
+      matchers: card.matchers.length,
+    };
+  });
 
-  const pools: ProStructurePool[] = (body.regionGroups ?? []).map((pool) => ({
+  const pools: ProStructurePool[] = readImportedPools(body, index.groupLines).map((pool) => ({
     id: pool.id,
     name: pool.name,
     line: lineById.get(`pool:${pool.id}`) ?? null,
@@ -842,10 +891,13 @@ export function analyzeProConfig(text: string): ProAnalysis {
     const line = findLine(index.providerLines, slot.name);
     if (line) slotIdToLine.set(slot.id, line);
   }
+  const normalizedPools = readImportedPools(imported.body, index.groupLines);
   const anchors: LintAnchors = {
     groupLineByName,
-    cardIdToName: new Map(imported.cards.map((card) => [card.id, card.name])),
-    regionIdToName: new Map((imported.body.regionGroups ?? []).map((pool) => [pool.id, pool.name])),
+    cardIdToName: new Map(
+      imported.cards.map((card) => [card.id, rawGroupDisplayName(card.name, card.rawEmoji, index.groupLines)]),
+    ),
+    regionIdToName: new Map(normalizedPools.map((pool) => [pool.id, pool.name])),
     slotIdToLine,
     finalLine: index.ruleLines.length > 0 ? index.ruleLines[index.ruleLines.length - 1] : null,
     rulesLine: entries.find((entry) => entry.key === 'rules')?.line ?? null,

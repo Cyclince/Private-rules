@@ -3,6 +3,7 @@ import type {
   BuiltinPolicyId,
   CatalogCategory,
   Condition,
+  GroupHealthCheck,
   GroupType,
   InlineRule,
   Matcher,
@@ -10,11 +11,21 @@ import type {
   RemoteRuleFormat,
   Stage,
 } from '../../../shared/schemas/card';
+import type { TemplateClientId } from '../../../shared/clients';
 // Runtime constants only: importing `schemas/rule` would pull zod into the browser bundle
 // (the professional editor at /templates/pro uses the importer on the client).
 import { RULE_TYPE_VALUES, type RuleType } from '../../../shared/schemas/rule-types';
-import { detectNodeRegions, findRegionByQuery } from '../../nodes';
+import type { NodePool } from '../../../shared/schemas/template';
+import {
+  detectNodeRegions,
+  detectRegexDialectIssues,
+  findRegionByQuery,
+  type RegexDialectWarning,
+  type RegexDialectWarningCode,
+} from '../../nodes';
+import { resolvePoolIcon } from '../pools';
 import { inferCardStage } from '../stages';
+import type { ImportCompatibilityItem } from './types';
 
 const RULE_TYPE_SET = new Set<string>(RULE_TYPE_VALUES);
 const BUILTIN_POLICY_MAP = new Map<string, BuiltinPolicyId>([
@@ -243,4 +254,150 @@ export function inferImportedCardStage(card: Pick<AppCard, 'slug' | 'name' | 'ca
     return 'domestic';
   }
   return inferCardStage(card).stage;
+}
+
+const EMOJI_BASE_PATTERN =
+  '(?:[\\u{1F1E6}-\\u{1F1FF}]{2}|[\\u{1F1E6}-\\u{1F1FF}]|[0-9#*]\\uFE0F?\\u20E3|[\\u{1F300}-\\u{1FAFF}]|[\\u2600-\\u27BF]|[\\u2300-\\u23FF]|[\\u2B00-\\u2BFF]|[\\u2194-\\u21AA]|[\\u25AA-\\u25FE]|\\u24C2|\\u2139|\\u3030|\\u303D|\\u3297|\\u3299|𝕏)';
+const EMOJI_MODIFIER_PATTERN = '(?:\\uFE0F|[\\u{1F3FB}-\\u{1F3FF}])*';
+const LEADING_EMOJI_SPLIT_RE = new RegExp(
+  `^(${EMOJI_BASE_PATTERN}${EMOJI_MODIFIER_PATTERN}(?:\\u200D${EMOJI_BASE_PATTERN}${EMOJI_MODIFIER_PATTERN})*)\\s*(.*)$`,
+  'u',
+);
+
+/**
+ * Splits a leading emoji sequence (flags, regional indicators, variation selectors,
+ * ZWJ sequences, common symbols) from a group name when non-empty text remains.
+ */
+export function splitLeadingEmoji(rawName: string): { cleanName: string; rawEmoji?: string } {
+  const trimmed = rawName.trim();
+  if (!trimmed) {
+    return { cleanName: trimmed };
+  }
+  const match = LEADING_EMOJI_SPLIT_RE.exec(trimmed);
+  if (!match) {
+    return { cleanName: trimmed };
+  }
+  const rawEmoji = match[1];
+  const rest = match[2].trim();
+  if (!rest) {
+    return { cleanName: trimmed };
+  }
+  return { cleanName: rest, rawEmoji };
+}
+
+const INCOMPATIBLE_REGION_REGEX_CODES = new Set<RegexDialectWarningCode>([
+  'LOOKBEHIND_UNSUPPORTED',
+  'LOOKAHEAD_UNSUPPORTED',
+  'INVALID_REGEX',
+]);
+
+const REGION_REGEX_CHECK_CLIENTS: readonly TemplateClientId[] = ['quantumult-x', 'shadowrocket', 'mihomo', 'sing-box'];
+
+/**
+ * Checks a region node-filter regex across target client dialects for
+ * lookaround or syntax incompatibilities that break RE2/non-lookbehind clients.
+ */
+export function findIncompatibleRegionRegexIssues(pattern: string): RegexDialectWarning[] {
+  const issues: RegexDialectWarning[] = [];
+  const seenCodes = new Set<string>();
+  for (const client of REGION_REGEX_CHECK_CLIENTS) {
+    for (const issue of detectRegexDialectIssues(pattern, client)) {
+      if (INCOMPATIBLE_REGION_REGEX_CODES.has(issue.code) && !seenCodes.has(issue.code)) {
+        seenCodes.add(issue.code);
+        issues.push(issue);
+      }
+    }
+  }
+  return issues;
+}
+
+/**
+ * Builds a standard beta.4 region `NodePool`, omitting cross-client incompatible
+ * regexes (e.g. PCRE lookbehind) so compilers fall back to the safe built-in dictionary.
+ */
+export function createRegionPoolFromImport(params: {
+  id: string;
+  rawName: string;
+  regionCode: string;
+  type: GroupType;
+  slotId: string;
+  includeFilter?: string;
+  excludeFilter?: string;
+  test?: GroupHealthCheck;
+  source: string;
+  items: ImportCompatibilityItem[];
+}): NodePool {
+  const { cleanName, rawEmoji } = splitLeadingEmoji(params.rawName);
+  let normalizedToBuiltin = false;
+  let safeInclude: string | undefined;
+  let safeExclude: string | undefined;
+
+  if (params.includeFilter) {
+    const includeIssues = findIncompatibleRegionRegexIssues(params.includeFilter);
+    if (includeIssues.length > 0) {
+      normalizedToBuiltin = true;
+      params.items.push({
+        severity: 'info',
+        code: 'REGION_REGEX_NORMALIZED_TO_BUILTIN',
+        source: params.source,
+        raw: params.includeFilter,
+        message: `地区节点池「${cleanName}」(${params.regionCode}) 的源正则包含跨端不兼容语法（${includeIssues.map((i) => i.code).join(', ')}），已改用内置跨引擎安全地区正则。`,
+      });
+    } else {
+      safeInclude = params.includeFilter;
+    }
+  }
+
+  if (params.excludeFilter) {
+    const excludeIssues = findIncompatibleRegionRegexIssues(params.excludeFilter);
+    if (excludeIssues.length > 0) {
+      if (!normalizedToBuiltin) {
+        params.items.push({
+          severity: 'info',
+          code: 'REGION_REGEX_NORMALIZED_TO_BUILTIN',
+          source: params.source,
+          raw: params.excludeFilter,
+          message: `地区节点池「${cleanName}」(${params.regionCode}) 的排除正则包含跨端不兼容语法（${excludeIssues.map((i) => i.code).join(', ')}），已省略该排除正则。`,
+        });
+      }
+    } else {
+      safeExclude = params.excludeFilter;
+    }
+  }
+
+  const icon =
+    rawEmoji ??
+    resolvePoolIcon({
+      name: cleanName,
+      region: params.regionCode,
+      type: params.type,
+      kind: 'region',
+    });
+
+  return {
+    id: params.id,
+    name: cleanName,
+    icon,
+    sources: [params.slotId],
+    ...(safeInclude ? { include: safeInclude } : {}),
+    ...(safeExclude ? { exclude: safeExclude } : {}),
+    region: params.regionCode,
+    kind: 'region',
+    type: params.type,
+    ...(params.test ? { test: params.test } : {}),
+    hidden: true,
+  };
+}
+
+/**
+ * Returns `true` when at least half (and at least one) of the declared strategy
+ * groups carry a `rawEmoji` prefix, initializing `body.emojiPrefix`.
+ */
+export function shouldEnableEmojiPrefix(declaredCards: readonly Pick<AppCard, 'rawEmoji'>[]): boolean {
+  if (declaredCards.length === 0) return false;
+  let emojiCount = 0;
+  for (const card of declaredCards) {
+    if (card.rawEmoji) emojiCount += 1;
+  }
+  return emojiCount > 0 && emojiCount * 2 >= declaredCards.length;
 }

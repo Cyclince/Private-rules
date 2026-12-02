@@ -12,8 +12,8 @@ import type {
   DnsProfile,
   GeneralSettings,
   LogLevel,
+  NodePool,
   NodeSlot,
-  RegionGroup,
   TemplateBody,
   TemplateCardRef,
 } from '../../../shared/schemas/template';
@@ -21,6 +21,7 @@ import { recognizeGroupIcon } from '../icons';
 import { DEFAULT_HEALTH_CHECK } from '../model';
 import {
   allocateUniqueId,
+  createRegionPoolFromImport,
   detectSingleRegionForGroup,
   inferCardCategory,
   inferImportedCardStage,
@@ -31,6 +32,8 @@ import {
   parseConditionExpr,
   parseGroupType,
   parseInlineRuleParts,
+  shouldEnableEmojiPrefix,
+  splitLeadingEmoji,
   splitTopLevelCommas,
 } from './shared';
 import type { ImportCompatibilityItem, ImportedTemplateResult, ImportTemplateOptions } from './types';
@@ -258,11 +261,11 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
     }
   }
 
-  // 5. Parse `proxy-groups` into RegionGroups vs AppCards
+  // 5. Parse `proxy-groups` into Region NodePools vs AppCards
   const rawGroups = Array.isArray(rawDoc['proxy-groups']) ? (rawDoc['proxy-groups'] as RawProxyGroup[]) : [];
-  const usedRegionIds = new Set<string>();
+  const usedPoolIds = new Set<string>();
   const usedCardIds = new Set<string>();
-  const regionGroups: RegionGroup[] = [];
+  const pools: NodePool[] = [];
   const nameToRef = new Map<string, PolicyRef>();
   const validNonRegionGroups: Array<{
     raw: RawProxyGroup;
@@ -311,26 +314,31 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
     if (isNodeFilterOnly) {
       const regionCode = detectSingleRegionForGroup(name, includeFilter);
       if (regionCode) {
-        const regionId = allocateUniqueId(`region-${regionCode.toLowerCase()}`, usedRegionIds);
+        const poolId = allocateUniqueId(`region-${regionCode.toLowerCase()}`, usedPoolIds);
         const slotId =
           useList.length > 0 ? (providerNameToSlotId.get(useList[0]) ?? ensureDefaultSlot()) : ensureDefaultSlot();
         const test = buildGroupTest(raw);
-        regionGroups.push({
-          id: regionId,
-          name,
-          region: regionCode,
-          type: groupType,
-          slotId,
-          ...(includeFilter ? { extraInclude: includeFilter } : {}),
-          ...(excludeFilter ? { extraExclude: excludeFilter } : {}),
-          ...(test ? { test } : {}),
-        });
-        nameToRef.set(name, { kind: 'region', regionGroupId: regionId });
+        pools.push(
+          createRegionPoolFromImport({
+            id: poolId,
+            rawName: name,
+            regionCode,
+            type: groupType,
+            slotId,
+            includeFilter,
+            excludeFilter,
+            test,
+            source: `proxy-groups[${i}]`,
+            items,
+          }),
+        );
+        nameToRef.set(name, { kind: 'pool', poolId });
         continue;
       }
     }
 
-    const cardId = allocateUniqueId(makeDeterministicSlug(name, 'card'), usedCardIds);
+    const { cleanName } = splitLeadingEmoji(name);
+    const cardId = allocateUniqueId(makeDeterministicSlug(cleanName, 'card'), usedCardIds);
     nameToRef.set(name, { kind: 'card', cardId });
     validNonRegionGroups.push({ raw, name, type: groupType });
   }
@@ -406,18 +414,20 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
       candidates.push({ kind: 'slot', slotId: ensureDefaultSlot() });
     }
 
+    const { cleanName, rawEmoji } = splitLeadingEmoji(name);
     const test = buildGroupTest(raw);
     const icon =
       typeof raw.icon === 'string' && raw.icon.trim()
         ? raw.icon.trim()
-        : recognizeGroupIcon({ name, groupType: type }).key;
+        : recognizeGroupIcon({ name: cleanName, groupType: type }).key;
 
     const card: AppCard = {
       id: ref.cardId,
       slug: ref.cardId,
-      name,
+      name: cleanName,
+      ...(rawEmoji ? { rawEmoji } : {}),
       icon,
-      category: inferCardCategory(name, []),
+      category: inferCardCategory(cleanName, []),
       stage: 'app',
       origin: 'user',
       ...(typeof raw.hidden === 'boolean' ? { hidden: raw.hidden } : {}),
@@ -448,12 +458,14 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
     if (targetRef.kind === 'card') {
       let card = cardById.get(targetRef.cardId);
       if (!card) {
+        const { cleanName, rawEmoji } = splitLeadingEmoji(targetGroupName);
         card = {
           id: targetRef.cardId,
           slug: targetRef.cardId,
-          name: targetGroupName,
-          icon: recognizeGroupIcon({ name: targetGroupName, matchers: [matcher] }).key,
-          category: inferCardCategory(targetGroupName, [matcher]),
+          name: cleanName,
+          ...(rawEmoji ? { rawEmoji } : {}),
+          icon: recognizeGroupIcon({ name: cleanName, matchers: [matcher] }).key,
+          category: inferCardCategory(cleanName, [matcher]),
           stage: 'app',
           origin: 'user',
           group: {
@@ -477,11 +489,15 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
         const auxCard: AppCard = {
           id: auxId,
           slug: auxId,
-          name: `${card.name}（分段规则）`,
+          name: card.name,
+          ...(card.rawEmoji ? { rawEmoji: card.rawEmoji } : {}),
           icon: card.icon,
           category: inferCardCategory(card.name, [matcher]),
           stage: 'app',
           origin: 'user',
+          hidden: true,
+          ruleOnly: true,
+          targetCardId: card.id,
           group: {
             type: 'select',
             candidates: [{ kind: 'card', cardId: card.id }],
@@ -495,7 +511,7 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
       return;
     }
 
-    // Builtin (DIRECT / REJECT) or RegionGroup targeted directly
+    // Builtin (DIRECT / REJECT) or Region Pool targeted directly
     const prevCard = lastRuleCardId ? cardById.get(lastRuleCardId) : undefined;
     const sameDirectTarget =
       prevCard &&
@@ -506,15 +522,19 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
     if (sameDirectTarget && prevCard) {
       prevCard.matchers.push(matcher);
     } else {
-      const ruleCardId = allocateUniqueId(makeDeterministicSlug(`${targetGroupName}-rules`, 'rules'), usedCardIds);
+      const { cleanName, rawEmoji } = splitLeadingEmoji(targetGroupName);
+      const ruleCardId = allocateUniqueId(makeDeterministicSlug(`${cleanName}-rules`, 'rules'), usedCardIds);
       const ruleCard: AppCard = {
         id: ruleCardId,
         slug: ruleCardId,
-        name: targetGroupName,
-        icon: recognizeGroupIcon({ name: targetGroupName, matchers: [matcher] }).key,
-        category: inferCardCategory(targetGroupName, [matcher]),
+        name: cleanName,
+        ...(rawEmoji ? { rawEmoji } : {}),
+        icon: recognizeGroupIcon({ name: cleanName, matchers: [matcher] }).key,
+        category: inferCardCategory(cleanName, [matcher]),
         stage: 'app',
         origin: 'user',
+        hidden: true,
+        ruleOnly: true,
         group: {
           type: 'select',
           candidates: [targetRef],
@@ -686,6 +706,8 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
   const finalOrderedIds = [...hubCardIds, ...orderedRuleCardIds, ...trailingFinalIds];
   const cards = finalOrderedIds.map((id) => cardById.get(id)!);
   const cardRefs: TemplateCardRef[] = cards.map((card) => ({ cardId: card.id, enabled: true }));
+  const declaredCards = declaredCardOrder.map((id) => cardById.get(id)!);
+  const emojiPrefix = shouldEnableEmojiPrefix(declaredCards);
 
   if (!finalPolicy) {
     finalPolicy = { kind: 'builtin', id: 'DIRECT' };
@@ -710,8 +732,10 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
 
   const body: TemplateBody = {
     slots,
-    regionGroups,
+    pools,
     cards: cardRefs,
+    embeddedCards: cards,
+    emojiPrefix,
     groupMode: 'select',
     final: finalPolicy,
     output,
@@ -729,7 +753,7 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
     report: {
       sourceFormat: 'mihomo-yaml',
       importedCards: cards.length,
-      importedRegionGroups: regionGroups.length,
+      importedRegionGroups: pools.length,
       importedMatchers,
       skippedCount,
       unrecognizedCount,

@@ -18,7 +18,7 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports mihomo
         "enabled": true,
       },
       {
-        "cardId": "card-ee2dee37",
+        "cardId": "card-2c586baa",
         "enabled": true,
       },
     ],
@@ -52,8 +52,186 @@ unrecognized-rules:
       ],
       "respectRules": true,
     },
+    "embeddedCards": [
+      {
+        "category": "domestic",
+        "group": {
+          "candidates": [
+            {
+              "id": "DIRECT",
+              "kind": "builtin",
+            },
+          ],
+          "type": "select",
+        },
+        "hidden": true,
+        "icon": "domestic",
+        "id": "direct-rules",
+        "matchers": [
+          {
+            "conditions": [
+              {
+                "op": "rule",
+                "rule": {
+                  "type": "DOMAIN-SUFFIX",
+                  "value": "local",
+                },
+              },
+              {
+                "op": "rule",
+                "rule": {
+                  "type": "DOMAIN",
+                  "value": "router.home",
+                },
+              },
+            ],
+            "kind": "inline",
+          },
+        ],
+        "name": "DIRECT",
+        "origin": "user",
+        "ruleOnly": true,
+        "slug": "direct-rules",
+        "stage": "domestic",
+      },
+      {
+        "category": "ai",
+        "group": {
+          "candidates": [
+            {
+              "kind": "pool",
+              "poolId": "region-jp",
+            },
+            {
+              "cardId": "card-2c586baa",
+              "kind": "card",
+            },
+          ],
+          "type": "select",
+        },
+        "icon": "ai",
+        "id": "ai",
+        "matchers": [
+          {
+            "behavior": "domain",
+            "format": "text",
+            "kind": "remote",
+            "updateIntervalSec": 28800,
+            "url": "https://rules.example/openai.list",
+          },
+          {
+            "kind": "geosite",
+            "name": "openai",
+          },
+          {
+            "conditions": [
+              {
+                "items": [
+                  {
+                    "op": "rule",
+                    "rule": {
+                      "type": "DOMAIN-SUFFIX",
+                      "value": "anthropic.com",
+                    },
+                  },
+                  {
+                    "op": "rule",
+                    "rule": {
+                      "type": "DST-PORT",
+                      "value": "443",
+                    },
+                  },
+                ],
+                "op": "and",
+              },
+            ],
+            "kind": "inline",
+          },
+        ],
+        "name": "AI 服务",
+        "origin": "user",
+        "rawEmoji": "🤖",
+        "slug": "ai",
+        "stage": "app",
+      },
+      {
+        "category": "domestic",
+        "group": {
+          "candidates": [
+            {
+              "id": "DIRECT",
+              "kind": "builtin",
+            },
+          ],
+          "type": "select",
+        },
+        "hidden": true,
+        "icon": "domestic",
+        "id": "direct-rules-2",
+        "matchers": [
+          {
+            "conditions": [
+              {
+                "op": "rule",
+                "rule": {
+                  "options": {
+                    "noResolve": true,
+                  },
+                  "type": "IP-CIDR",
+                  "value": "2001:db8::/32",
+                },
+              },
+            ],
+            "kind": "inline",
+          },
+          {
+            "kind": "geoip",
+            "name": "CN",
+            "noResolve": true,
+          },
+        ],
+        "name": "DIRECT",
+        "origin": "user",
+        "ruleOnly": true,
+        "slug": "direct-rules-2",
+        "stage": "domestic",
+      },
+      {
+        "category": "infrastructure",
+        "group": {
+          "candidates": [
+            {
+              "kind": "pool",
+              "poolId": "region-hk",
+            },
+            {
+              "kind": "pool",
+              "poolId": "region-jp",
+            },
+            {
+              "id": "DIRECT",
+              "kind": "builtin",
+            },
+            {
+              "kind": "slot",
+              "slotId": "slot-airporta",
+            },
+          ],
+          "type": "select",
+        },
+        "icon": "proxy",
+        "id": "card-2c586baa",
+        "matchers": [],
+        "name": "节点选择",
+        "origin": "user",
+        "rawEmoji": "🚀",
+        "slug": "card-2c586baa",
+        "stage": "final",
+      },
+    ],
+    "emojiPrefix": true,
     "final": {
-      "cardId": "card-ee2dee37",
+      "cardId": "card-2c586baa",
       "kind": "card",
     },
     "general": {
@@ -70,14 +248,19 @@ unrecognized-rules:
       },
     ],
     "output": "full",
-    "regionGroups": [
+    "pools": [
       {
-        "extraExclude": "倍|实验",
-        "extraInclude": "(?i)港|HK|Hong Kong",
+        "exclude": "倍|实验",
+        "hidden": true,
+        "icon": "🇭🇰",
         "id": "region-hk",
-        "name": "🇭🇰 香港节点",
+        "include": "(?i)港|HK|Hong Kong",
+        "kind": "region",
+        "name": "香港节点",
         "region": "HK",
-        "slotId": "slot-airporta",
+        "sources": [
+          "slot-airporta",
+        ],
         "test": {
           "intervalSec": 300,
           "toleranceMs": 50,
@@ -86,11 +269,16 @@ unrecognized-rules:
         "type": "url-test",
       },
       {
-        "extraInclude": "(?i)日本|JP|Tokyo",
+        "hidden": true,
+        "icon": "🇯🇵",
         "id": "region-jp",
-        "name": "🇯🇵 日本节点",
+        "include": "(?i)日本|JP|Tokyo",
+        "kind": "region",
+        "name": "日本节点",
         "region": "JP",
-        "slotId": "slot-airporta",
+        "sources": [
+          "slot-airporta",
+        ],
         "test": {
           "intervalSec": 300,
           "url": "https://cp.cloudflare.com/generate_204",
@@ -123,6 +311,7 @@ unrecognized-rules:
         ],
         "type": "select",
       },
+      "hidden": true,
       "icon": "domestic",
       "id": "direct-rules",
       "matchers": [
@@ -148,6 +337,7 @@ unrecognized-rules:
       ],
       "name": "DIRECT",
       "origin": "user",
+      "ruleOnly": true,
       "slug": "direct-rules",
       "stage": "domestic",
     },
@@ -156,11 +346,11 @@ unrecognized-rules:
       "group": {
         "candidates": [
           {
-            "kind": "region",
-            "regionGroupId": "region-jp",
+            "kind": "pool",
+            "poolId": "region-jp",
           },
           {
-            "cardId": "card-ee2dee37",
+            "cardId": "card-2c586baa",
             "kind": "card",
           },
         ],
@@ -205,8 +395,9 @@ unrecognized-rules:
           "kind": "inline",
         },
       ],
-      "name": "🤖 AI 服务",
+      "name": "AI 服务",
       "origin": "user",
+      "rawEmoji": "🤖",
       "slug": "ai",
       "stage": "app",
     },
@@ -221,6 +412,7 @@ unrecognized-rules:
         ],
         "type": "select",
       },
+      "hidden": true,
       "icon": "domestic",
       "id": "direct-rules-2",
       "matchers": [
@@ -247,6 +439,7 @@ unrecognized-rules:
       ],
       "name": "DIRECT",
       "origin": "user",
+      "ruleOnly": true,
       "slug": "direct-rules-2",
       "stage": "domestic",
     },
@@ -255,12 +448,12 @@ unrecognized-rules:
       "group": {
         "candidates": [
           {
-            "kind": "region",
-            "regionGroupId": "region-hk",
+            "kind": "pool",
+            "poolId": "region-hk",
           },
           {
-            "kind": "region",
-            "regionGroupId": "region-jp",
+            "kind": "pool",
+            "poolId": "region-jp",
           },
           {
             "id": "DIRECT",
@@ -274,11 +467,12 @@ unrecognized-rules:
         "type": "select",
       },
       "icon": "proxy",
-      "id": "card-ee2dee37",
+      "id": "card-2c586baa",
       "matchers": [],
-      "name": "🚀 节点选择",
+      "name": "节点选择",
       "origin": "user",
-      "slug": "card-ee2dee37",
+      "rawEmoji": "🚀",
+      "slug": "card-2c586baa",
       "stage": "final",
     },
   ],
@@ -340,19 +534,19 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
   "body": {
     "cards": [
       {
-        "cardId": "card-ee2dee37",
+        "cardId": "card-2c586baa",
         "enabled": true,
       },
       {
-        "cardId": "card-9b3f6b5c",
+        "cardId": "card-2b0b2c41",
         "enabled": true,
       },
       {
-        "cardId": "card-e6f27397",
+        "cardId": "card-c4c3f672",
         "enabled": true,
       },
       {
-        "cardId": "card-2f0e4158",
+        "cardId": "card-35be49dc",
         "enabled": true,
       },
       {
@@ -364,11 +558,11 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
         "enabled": true,
       },
       {
-        "cardId": "card-e6f27397-rules",
+        "cardId": "card-c4c3f672-rules",
         "enabled": true,
       },
       {
-        "cardId": "card-2acc2a8c",
+        "cardId": "card-4157ea5a",
         "enabled": true,
       },
     ],
@@ -384,8 +578,284 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
       "enable": true,
       "mode": "fake-ip",
     },
+    "embeddedCards": [
+      {
+        "category": "infrastructure",
+        "group": {
+          "candidates": [
+            {
+              "cardId": "card-2b0b2c41",
+              "kind": "card",
+            },
+            {
+              "kind": "pool",
+              "poolId": "region-hk",
+            },
+            {
+              "kind": "pool",
+              "poolId": "region-us",
+            },
+            {
+              "id": "DIRECT",
+              "kind": "builtin",
+            },
+            {
+              "kind": "slot",
+              "slotId": "slot-main",
+            },
+          ],
+          "type": "select",
+        },
+        "hidden": true,
+        "icon": "proxy",
+        "id": "card-2c586baa",
+        "matchers": [],
+        "name": "节点选择",
+        "origin": "user",
+        "rawEmoji": "🚀",
+        "slug": "card-2c586baa",
+        "stage": "proxy-fallback",
+      },
+      {
+        "category": "other",
+        "group": {
+          "candidates": [
+            {
+              "kind": "slot",
+              "slotId": "slot-main",
+            },
+          ],
+          "test": {
+            "intervalSec": 300,
+            "toleranceMs": 50,
+            "url": "http://www.gstatic.com/generate_204",
+          },
+          "type": "url-test",
+        },
+        "hidden": true,
+        "icon": "auto",
+        "id": "card-2b0b2c41",
+        "matchers": [],
+        "name": "自动选择",
+        "origin": "user",
+        "rawEmoji": "⚡",
+        "slug": "card-2b0b2c41",
+        "stage": "proxy-fallback",
+      },
+      {
+        "category": "domestic",
+        "group": {
+          "candidates": [
+            {
+              "id": "DIRECT",
+              "kind": "builtin",
+            },
+            {
+              "cardId": "card-2c586baa",
+              "kind": "card",
+            },
+          ],
+          "type": "select",
+        },
+        "icon": "domestic",
+        "id": "card-c4c3f672",
+        "matchers": [
+          {
+            "behavior": "classical",
+            "format": "text",
+            "kind": "remote",
+            "updateIntervalSec": 1800,
+            "url": "https://rules.example/LocalAreaNetwork.list",
+          },
+        ],
+        "name": "全球直连",
+        "origin": "user",
+        "rawEmoji": "🎯",
+        "slug": "card-c4c3f672",
+        "stage": "pre-direct",
+      },
+      {
+        "category": "advertising",
+        "group": {
+          "candidates": [
+            {
+              "id": "REJECT",
+              "kind": "builtin",
+            },
+            {
+              "id": "DIRECT",
+              "kind": "builtin",
+            },
+          ],
+          "type": "select",
+        },
+        "icon": "advertising",
+        "id": "card-35be49dc",
+        "matchers": [
+          {
+            "behavior": "domain",
+            "format": "yaml",
+            "kind": "remote",
+            "updateIntervalSec": 28800,
+            "url": "https://rules.example/BanAD.yaml",
+          },
+        ],
+        "name": "广告拦截",
+        "origin": "user",
+        "rawEmoji": "🛑",
+        "slug": "card-35be49dc",
+        "stage": "pre-direct",
+      },
+      {
+        "category": "ai",
+        "group": {
+          "candidates": [
+            {
+              "kind": "pool",
+              "poolId": "region-us",
+            },
+            {
+              "cardId": "card-2c586baa",
+              "kind": "card",
+            },
+          ],
+          "type": "select",
+        },
+        "icon": "openai",
+        "id": "openai",
+        "matchers": [
+          {
+            "kind": "geosite",
+            "name": "openai",
+          },
+          {
+            "conditions": [
+              {
+                "op": "rule",
+                "rule": {
+                  "type": "DOMAIN-SUFFIX",
+                  "value": "chatgpt.com",
+                },
+              },
+            ],
+            "kind": "inline",
+          },
+        ],
+        "name": "OpenAI",
+        "origin": "user",
+        "rawEmoji": "🤖",
+        "slug": "openai",
+        "stage": "app",
+      },
+      {
+        "category": "social",
+        "group": {
+          "candidates": [
+            {
+              "kind": "pool",
+              "poolId": "region-hk",
+            },
+            {
+              "kind": "pool",
+              "poolId": "region-us",
+            },
+          ],
+          "test": {
+            "intervalSec": 300,
+            "toleranceMs": 50,
+            "url": "http://www.gstatic.com/generate_204",
+          },
+          "type": "load-balance",
+        },
+        "icon": "telegram",
+        "id": "telegram",
+        "matchers": [
+          {
+            "behavior": "ipcidr",
+            "format": "yaml",
+            "kind": "remote",
+            "updateIntervalSec": 43200,
+            "url": "https://rules.example/TelegramIP.yaml",
+          },
+          {
+            "conditions": [
+              {
+                "op": "rule",
+                "rule": {
+                  "options": {
+                    "noResolve": true,
+                  },
+                  "type": "IP-CIDR",
+                  "value": "2001:b28:f23d::/48",
+                },
+              },
+            ],
+            "kind": "inline",
+          },
+        ],
+        "name": "Telegram",
+        "origin": "user",
+        "rawEmoji": "✈️",
+        "slug": "telegram",
+        "stage": "ip",
+      },
+      {
+        "category": "domestic",
+        "group": {
+          "candidates": [
+            {
+              "cardId": "card-c4c3f672",
+              "kind": "card",
+            },
+          ],
+          "type": "select",
+        },
+        "hidden": true,
+        "icon": "domestic",
+        "id": "card-c4c3f672-rules",
+        "matchers": [
+          {
+            "kind": "geoip",
+            "name": "CN",
+            "noResolve": true,
+          },
+        ],
+        "name": "全球直连",
+        "origin": "user",
+        "rawEmoji": "🎯",
+        "ruleOnly": true,
+        "slug": "card-c4c3f672-rules",
+        "stage": "domestic",
+        "targetCardId": "card-c4c3f672",
+      },
+      {
+        "category": "other",
+        "group": {
+          "candidates": [
+            {
+              "cardId": "card-2c586baa",
+              "kind": "card",
+            },
+            {
+              "id": "DIRECT",
+              "kind": "builtin",
+            },
+          ],
+          "type": "select",
+        },
+        "icon": "final",
+        "id": "card-4157ea5a",
+        "matchers": [],
+        "name": "漏网之鱼",
+        "origin": "user",
+        "rawEmoji": "🐟",
+        "slug": "card-4157ea5a",
+        "stage": "final",
+      },
+    ],
+    "emojiPrefix": true,
     "final": {
-      "cardId": "card-2acc2a8c",
+      "cardId": "card-4157ea5a",
       "kind": "card",
     },
     "groupMode": "select",
@@ -396,13 +866,18 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
       },
     ],
     "output": "full",
-    "regionGroups": [
+    "pools": [
       {
-        "extraInclude": "(港|HK|Hong Kong)",
+        "hidden": true,
+        "icon": "🇭🇰",
         "id": "region-hk",
-        "name": "🇭🇰 香港节点",
+        "include": "(港|HK|Hong Kong)",
+        "kind": "region",
+        "name": "香港节点",
         "region": "HK",
-        "slotId": "slot-main",
+        "sources": [
+          "slot-main",
+        ],
         "test": {
           "intervalSec": 300,
           "toleranceMs": 50,
@@ -411,11 +886,16 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
         "type": "url-test",
       },
       {
-        "extraInclude": "(美|US|United States)",
+        "hidden": true,
+        "icon": "🇺🇸",
         "id": "region-us",
-        "name": "🇺🇸 美国节点",
+        "include": "(美|US|United States)",
+        "kind": "region",
+        "name": "美国节点",
         "region": "US",
-        "slotId": "slot-main",
+        "sources": [
+          "slot-main",
+        ],
         "test": {
           "intervalSec": 300,
           "toleranceMs": 100,
@@ -443,16 +923,16 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
       "group": {
         "candidates": [
           {
-            "cardId": "card-9b3f6b5c",
+            "cardId": "card-2b0b2c41",
             "kind": "card",
           },
           {
-            "kind": "region",
-            "regionGroupId": "region-hk",
+            "kind": "pool",
+            "poolId": "region-hk",
           },
           {
-            "kind": "region",
-            "regionGroupId": "region-us",
+            "kind": "pool",
+            "poolId": "region-us",
           },
           {
             "id": "DIRECT",
@@ -467,11 +947,12 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
       },
       "hidden": true,
       "icon": "proxy",
-      "id": "card-ee2dee37",
+      "id": "card-2c586baa",
       "matchers": [],
-      "name": "🚀 节点选择",
+      "name": "节点选择",
       "origin": "user",
-      "slug": "card-ee2dee37",
+      "rawEmoji": "🚀",
+      "slug": "card-2c586baa",
       "stage": "proxy-fallback",
     },
     {
@@ -492,11 +973,12 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
       },
       "hidden": true,
       "icon": "auto",
-      "id": "card-9b3f6b5c",
+      "id": "card-2b0b2c41",
       "matchers": [],
-      "name": "⚡ 自动选择",
+      "name": "自动选择",
       "origin": "user",
-      "slug": "card-9b3f6b5c",
+      "rawEmoji": "⚡",
+      "slug": "card-2b0b2c41",
       "stage": "proxy-fallback",
     },
     {
@@ -508,14 +990,14 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
             "kind": "builtin",
           },
           {
-            "cardId": "card-ee2dee37",
+            "cardId": "card-2c586baa",
             "kind": "card",
           },
         ],
         "type": "select",
       },
       "icon": "domestic",
-      "id": "card-e6f27397",
+      "id": "card-c4c3f672",
       "matchers": [
         {
           "behavior": "classical",
@@ -525,9 +1007,10 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
           "url": "https://rules.example/LocalAreaNetwork.list",
         },
       ],
-      "name": "🎯 全球直连",
+      "name": "全球直连",
       "origin": "user",
-      "slug": "card-e6f27397",
+      "rawEmoji": "🎯",
+      "slug": "card-c4c3f672",
       "stage": "pre-direct",
     },
     {
@@ -546,7 +1029,7 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
         "type": "select",
       },
       "icon": "advertising",
-      "id": "card-2f0e4158",
+      "id": "card-35be49dc",
       "matchers": [
         {
           "behavior": "domain",
@@ -556,9 +1039,10 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
           "url": "https://rules.example/BanAD.yaml",
         },
       ],
-      "name": "🛑 广告拦截",
+      "name": "广告拦截",
       "origin": "user",
-      "slug": "card-2f0e4158",
+      "rawEmoji": "🛑",
+      "slug": "card-35be49dc",
       "stage": "pre-direct",
     },
     {
@@ -566,11 +1050,11 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
       "group": {
         "candidates": [
           {
-            "kind": "region",
-            "regionGroupId": "region-us",
+            "kind": "pool",
+            "poolId": "region-us",
           },
           {
-            "cardId": "card-ee2dee37",
+            "cardId": "card-2c586baa",
             "kind": "card",
           },
         ],
@@ -596,8 +1080,9 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
           "kind": "inline",
         },
       ],
-      "name": "🤖 OpenAI",
+      "name": "OpenAI",
       "origin": "user",
+      "rawEmoji": "🤖",
       "slug": "openai",
       "stage": "app",
     },
@@ -606,12 +1091,12 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
       "group": {
         "candidates": [
           {
-            "kind": "region",
-            "regionGroupId": "region-hk",
+            "kind": "pool",
+            "poolId": "region-hk",
           },
           {
-            "kind": "region",
-            "regionGroupId": "region-us",
+            "kind": "pool",
+            "poolId": "region-us",
           },
         ],
         "test": {
@@ -647,8 +1132,9 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
           "kind": "inline",
         },
       ],
-      "name": "✈️ Telegram",
+      "name": "Telegram",
       "origin": "user",
+      "rawEmoji": "✈️",
       "slug": "telegram",
       "stage": "ip",
     },
@@ -657,14 +1143,15 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
       "group": {
         "candidates": [
           {
-            "cardId": "card-e6f27397",
+            "cardId": "card-c4c3f672",
             "kind": "card",
           },
         ],
         "type": "select",
       },
+      "hidden": true,
       "icon": "domestic",
-      "id": "card-e6f27397-rules",
+      "id": "card-c4c3f672-rules",
       "matchers": [
         {
           "kind": "geoip",
@@ -672,17 +1159,20 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
           "noResolve": true,
         },
       ],
-      "name": "🎯 全球直连（分段规则）",
+      "name": "全球直连",
       "origin": "user",
-      "slug": "card-e6f27397-rules",
+      "rawEmoji": "🎯",
+      "ruleOnly": true,
+      "slug": "card-c4c3f672-rules",
       "stage": "domestic",
+      "targetCardId": "card-c4c3f672",
     },
     {
       "category": "other",
       "group": {
         "candidates": [
           {
-            "cardId": "card-ee2dee37",
+            "cardId": "card-2c586baa",
             "kind": "card",
           },
           {
@@ -693,11 +1183,12 @@ exports[`template importers (subconverter .ini and mihomo YAML) > imports subcon
         "type": "select",
       },
       "icon": "final",
-      "id": "card-2acc2a8c",
+      "id": "card-4157ea5a",
       "matchers": [],
-      "name": "🐟 漏网之鱼",
+      "name": "漏网之鱼",
       "origin": "user",
-      "slug": "card-2acc2a8c",
+      "rawEmoji": "🐟",
+      "slug": "card-4157ea5a",
       "stage": "final",
     },
   ],
@@ -768,6 +1259,65 @@ exports[`template importers (subconverter .ini and mihomo YAML) > infers minimal
       "enable": true,
       "mode": "fake-ip",
     },
+    "embeddedCards": [
+      {
+        "category": "infrastructure",
+        "group": {
+          "candidates": [
+            {
+              "id": "DIRECT",
+              "kind": "builtin",
+            },
+            {
+              "kind": "slot",
+              "slotId": "slot-main",
+            },
+          ],
+          "type": "select",
+        },
+        "icon": "proxy",
+        "id": "proxy",
+        "matchers": [
+          {
+            "kind": "geosite",
+            "name": "gfw",
+          },
+        ],
+        "name": "Proxy",
+        "origin": "user",
+        "rawEmoji": "🚀",
+        "slug": "proxy",
+        "stage": "proxy-fallback",
+      },
+      {
+        "category": "domestic",
+        "group": {
+          "candidates": [
+            {
+              "id": "DIRECT",
+              "kind": "builtin",
+            },
+          ],
+          "type": "select",
+        },
+        "hidden": true,
+        "icon": "domestic",
+        "id": "direct-rules",
+        "matchers": [
+          {
+            "kind": "geoip",
+            "name": "CN",
+            "noResolve": true,
+          },
+        ],
+        "name": "DIRECT",
+        "origin": "user",
+        "ruleOnly": true,
+        "slug": "direct-rules",
+        "stage": "domestic",
+      },
+    ],
+    "emojiPrefix": true,
     "final": {
       "cardId": "proxy",
       "kind": "card",
@@ -780,7 +1330,7 @@ exports[`template importers (subconverter .ini and mihomo YAML) > infers minimal
       },
     ],
     "output": "minimal",
-    "regionGroups": [],
+    "pools": [],
     "slots": [
       {
         "excludeInfo": true,
@@ -818,8 +1368,9 @@ exports[`template importers (subconverter .ini and mihomo YAML) > infers minimal
           "name": "gfw",
         },
       ],
-      "name": "🚀 Proxy",
+      "name": "Proxy",
       "origin": "user",
+      "rawEmoji": "🚀",
       "slug": "proxy",
       "stage": "proxy-fallback",
     },
@@ -834,6 +1385,7 @@ exports[`template importers (subconverter .ini and mihomo YAML) > infers minimal
         ],
         "type": "select",
       },
+      "hidden": true,
       "icon": "domestic",
       "id": "direct-rules",
       "matchers": [
@@ -845,6 +1397,7 @@ exports[`template importers (subconverter .ini and mihomo YAML) > infers minimal
       ],
       "name": "DIRECT",
       "origin": "user",
+      "ruleOnly": true,
       "slug": "direct-rules",
       "stage": "domestic",
     },

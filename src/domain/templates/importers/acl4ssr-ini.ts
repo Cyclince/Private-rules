@@ -6,11 +6,12 @@ import type {
   PolicyRef,
   RemoteRuleBehavior,
 } from '../../../shared/schemas/card';
-import type { RegionGroup, TemplateBody, TemplateCardRef } from '../../../shared/schemas/template';
+import type { NodePool, TemplateBody, TemplateCardRef } from '../../../shared/schemas/template';
 import { recognizeGroupIcon } from '../icons';
 import { DEFAULT_HEALTH_CHECK } from '../model';
 import {
   allocateUniqueId,
+  createRegionPoolFromImport,
   detectSingleRegionForGroup,
   inferCardCategory,
   inferImportedCardStage,
@@ -20,6 +21,8 @@ import {
   parseBuiltinPolicy,
   parseGroupType,
   parseInlineRuleParts,
+  shouldEnableEmojiPrefix,
+  splitLeadingEmoji,
 } from './shared';
 import type { ImportCompatibilityItem, ImportedTemplateResult, ImportTemplateOptions } from './types';
 
@@ -458,14 +461,15 @@ export function importSubconverterIni(iniText: string, options?: ImportTemplateO
     });
   });
 
-  // Step 1: Classify `custom_proxy_group` entries into RegionGroups vs AppCards
-  const usedRegionIds = new Set<string>();
+  // Step 1: Classify `custom_proxy_group` entries into Region NodePools vs AppCards
+  const usedPoolIds = new Set<string>();
   const usedCardIds = new Set<string>();
-  const regionGroups: RegionGroup[] = [];
+  const pools: NodePool[] = [];
   const nameToRef = new Map<string, PolicyRef>();
   const nonRegionGroups: ParsedIniGroup[] = [];
 
   for (const group of parsedGroups) {
+    const { cleanName } = splitLeadingEmoji(group.rawName);
     const hasBracketRefs = group.rawMembers.some((m) => m.startsWith('[]'));
     const regexMembers = group.rawMembers.filter((m) => !m.startsWith('[]') && m !== '.*');
     const isRegexOnlyNodeGroup = !hasBracketRefs && regexMembers.length > 0;
@@ -474,22 +478,26 @@ export function importSubconverterIni(iniText: string, options?: ImportTemplateO
       const combinedRegex = regexMembers.join('|');
       const regionCode = detectSingleRegionForGroup(group.rawName, combinedRegex);
       if (regionCode) {
-        const regionId = allocateUniqueId(`region-${regionCode.toLowerCase()}`, usedRegionIds);
-        regionGroups.push({
-          id: regionId,
-          name: group.rawName,
-          region: regionCode,
-          type: group.type,
-          slotId: DEFAULT_SLOT_ID,
-          extraInclude: combinedRegex,
-          ...(group.test ? { test: group.test } : {}),
-        });
-        nameToRef.set(group.rawName, { kind: 'region', regionGroupId: regionId });
+        const poolId = allocateUniqueId(`region-${regionCode.toLowerCase()}`, usedPoolIds);
+        pools.push(
+          createRegionPoolFromImport({
+            id: poolId,
+            rawName: group.rawName,
+            regionCode,
+            type: group.type,
+            slotId: DEFAULT_SLOT_ID,
+            includeFilter: combinedRegex,
+            test: group.test,
+            source: `line:${group.lineNumber}`,
+            items,
+          }),
+        );
+        nameToRef.set(group.rawName, { kind: 'pool', poolId });
         continue;
       }
     }
 
-    const cardId = allocateUniqueId(makeDeterministicSlug(group.rawName, 'card'), usedCardIds);
+    const cardId = allocateUniqueId(makeDeterministicSlug(cleanName, 'card'), usedCardIds);
     nameToRef.set(group.rawName, { kind: 'card', cardId });
     nonRegionGroups.push(group);
   }
@@ -535,13 +543,15 @@ export function importSubconverterIni(iniText: string, options?: ImportTemplateO
       candidates.push({ kind: 'slot', slotId: DEFAULT_SLOT_ID });
     }
 
-    const icon = recognizeGroupIcon({ name: group.rawName, groupType: group.type });
+    const { cleanName, rawEmoji } = splitLeadingEmoji(group.rawName);
+    const icon = recognizeGroupIcon({ name: cleanName, groupType: group.type });
     const card: AppCard = {
       id: ref.cardId,
       slug: ref.cardId,
-      name: group.rawName,
+      name: cleanName,
+      ...(rawEmoji ? { rawEmoji } : {}),
       icon: icon.key,
-      category: inferCardCategory(group.rawName, []),
+      category: inferCardCategory(cleanName, []),
       stage: 'app',
       origin: 'user',
       group: {
@@ -577,12 +587,14 @@ export function importSubconverterIni(iniText: string, options?: ImportTemplateO
       let card = cardById.get(targetRef.cardId);
       if (!card) {
         // Group was used in ruleset= without a custom_proxy_group= declaration
+        const { cleanName, rawEmoji } = splitLeadingEmoji(entry.targetGroup);
         card = {
           id: targetRef.cardId,
           slug: targetRef.cardId,
-          name: entry.targetGroup,
-          icon: recognizeGroupIcon({ name: entry.targetGroup }).key,
-          category: inferCardCategory(entry.targetGroup, [entry.matcher]),
+          name: cleanName,
+          ...(rawEmoji ? { rawEmoji } : {}),
+          icon: recognizeGroupIcon({ name: cleanName }).key,
+          category: inferCardCategory(cleanName, [entry.matcher]),
           stage: 'app',
           origin: 'user',
           group: {
@@ -602,16 +614,20 @@ export function importSubconverterIni(iniText: string, options?: ImportTemplateO
       } else if (lastRuleCardId === card.id) {
         card.matchers.push(entry.matcher);
       } else {
-        // Non-contiguous re-use of the same target group: emit an auxiliary rule card to preserve exact rule priority
+        // Non-contiguous re-use of the same target group: emit an auxiliary rule-only card to preserve exact rule priority
         const auxId = allocateUniqueId(`${card.id}-rules`, usedCardIds);
         const auxCard: AppCard = {
           id: auxId,
           slug: auxId,
-          name: `${card.name}（分段规则）`,
+          name: card.name,
+          ...(card.rawEmoji ? { rawEmoji: card.rawEmoji } : {}),
           icon: card.icon,
           category: inferCardCategory(card.name, [entry.matcher]),
           stage: 'app',
           origin: 'user',
+          hidden: true,
+          ruleOnly: true,
+          targetCardId: card.id,
           group: {
             type: 'select',
             candidates: [{ kind: 'card', cardId: card.id }],
@@ -623,7 +639,7 @@ export function importSubconverterIni(iniText: string, options?: ImportTemplateO
         lastRuleCardId = auxId;
       }
     } else {
-      // Builtin (DIRECT/REJECT) or RegionGroup targeted directly by ruleset=
+      // Builtin (DIRECT/REJECT) or Region Pool targeted directly by ruleset=
       const prevCard = lastRuleCardId ? cardById.get(lastRuleCardId) : undefined;
       const sameDirectTarget =
         prevCard &&
@@ -634,15 +650,19 @@ export function importSubconverterIni(iniText: string, options?: ImportTemplateO
       if (sameDirectTarget && prevCard) {
         prevCard.matchers.push(entry.matcher);
       } else {
-        const ruleCardId = allocateUniqueId(makeDeterministicSlug(`${entry.targetGroup}-rules`, 'rules'), usedCardIds);
+        const { cleanName, rawEmoji } = splitLeadingEmoji(entry.targetGroup);
+        const ruleCardId = allocateUniqueId(makeDeterministicSlug(`${cleanName}-rules`, 'rules'), usedCardIds);
         const ruleCard: AppCard = {
           id: ruleCardId,
           slug: ruleCardId,
-          name: entry.targetGroup,
-          icon: recognizeGroupIcon({ name: entry.targetGroup, matchers: [entry.matcher] }).key,
-          category: inferCardCategory(entry.targetGroup, [entry.matcher]),
+          name: cleanName,
+          ...(rawEmoji ? { rawEmoji } : {}),
+          icon: recognizeGroupIcon({ name: cleanName, matchers: [entry.matcher] }).key,
+          category: inferCardCategory(cleanName, [entry.matcher]),
           stage: 'app',
           origin: 'user',
+          hidden: true,
+          ruleOnly: true,
           group: {
             type: 'select',
             candidates: [targetRef],
@@ -689,6 +709,8 @@ export function importSubconverterIni(iniText: string, options?: ImportTemplateO
   const finalOrderedIds = [...hubCardIds, ...orderedRuleCardIds, ...trailingFinalIds];
   const cards = finalOrderedIds.map((id) => cardById.get(id)!);
   const cardRefs: TemplateCardRef[] = cards.map((card) => ({ cardId: card.id, enabled: true }));
+  const declaredCards = declaredCardOrder.map((id) => cardById.get(id)!);
+  const emojiPrefix = shouldEnableEmojiPrefix(declaredCards);
 
   if (!finalPolicy) {
     finalPolicy = { kind: 'builtin', id: 'DIRECT' };
@@ -713,8 +735,10 @@ export function importSubconverterIni(iniText: string, options?: ImportTemplateO
         },
       },
     ],
-    regionGroups,
+    pools,
     cards: cardRefs,
+    embeddedCards: cards,
+    emojiPrefix,
     groupMode: 'select',
     final: finalPolicy,
     output: 'full',
@@ -737,7 +761,7 @@ export function importSubconverterIni(iniText: string, options?: ImportTemplateO
     report: {
       sourceFormat: 'acl4ssr-ini',
       importedCards: cards.length,
-      importedRegionGroups: regionGroups.length,
+      importedRegionGroups: pools.length,
       importedMatchers,
       skippedCount,
       unrecognizedCount,

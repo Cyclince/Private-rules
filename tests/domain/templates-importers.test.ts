@@ -165,10 +165,10 @@ describe('template importers (subconverter .ini and mihomo YAML)', () => {
       expect(() => appCardSchema.parse(card)).not.toThrow();
     }
 
-    // Region groups recognized from regex-only proxy groups
-    expect((result.body.regionGroups ?? []).map((rg) => rg.region)).toEqual(['HK', 'US']);
-    expect(result.body.regionGroups?.[0].type).toBe('url-test');
-    expect(result.body.regionGroups?.[1].type).toBe('fallback');
+    // Region pools recognized from regex-only proxy groups
+    expect((result.body.pools ?? []).map((pool) => pool.region)).toEqual(['HK', 'US']);
+    expect(result.body.pools?.[0].type).toBe('url-test');
+    expect(result.body.pools?.[1].type).toBe('fallback');
 
     // Compatibility report captures unrecognized keys, sections, unsupported group types, and rules (never dropped)
     expect(result.report.items.some((i) => i.code === 'INI_UNRECOGNIZED_KEY')).toBe(true);
@@ -197,7 +197,7 @@ describe('template importers (subconverter .ini and mihomo YAML)', () => {
     expect(result.body.output).toBe('full');
     expect(result.body.dns.respectRules).toBe(true);
     expect(result.body.dns.custom).toEqual({ 'nameserver-policy': { 'geosite:cn': '223.5.5.5' } });
-    expect((result.body.regionGroups ?? []).map((rg) => rg.region)).toEqual(['HK', 'JP']);
+    expect((result.body.pools ?? []).map((pool) => pool.region)).toEqual(['HK', 'JP']);
 
     // Unrecognized sections (tun) and rules (SUB-RULE) go into compatibility report + clientPatches.mihomo
     expect(result.report.items.some((i) => i.code === 'YAML_UNRECOGNIZED_SECTION' && i.source === 'tun')).toBe(true);
@@ -240,8 +240,10 @@ custom_proxy_group=🇭🇰 香港节点\`fallback\`(港|HK|Hong Kong)\`http://w
     }
     expect(result.report.items).toEqual([]);
 
-    const selectUrlOnly = result.cards.find((c) => c.name === '🚀 节点选择');
-    const autoSelect = result.cards.find((c) => c.name === '⚡ 自动选择');
+    const selectUrlOnly = result.cards.find((c) => c.name === '节点选择');
+    const autoSelect = result.cards.find((c) => c.name === '自动选择');
+    expect(selectUrlOnly?.rawEmoji).toBe('🚀');
+    expect(autoSelect?.rawEmoji).toBe('⚡');
     expect(selectUrlOnly?.group.type).toBe('select');
     expect(selectUrlOnly?.group.test).toBeUndefined();
     expect(selectUrlOnly?.group.candidates).toEqual([
@@ -250,16 +252,18 @@ custom_proxy_group=🇭🇰 香港节点\`fallback\`(港|HK|Hong Kong)\`http://w
       { kind: 'slot', slotId: 'slot-main' },
     ]);
 
-    const selectUrlWithTiming = result.cards.find((c) => c.name === '🎬 流媒体');
-    const hkRegion = result.body.regionGroups?.find((rg) => rg.region === 'HK');
+    const selectUrlWithTiming = result.cards.find((c) => c.name === '流媒体');
+    const hkPool = result.body.pools?.find((pool) => pool.region === 'HK');
+    expect(selectUrlWithTiming?.rawEmoji).toBe('🎬');
     expect(selectUrlWithTiming?.group.type).toBe('select');
     expect(selectUrlWithTiming?.group.test).toBeUndefined();
     expect(selectUrlWithTiming?.group.candidates).toEqual([
-      { kind: 'region', regionGroupId: hkRegion!.id },
+      { kind: 'pool', poolId: hkPool!.id },
       { kind: 'builtin', id: 'DIRECT' },
     ]);
 
-    const selectRegexPreserved = result.cards.find((c) => c.name === '🛰️ 专线选择');
+    const selectRegexPreserved = result.cards.find((c) => c.name === '专线选择');
+    expect(selectRegexPreserved?.rawEmoji).toBe('🛰️');
     expect(selectRegexPreserved?.group.type).toBe('select');
     expect(selectRegexPreserved?.group.test).toBeUndefined();
     expect(selectRegexPreserved?.group.candidates).toEqual([
@@ -274,8 +278,8 @@ custom_proxy_group=🇭🇰 香港节点\`fallback\`(港|HK|Hong Kong)\`http://w
       intervalSec: 300,
       toleranceMs: 50,
     });
-    expect(hkRegion?.type).toBe('fallback');
-    expect(hkRegion?.test).toEqual({
+    expect(hkPool?.type).toBe('fallback');
+    expect(hkPool?.test).toEqual({
       url: 'http://www.gstatic.com/generate_204',
       intervalSec: 300,
       toleranceMs: 100,
