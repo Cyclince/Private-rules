@@ -71,6 +71,11 @@ const TemplateAdvancedOutputPanel = lazy(() =>
     default: m.TemplateAdvancedOutputPanel,
   })),
 );
+const TemplateConsistencyPanel = lazy(() =>
+  import('../components/templates/TemplateConsistencyPanel').then((m) => ({
+    default: m.TemplateConsistencyPanel,
+  })),
+);
 const HistoryDrawer = lazy(() =>
   import('../components/history/HistoryDrawer').then((m) => ({ default: m.HistoryDrawer })),
 );
@@ -572,12 +577,32 @@ function TemplateDetailPage() {
             ) : (
               <TemplateModulesTab view={view} readOnly={inTelegram} />
             )
-          ) : advancedMode ? (
-            <Suspense fallback={<div className="h-72 animate-pulse rounded-[var(--radius-lg)] bg-surface-muted" />}>
-              <TemplateAdvancedOutputPanel templateId={id} readOnly={inTelegram} />
-            </Suspense>
           ) : (
-            <TemplateSimpleOutputTab view={view} readOnly={inTelegram} />
+            <div className="flex flex-col gap-4">
+              {advancedMode ? (
+                <Suspense fallback={<div className="h-72 animate-pulse rounded-[var(--radius-lg)] bg-surface-muted" />}>
+                  <TemplateAdvancedOutputPanel templateId={id} readOnly={inTelegram} />
+                </Suspense>
+              ) : (
+                <TemplateSimpleOutputTab view={view} readOnly={inTelegram} />
+              )}
+
+              <Suspense fallback={<div className="h-44 animate-pulse rounded-[var(--radius-lg)] bg-surface-muted" />}>
+                <TemplateConsistencyPanel
+                  templateId={id}
+                  updatedAt={detailQuery.data?.template.updatedAt ?? view.template.updatedAt}
+                  body={detailQuery.data?.resolvedBody}
+                  readOnly={inTelegram}
+                  hasUnsavedChanges={hasUnsavedChanges}
+                  onNavigateToEdit={() =>
+                    updateSearch({
+                      tab: 'routing',
+                      ...(advancedMode ? { editorTab: 'rules' } : {}),
+                    })
+                  }
+                />
+              </Suspense>
+            </div>
           )}
         </Suspense>
       </div>
