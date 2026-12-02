@@ -59,6 +59,7 @@ type TemplateAdvancedEditorProps = {
   activeStep: EditorMobileStep;
   activeTab: EditorCenterTab;
   activePanel: EditorRightPanelTab;
+  onDirtyChange?: (dirty: boolean) => void;
   onUpdateSearch: (patch: {
     step?: EditorMobileStep;
     editorTab?: EditorCenterTab;
@@ -75,6 +76,7 @@ export function TemplateAdvancedEditor({
   activeStep,
   activeTab,
   activePanel,
+  onDirtyChange,
   onUpdateSearch,
 }: TemplateAdvancedEditorProps) {
   const queryClient = useQueryClient();
@@ -158,6 +160,12 @@ export function TemplateAdvancedEditor({
       serverTemplate,
     );
   }, [baseBody, description, name, overlay, serverTemplate, slug, versionNote]);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   useEffect(() => {
     if (!serverTemplate || !baseBody || inTelegram) return;

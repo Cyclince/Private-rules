@@ -36,6 +36,8 @@ export function appendOverlayOp(overlay: TemplateOverlay, op: TemplateOverlayOp)
       return replaceSingleton((item) => item.op === 'setPatch' && item.client === op.client);
     case 'setCardEnabled':
       return replaceSingleton((item) => item.op === 'setCardEnabled' && item.cardId === op.cardId);
+    case 'setEmojiPrefix':
+      return replaceSingleton((item) => item.op === 'setEmojiPrefix');
     default:
       next.push(op);
       return next;

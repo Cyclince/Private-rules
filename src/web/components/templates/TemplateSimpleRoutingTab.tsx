@@ -57,6 +57,7 @@ type LocalRulesetState = {
 type TemplateSimpleRoutingTabProps = {
   view: SimpleTemplateView;
   readOnly: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 /**
@@ -64,7 +65,7 @@ type TemplateSimpleRoutingTabProps = {
  * vocabulary, each with its destination and switch, plus "My rules" ordering.
  * The simple tier shows only the three fixed destinations.
  */
-export function TemplateSimpleRoutingTab({ view, readOnly }: TemplateSimpleRoutingTabProps) {
+export function TemplateSimpleRoutingTab({ view, readOnly, onDirtyChange }: TemplateSimpleRoutingTabProps) {
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const queryClient = useQueryClient();
@@ -77,6 +78,12 @@ export function TemplateSimpleRoutingTab({ view, readOnly }: TemplateSimpleRouti
   const [selectedRulesets, setSelectedRulesets] = useState<LocalRulesetState[]>([]);
   const [draggingRulesetId, setDraggingRulesetId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   const hydrateKey = `${view.template.id}:${view.template.currentVersion}:${view.template.updatedAt}`;
 

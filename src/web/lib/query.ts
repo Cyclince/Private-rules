@@ -10,6 +10,7 @@ import type { CatalogItem, CatalogItemKind, ListCatalogResult } from '../../appl
 import type { PoolApiItem } from '../../application/pools';
 import type { ListPublicationsResult } from '../../application/publications';
 import type { ListTemplatesResult, SimpleTemplateView } from '../../application/templates';
+import type { TemplateModificationItem } from '../../application/templates/community';
 import type { TemplateVersionRecord, TemplateVersionSummary } from '../../data/repositories';
 import type { PublicationWithLinks } from '../../server/routes/publications';
 import type { RulesetCompatibilityEntry } from '../../domain/formatters';
@@ -178,6 +179,7 @@ export const queryKeys = {
     list: (filter?: TemplatesFilter) => [...queryKeys.templates.all, 'list', filter ?? {}] as const,
     detail: (id: string) => [...queryKeys.templates.all, 'detail', id] as const,
     simple: (id: string) => [...queryKeys.templates.all, 'simple', id] as const,
+    modifications: (id: string) => [...queryKeys.templates.all, 'modifications', id] as const,
     versions: (id: string) => [...queryKeys.templates.all, 'versions', id] as const,
     version: (id: string, version: number) => [...queryKeys.templates.all, 'versions', id, version] as const,
   },
@@ -395,6 +397,22 @@ export function templateSimpleQueryOptions(id: string, client: ApiClient = api) 
   });
 }
 
+export type TemplateModificationsPayload = {
+  templateId: string;
+  total: number;
+  modifications: TemplateModificationItem[];
+};
+
+export function templateModificationsQueryOptions(id: string, client: ApiClient = api) {
+  return queryOptions({
+    queryKey: queryKeys.templates.modifications(id),
+    queryFn: async () =>
+      readApiJson<TemplateModificationsPayload>(
+        await client.api.templates[':id'].modifications.$get({ param: { id } }),
+      ),
+  });
+}
+
 export function templateVersionsQueryOptions(id: string, client: ApiClient = api) {
   return queryOptions({
     queryKey: queryKeys.templates.versions(id),
@@ -555,7 +573,9 @@ export function invalidateTemplates(queryClient: QueryClient, id?: string) {
       queryClient.invalidateQueries({ queryKey: queryKeys.templates.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.templates.detail(id) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.templates.simple(id) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.templates.modifications(id) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.templates.versions(id) }),
+      queryClient.invalidateQueries({ queryKey: ['template-preview', id] }),
     ]);
   }
   return queryClient.invalidateQueries({ queryKey: queryKeys.templates.all });

@@ -19,6 +19,7 @@ import type { EditorCenterTab } from '../components/templates/TemplateCanvas';
 import type { EditorMobileStep, EditorRightPanelTab } from '../components/templates/TemplateAdvancedEditor';
 import { TemplateDetailTabs } from '../components/templates/detail/TemplateDetailTabs';
 import { TemplateTierSwitch } from '../components/templates/TemplateTierSwitch';
+import { TemplateUpstreamBar } from '../components/templates/TemplateUpstreamBar';
 import { ActionMenu } from '../components/ui/action-menu';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
@@ -65,6 +66,11 @@ const TemplateAdvancedOutputPanel = lazy(() =>
 );
 const HistoryDrawer = lazy(() =>
   import('../components/history/HistoryDrawer').then((m) => ({ default: m.HistoryDrawer })),
+);
+const TemplateModificationsDrawer = lazy(() =>
+  import('../components/templates/TemplateModificationsDrawer').then((m) => ({
+    default: m.TemplateModificationsDrawer,
+  })),
 );
 const DeleteConfirmDialog = lazy(() =>
   import('../components/rulesets/DeleteConfirmDialog').then((m) => ({ default: m.DeleteConfirmDialog })),
@@ -163,7 +169,9 @@ function TemplateDetailPage() {
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [modificationsOpen, setModificationsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   const view = simpleQuery.data;
   const activeTab: DetailTab = search.tab ?? 'routing';
@@ -459,6 +467,13 @@ function TemplateDetailPage() {
         </div>
       </header>
 
+      <TemplateUpstreamBar
+        templateId={id}
+        readOnly={inTelegram}
+        hasUnsavedChanges={hasUnsavedChanges}
+        onOpenModifications={() => setModificationsOpen(true)}
+      />
+
       {/* Telegram Read-Only Banner */}
       {inTelegram ? (
         <div
@@ -504,11 +519,12 @@ function TemplateDetailPage() {
                   activeStep={activeStep}
                   activeTab={activeEditorTab}
                   activePanel={activePanel}
+                  onDirtyChange={setHasUnsavedChanges}
                   onUpdateSearch={(patch) => updateSearch(patch)}
                 />
               </Suspense>
             ) : (
-              <TemplateSimpleRoutingTab view={view} readOnly={inTelegram} />
+              <TemplateSimpleRoutingTab view={view} readOnly={inTelegram} onDirtyChange={setHasUnsavedChanges} />
             )
           ) : activeTab === 'nodes' ? (
             advancedMode ? (
@@ -534,6 +550,7 @@ function TemplateDetailPage() {
                   activeStep={activeStep}
                   activeTab="modules"
                   activePanel={activePanel}
+                  onDirtyChange={setHasUnsavedChanges}
                   onUpdateSearch={(patch) => updateSearch(patch)}
                 />
               </Suspense>
@@ -562,6 +579,18 @@ function TemplateDetailPage() {
             onRestored={async () => {
               await invalidateTemplates(queryClient, id);
             }}
+          />
+        </Suspense>
+      ) : null}
+
+      {modificationsOpen ? (
+        <Suspense fallback={null}>
+          <TemplateModificationsDrawer
+            open={modificationsOpen}
+            onOpenChange={setModificationsOpen}
+            templateId={id}
+            readOnly={inTelegram}
+            hasUnsavedChanges={hasUnsavedChanges}
           />
         </Suspense>
       ) : null}
