@@ -160,16 +160,40 @@ export function formatCardDisplayName(
   cardId: string,
   name: string,
   emojiPrefix?: boolean,
-  opts?: { hasNameOverride?: boolean; icon?: string; category?: CatalogCategory },
+  opts?: { hasNameOverride?: boolean; icon?: string; category?: CatalogCategory; rawEmoji?: string },
 ): string {
   if (emojiPrefix === undefined) {
     return name;
   }
   if (!emojiPrefix) {
-    return opts?.hasNameOverride ? name : stripLeadingEmojiPrefix(name);
+    if (opts?.hasNameOverride) {
+      return name;
+    }
+    const stripped = stripLeadingEmojiPrefix(name);
+    if (stripped !== name.trim()) {
+      return stripped;
+    }
+    const trimmedRaw = opts?.rawEmoji?.trim();
+    if (trimmedRaw) {
+      const trimmedName = name.trim();
+      if (trimmedName.startsWith(trimmedRaw)) {
+        const rest = trimmedName.slice(trimmedRaw.length).trim();
+        if (rest.length > 0) {
+          return rest;
+        }
+      }
+    }
+    return stripped;
   }
   if (hasLeadingEmojiPrefix(name)) {
     return name;
+  }
+  const trimmedRaw = opts?.rawEmoji?.trim();
+  if (trimmedRaw) {
+    if (name.trim().startsWith(trimmedRaw)) {
+      return name;
+    }
+    return `${trimmedRaw} ${name}`;
   }
   const emoji = resolveBuiltinCardEmoji(cardId, name, opts?.icon, opts?.category);
   return emoji ? `${emoji} ${name}` : name;

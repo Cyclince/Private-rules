@@ -40,6 +40,32 @@ type ParsedIniRuleset = {
 
 const DEFAULT_SLOT_ID = 'slot-main';
 
+function isValidHttpUrl(token: string): boolean {
+  if (!/^https?:\/\//i.test(token)) return false;
+  try {
+    const parsed = new URL(token);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isValidSubconverterTiming(timingToken: string): boolean {
+  const parts = timingToken.split(',').map((s) => s.trim());
+  if (parts.length < 1 || parts.length > 3) return false;
+  const interval = Number(parts[0]);
+  if (!Number.isInteger(interval) || interval <= 0) return false;
+  if (parts[1] !== undefined && parts[1] !== '') {
+    const timeout = Number(parts[1]);
+    if (!Number.isInteger(timeout) || timeout < 0) return false;
+  }
+  if (parts[2] !== undefined && parts[2] !== '') {
+    const tolerance = Number(parts[2]);
+    if (!Number.isInteger(tolerance) || tolerance < 0) return false;
+  }
+  return true;
+}
+
 function parseHealthCheckTiming(timingToken: string): { intervalSec: number; toleranceMs?: number } | null {
   const parts = timingToken.split(',').map((s) => s.trim());
   const interval = Number(parts[0]);
@@ -215,6 +241,76 @@ function parseCustomProxyGroupLine(
       message: `第 ${lineNumber} 行策略组「${rawName}」使用了暂不支持的类型「${rawType}」，已写入兼容性报告。`,
     });
     return null;
+  }
+
+  if (groupType === 'select') {
+    const selectMembers = rest.filter(Boolean);
+    if (selectMembers.length === 0) {
+      items.push({
+        severity: 'warning',
+        code: 'INI_MALFORMED_PROXY_GROUP',
+        source: `line:${lineNumber}`,
+        raw: rawLine,
+        message: `第 ${lineNumber} 行 select 策略组「${rawName}」缺少有效候选成员，已跳过。`,
+      });
+      return null;
+    }
+
+    const last = selectMembers[selectMembers.length - 1];
+    const secondLast = selectMembers.length >= 2 ? selectMembers[selectMembers.length - 2] : undefined;
+
+    if (secondLast !== undefined && /^https?:\/\//i.test(secondLast)) {
+      if (!isValidHttpUrl(secondLast) || !isValidSubconverterTiming(last)) {
+        items.push({
+          severity: 'warning',
+          code: 'INI_MALFORMED_PROXY_GROUP',
+          source: `line:${lineNumber}`,
+          raw: rawLine,
+          message: `第 ${lineNumber} 行 select 策略组「${rawName}」包含畸形的测速尾字段，已跳过。`,
+        });
+        return null;
+      }
+      if (selectMembers.length < 3) {
+        items.push({
+          severity: 'warning',
+          code: 'INI_MALFORMED_PROXY_GROUP',
+          source: `line:${lineNumber}`,
+          raw: rawLine,
+          message: `第 ${lineNumber} 行 select 策略组「${rawName}」在测速尾字段前缺少有效候选成员，已跳过。`,
+        });
+        return null;
+      }
+      selectMembers.splice(selectMembers.length - 2, 2);
+    } else if (/^https?:\/\//i.test(last)) {
+      if (!isValidHttpUrl(last)) {
+        items.push({
+          severity: 'warning',
+          code: 'INI_MALFORMED_PROXY_GROUP',
+          source: `line:${lineNumber}`,
+          raw: rawLine,
+          message: `第 ${lineNumber} 行 select 策略组「${rawName}」包含畸形的测速 URL 尾字段，已跳过。`,
+        });
+        return null;
+      }
+      if (selectMembers.length < 2) {
+        items.push({
+          severity: 'warning',
+          code: 'INI_MALFORMED_PROXY_GROUP',
+          source: `line:${lineNumber}`,
+          raw: rawLine,
+          message: `第 ${lineNumber} 行 select 策略组「${rawName}」在测速 URL 前缺少有效候选成员，已跳过。`,
+        });
+        return null;
+      }
+      selectMembers.pop();
+    }
+
+    return {
+      rawName,
+      type: groupType,
+      rawMembers: selectMembers,
+      lineNumber,
+    };
   }
 
   const members = [...rest];

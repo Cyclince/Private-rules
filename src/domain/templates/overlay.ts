@@ -633,6 +633,12 @@ export function applyOverlay(baseBody: TemplateBody, overlay: readonly TemplateO
         appliedCount += 1;
         return;
       }
+
+      case 'setEmojiPrefix': {
+        resolved.emojiPrefix = op.emojiPrefix;
+        appliedCount += 1;
+        return;
+      }
     }
   });
 

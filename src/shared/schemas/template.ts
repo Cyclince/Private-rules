@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { appCardOverrideSchema, groupHealthCheckSchema, groupTypeSchema, policyRefSchema } from './card';
+import { appCardOverrideSchema, appCardSchema, groupHealthCheckSchema, groupTypeSchema, policyRefSchema } from './card';
 import { outputProfileSchema, templateClientIdSchema } from './publication';
 import {
   COMPLEXITY_TIERS,
@@ -178,6 +178,8 @@ export const templateBodySchema = z.object({
   regionGroups: z.array(regionGroupSchema).optional(),
   /** Ordered card references in this template. */
   cards: z.array(templateCardRefSchema),
+  /** Template-local card definitions embedded directly in this template body (design §4.2). */
+  embeddedCards: z.array(appCardSchema).optional(),
   /** True once the user manually reorders cards (suppresses §A.1 auto-sorting). */
   manualCardOrder: z.boolean().optional(),
   /** Policy group catalog edition: `'legacy'` pins beta.3/1.0.x definitions even if emojiPrefix toggles; `'v2'` selects the G2 catalog. */
@@ -360,6 +362,10 @@ export const templateOverlayOpSchema = z.discriminatedUnion('op', [
     op: z.literal('setCombineMode'),
     combineMode: nodeCombineModeSchema,
   }),
+  z.object({
+    op: z.literal('setEmojiPrefix'),
+    emojiPrefix: z.boolean(),
+  }),
 ]);
 export type TemplateOverlayOp = z.output<typeof templateOverlayOpSchema>;
 
@@ -394,6 +400,7 @@ export const backupTemplateBodySchema = z
     pools: z.array(nodePoolSchema).optional(),
     regionGroups: z.array(regionGroupSchema).optional(),
     cards: z.array(templateCardRefSchema).optional(),
+    embeddedCards: z.array(appCardSchema).optional(),
     manualCardOrder: z.boolean().optional(),
     cardLibrary: z.enum(['legacy', 'v2']).optional(),
     emojiPrefix: z.boolean().optional(),

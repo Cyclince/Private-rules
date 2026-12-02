@@ -77,6 +77,21 @@ export function toCardMap(cards: CardLookup): Map<string, AppCard> {
   return new Map(Object.entries(cards));
 }
 
+/**
+ * Builds a per-call card lookup map combining `globalCards` with `body.embeddedCards`
+ * without mutating either input; template-local embedded cards win on ID conflicts.
+ */
+export function buildTemplateCardMap(
+  body: Pick<TemplateBody, 'embeddedCards'>,
+  globalCards: CardLookup,
+): Map<string, AppCard> {
+  const cardMap = toCardMap(globalCards);
+  for (const card of body.embeddedCards ?? []) {
+    cardMap.set(card.id, card);
+  }
+  return cardMap;
+}
+
 export type ResolvedTemplateCard = {
   cardId: string;
   enabled: boolean;
@@ -138,6 +153,7 @@ export function resolveCardForTemplate(
     hasNameOverride: Boolean(overrides?.name),
     icon: mergedIcon,
     category: baseCard.category,
+    rawEmoji: baseCard.rawEmoji,
   });
 
   const mergedCard: AppCard = {
@@ -197,9 +213,9 @@ export function resolveCardForTemplate(
   };
 }
 
-/** Resolves all card references in a template body against a card registry. */
+/** Resolves all card references in a template body against a card registry (and `body.embeddedCards`). */
 export function resolveTemplateCards(body: TemplateBody, cards: CardLookup): ResolvedTemplate {
-  const cardMap = toCardMap(cards);
+  const cardMap = buildTemplateCardMap(body, cards);
   const resolvedCards: ResolvedTemplateCard[] = [];
   const missingCardIds: string[] = [];
 
@@ -272,7 +288,7 @@ function findDuplicateStrings(values: readonly string[]): string[] {
  * region groups, node slots, and `final` policy (design §10.7, §10.11).
  */
 export function validateTemplateGraph(body: TemplateBody, cards: CardLookup): TemplateGraphValidation {
-  const cardMap = toCardMap(cards);
+  const cardMap = buildTemplateCardMap(body, cards);
   const slotIds = new Set(body.slots.map((slot) => slot.id));
   const legacyRegionGroups = body.regionGroups ?? [];
   const regionGroupIds = new Set(legacyRegionGroups.map((group) => group.id));
@@ -403,6 +419,15 @@ export function validateTemplateGraph(body: TemplateBody, cards: CardLookup): Te
     }
     for (const candidate of resolved.effective.group.candidates) {
       checkPolicyRef(ref.cardId, candidate, true);
+    }
+    const targetCardId = resolved.effective.targetCardId;
+    if (
+      targetCardId &&
+      !resolved.effective.group.candidates.some(
+        (candidate) => candidate.kind === 'card' && candidate.cardId === targetCardId,
+      )
+    ) {
+      checkPolicyRef(ref.cardId, { kind: 'card', cardId: targetCardId }, true);
     }
   }
 

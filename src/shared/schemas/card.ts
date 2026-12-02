@@ -224,6 +224,15 @@ export const appCardBodySchema = z.object({
   recommendedPools: z.array(z.string().trim().min(1)).optional(),
   starterTiers: z.array(policyGroupStarterTierSchema).optional(),
   description: optionalText,
+  ruleOnly: z.boolean().optional(),
+  targetCardId: z
+    .string()
+    .trim()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .optional(),
+  rawEmoji: optionalText,
 });
 export type AppCardBody = z.output<typeof appCardBodySchema>;
 
@@ -243,6 +252,15 @@ export const appCardSchema = z.object({
   recommendedPools: z.array(z.string().trim().min(1)).optional(),
   starterTiers: z.array(policyGroupStarterTierSchema).optional(),
   description: optionalText,
+  ruleOnly: z.boolean().optional(),
+  targetCardId: z
+    .string()
+    .trim()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .optional(),
+  rawEmoji: optionalText,
   origin: cardOriginSchema.optional(),
   edited: z.boolean().optional(),
   forkedFrom: optionalText,
@@ -308,6 +326,15 @@ export const backupCardBodySchema = z
     recommendedPools: z.array(z.string().trim().min(1)).optional(),
     starterTiers: z.array(policyGroupStarterTierSchema).optional(),
     description: optionalText,
+    ruleOnly: z.boolean().optional(),
+    targetCardId: z
+      .string()
+      .trim()
+      .min(1)
+      .nullish()
+      .transform((value) => value ?? undefined)
+      .optional(),
+    rawEmoji: optionalText,
   })
   .catchall(z.unknown());
 export type BackupCardBody = z.output<typeof backupCardBodySchema>;

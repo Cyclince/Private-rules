@@ -218,4 +218,86 @@ describe('template importers (subconverter .ini and mihomo YAML)', () => {
     expect(result.report.items).toEqual([]);
     expect(result).toMatchSnapshot();
   });
+
+  it('strips trailing health-check URL and optional timing from select groups without creating node filters or changing group type', () => {
+    const ini = `[custom]
+ruleset=🎬 流媒体,[]GEOSITE,netflix
+ruleset=🛰️ 专线选择,[]DOMAIN-SUFFIX,example.com
+ruleset=🚀 节点选择,[]FINAL
+
+custom_proxy_group=🚀 节点选择\`select\`[]⚡ 自动选择\`[]DIRECT\`.*\`http://www.gstatic.com/generate_204
+custom_proxy_group=🎬 流媒体\`select\`[]🇭🇰 香港节点\`[]DIRECT\`https://cp.cloudflare.com/generate_204\`300,,50
+custom_proxy_group=🛰️ 专线选择\`select\`[]DIRECT\`(高倍率|IEPL)\`https?://.*
+custom_proxy_group=⚡ 自动选择\`url-test\`.*\`http://www.gstatic.com/generate_204\`300,,50
+custom_proxy_group=🇭🇰 香港节点\`fallback\`(港|HK|Hong Kong)\`http://www.gstatic.com/generate_204\`300,,100
+`;
+
+    const result = importSubconverterIni(ini, { name: 'Select Health Tail Test' });
+
+    expect(() => templateBodySchema.parse(result.body)).not.toThrow();
+    for (const card of result.cards) {
+      expect(() => appCardSchema.parse(card)).not.toThrow();
+    }
+    expect(result.report.items).toEqual([]);
+
+    const selectUrlOnly = result.cards.find((c) => c.name === '🚀 节点选择');
+    const autoSelect = result.cards.find((c) => c.name === '⚡ 自动选择');
+    expect(selectUrlOnly?.group.type).toBe('select');
+    expect(selectUrlOnly?.group.test).toBeUndefined();
+    expect(selectUrlOnly?.group.candidates).toEqual([
+      { kind: 'card', cardId: autoSelect!.id },
+      { kind: 'builtin', id: 'DIRECT' },
+      { kind: 'slot', slotId: 'slot-main' },
+    ]);
+
+    const selectUrlWithTiming = result.cards.find((c) => c.name === '🎬 流媒体');
+    const hkRegion = result.body.regionGroups?.find((rg) => rg.region === 'HK');
+    expect(selectUrlWithTiming?.group.type).toBe('select');
+    expect(selectUrlWithTiming?.group.test).toBeUndefined();
+    expect(selectUrlWithTiming?.group.candidates).toEqual([
+      { kind: 'region', regionGroupId: hkRegion!.id },
+      { kind: 'builtin', id: 'DIRECT' },
+    ]);
+
+    const selectRegexPreserved = result.cards.find((c) => c.name === '🛰️ 专线选择');
+    expect(selectRegexPreserved?.group.type).toBe('select');
+    expect(selectRegexPreserved?.group.test).toBeUndefined();
+    expect(selectRegexPreserved?.group.candidates).toEqual([
+      { kind: 'builtin', id: 'DIRECT' },
+      { kind: 'slot', slotId: 'slot-main', filter: { include: '(高倍率|IEPL)' } },
+      { kind: 'slot', slotId: 'slot-main', filter: { include: 'https?://.*' } },
+    ]);
+
+    expect(autoSelect?.group.type).toBe('url-test');
+    expect(autoSelect?.group.test).toEqual({
+      url: 'http://www.gstatic.com/generate_204',
+      intervalSec: 300,
+      toleranceMs: 50,
+    });
+    expect(hkRegion?.type).toBe('fallback');
+    expect(hkRegion?.test).toEqual({
+      url: 'http://www.gstatic.com/generate_204',
+      intervalSec: 300,
+      toleranceMs: 100,
+    });
+  });
+
+  it('reports malformed trailing fields or missing real candidates on select groups without synthesizing wildcard targets', () => {
+    const ini = `[custom]
+ruleset=DIRECT,[]FINAL
+custom_proxy_group=⚠️ 仅URL\`select\`http://www.gstatic.com/generate_204
+custom_proxy_group=⚠️ 仅URL与计时\`select\`http://www.gstatic.com/generate_204\`300,,50
+custom_proxy_group=⚠️ 畸形URL\`select\`[]DIRECT\`http://
+custom_proxy_group=⚠️ 畸形计时\`select\`[]DIRECT\`http://www.gstatic.com/generate_204\`not-a-timing
+`;
+
+    const result = importSubconverterIni(ini, { name: 'Malformed Select Tail Test' });
+
+    expect(() => templateBodySchema.parse(result.body)).not.toThrow();
+    expect(result.cards).toEqual([]);
+    expect(result.report.skippedCount).toBe(4);
+    expect(result.report.items.filter((i) => i.code === 'INI_MALFORMED_PROXY_GROUP')).toHaveLength(4);
+    expect(result.body.clientPatches?.mihomo).toContain('⚠️ 仅URL');
+    expect(result.body.clientPatches?.mihomo).toContain('⚠️ 畸形计时');
+  });
 });
