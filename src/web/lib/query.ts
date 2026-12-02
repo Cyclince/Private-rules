@@ -1,5 +1,10 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { BuiltinEditView } from '../../application/builtin-edits';
+import type {
+  CommunityCatalogEntry,
+  CommunityCatalogKind,
+  CommunityCatalogSource,
+} from '../../builtin/community-catalog';
 import type { ListCardsResult } from '../../application/cards';
 import type { CatalogItem, CatalogItemKind, ListCatalogResult } from '../../application/catalog';
 import type { PoolApiItem } from '../../application/pools';
@@ -12,7 +17,7 @@ import type { SnapshotObjectDiff } from '../../domain/snapshots';
 import type { AppCard, CardOrigin, CatalogCategory, Stage } from '../../shared/schemas/card';
 import type { EditableBuiltinKind } from '../../shared/schemas/builtin-edit';
 import type { SnapshotKind, SnapshotSummary } from '../../shared/schemas/snapshot';
-import type { TemplateBody, TemplateRecord } from '../../shared/schemas/template';
+import type { ComplexityTier, TemplateBody, TemplateGroupMode, TemplateRecord } from '../../shared/schemas/template';
 import type { ClientLink, DomainRule, RuleSettings, RuleSource, RulesData } from '../../types/domain-rules';
 import { api, readApiJson, type ApiClient } from './api';
 import {
@@ -115,6 +120,13 @@ export type TemplatesFilter = {
   limit?: number;
 };
 
+export type CommunityTemplatesFilter = {
+  source?: CommunityCatalogSource;
+  tier?: ComplexityTier;
+  mode?: TemplateGroupMode;
+  kind?: CommunityCatalogKind;
+};
+
 export type PublicationsFilter = {
   q?: string;
   templateId?: string;
@@ -168,6 +180,10 @@ export const queryKeys = {
     simple: (id: string) => [...queryKeys.templates.all, 'simple', id] as const,
     versions: (id: string) => [...queryKeys.templates.all, 'versions', id] as const,
     version: (id: string, version: number) => [...queryKeys.templates.all, 'versions', id, version] as const,
+  },
+  communityTemplates: {
+    all: ['community-templates'] as const,
+    list: (filter?: CommunityTemplatesFilter) => [...queryKeys.communityTemplates.all, 'list', filter ?? {}] as const,
   },
   pools: {
     all: ['pools'] as const,
@@ -395,6 +411,29 @@ export function templateVersionDetailQueryOptions(id: string, version: number, c
     queryFn: async () =>
       readApiJson<{ version: TemplateVersionRecord }>(
         await client.api.templates[':id'].versions[':v'].$get({ param: { id, v: String(version) } }),
+      ),
+  });
+}
+
+export function communityTemplatesListQueryOptions(filter: CommunityTemplatesFilter = {}, client: ApiClient = api) {
+  const normalized: CommunityTemplatesFilter = {
+    ...(filter.source ? { source: filter.source } : {}),
+    ...(filter.tier ? { tier: filter.tier } : {}),
+    ...(filter.mode ? { mode: filter.mode } : {}),
+    ...(filter.kind ? { kind: filter.kind } : {}),
+  };
+  return queryOptions({
+    queryKey: queryKeys.communityTemplates.list(normalized),
+    queryFn: async () =>
+      readApiJson<{ items: CommunityCatalogEntry[]; total: number }>(
+        await client.api['community-templates'].$get({
+          query: {
+            ...(normalized.source ? { source: normalized.source } : {}),
+            ...(normalized.tier ? { tier: normalized.tier } : {}),
+            ...(normalized.mode ? { mode: normalized.mode } : {}),
+            ...(normalized.kind ? { kind: normalized.kind } : {}),
+          },
+        }),
       ),
   });
 }

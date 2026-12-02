@@ -36,6 +36,9 @@ test.describe('B4-W1b software picker: real icons with badge fallback', () => {
     await mkdir(BASELINE_DIR, { recursive: true });
     await signInAdmin(page);
     await page.goto('/admin/templates/new');
+    const starterToggle = page.getByTestId('official-starter-toggle');
+    await expect(starterToggle).toBeVisible();
+    await starterToggle.click();
     await expect(page.getByTestId('app-picker')).toBeVisible();
 
     await page.setViewportSize({ width: 1280, height: 800 });

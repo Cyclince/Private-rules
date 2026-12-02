@@ -83,6 +83,12 @@ async function captureBaselineScreenshot(page: Page, filename: string) {
 async function expectNoBeginnerForbiddenWords(page: Page, stageLabel: string) {
   const text = await page.evaluate(() => {
     const clone = document.body.cloneNode(true) as HTMLElement;
+    // Detached clones ignore CSS `[hidden]` / `display: none`, so strip hidden subtrees explicitly.
+    for (const hiddenEl of clone.querySelectorAll(
+      '[hidden], .hidden, [style*="display: none"], [style*="display:none"]',
+    )) {
+      hiddenEl.remove();
+    }
     // Subscription URLs displayed in <code> legitimately end with `.yaml` (e.g. `/t/.../mihomo.yaml`).
     for (const codeEl of clone.querySelectorAll('code[data-testid^="wizard-done-url-"]')) {
       codeEl.remove();
@@ -115,6 +121,15 @@ async function pickSingleApp(page: Page, platform: 'mac' | 'iphone', appId: stri
   const option = page.getByTestId(`app-option-${appId}`);
   await expect(option).toBeVisible();
   await option.click();
+}
+
+async function openLegacyQuickCreateWizard(page: Page) {
+  const toggle = page.getByTestId('official-starter-toggle');
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+  await expect(page.getByTestId('wizard-step-1')).toBeVisible();
 }
 
 async function ensureAppSelected(page: Page, platform: 'mac' | 'iphone', appId: string) {
@@ -651,7 +666,7 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await expect(page).toHaveURL(/\/admin\/templates\/new$/);
 
           // Step 1: Select Clash Verge Rev
-          await expect(page.getByTestId('wizard-step-1')).toBeVisible();
+          await openLegacyQuickCreateWizard(page);
           await ensureAppSelected(page, 'mac', 'clash-verge-rev');
           await expectNoBeginnerForbiddenWords(page, `A4-${viewport.name}-step-1`);
           await expectNoHorizontalOverflow(page, `A4-${viewport.name}-step-1`);
@@ -746,7 +761,7 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
 
         try {
           await page.goto('/admin/templates/new');
-          await expect(page.getByTestId('wizard-step-1')).toBeVisible();
+          await openLegacyQuickCreateWizard(page);
           await ensureAppSelected(page, 'mac', 'clash-verge-rev');
           await page.getByTestId('wizard-next-btn').click();
 
@@ -1005,7 +1020,7 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
 
         try {
           await page.goto('/admin/templates/new');
-          await expect(page.getByTestId('wizard-step-1')).toBeVisible();
+          await openLegacyQuickCreateWizard(page);
           await ensureAppSelected(page, 'mac', 'clash-verge-rev');
           await page.getByTestId('wizard-next-btn').click();
 
@@ -1181,7 +1196,7 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await expectNearZeroMotion(page.getByTestId('template-detail-tab-indicator'));
 
           await page.goto('/admin/templates/new');
-          await expect(page.getByTestId('wizard-step-1')).toBeVisible();
+          await openLegacyQuickCreateWizard(page);
           await expectNearZeroMotion(page.getByTestId('wizard-step-panel'));
 
           // Settings

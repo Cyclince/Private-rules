@@ -56,6 +56,15 @@ async function expectNoHorizontalOverflow(page: Page, stageLabel: string) {
   expect(overflow, `[${stageLabel}] horizontal overflow`).toBeLessThanOrEqual(0);
 }
 
+async function openLegacyQuickCreateWizard(page: Page) {
+  const toggle = page.getByTestId('official-starter-toggle');
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+  await expect(page.getByTestId('wizard-step-1')).toBeVisible();
+}
+
 async function ensureAppSelected(page: Page, platform: 'mac' | 'iphone', appId: string) {
   await page.getByTestId(`app-picker-platform-${platform}`).click();
   const option = page.getByTestId(`app-option-${appId}`);
@@ -127,7 +136,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
       // Step 1: AppPicker multi-select with rules-only disabled
       await page.getByTestId('templates-new-btn').click();
       await expect(page).toHaveURL(/\/admin\/templates\/new/);
-      await expect(page.getByTestId('wizard-step-1')).toBeVisible();
+      await openLegacyQuickCreateWizard(page);
       await expect(page.getByTestId('wizard-step-indicator')).toHaveText('第 1 步 / 共 8 步');
       await ensureAppSelected(page, 'mac', 'clash-verge-rev');
       await expect(page.getByTestId('app-option-egern')).toHaveAttribute('aria-disabled', 'true');
@@ -224,7 +233,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
 
     try {
       await page.goto('/admin/templates/new');
-      await expect(page.getByTestId('wizard-step-1')).toBeVisible();
+      await openLegacyQuickCreateWizard(page);
       await ensureAppSelected(page, 'mac', 'clash-verge-rev');
       await page.getByTestId('wizard-next-btn').click();
 
@@ -286,7 +295,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
 
     try {
       await page.goto('/admin/templates/new');
-      await expect(page.getByTestId('wizard-step-1')).toBeVisible();
+      await openLegacyQuickCreateWizard(page);
       // Select both Clash Verge Rev (Mac) and Shadowrocket (iPhone)
       await ensureAppSelected(page, 'mac', 'clash-verge-rev');
       await ensureAppSelected(page, 'iphone', 'shadowrocket');
@@ -402,6 +411,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
     await page.setViewportSize({ width: 1280, height: 800 });
 
     await page.goto('/admin/templates/new');
+    await openLegacyQuickCreateWizard(page);
     await ensureAppSelected(page, 'mac', 'clash-verge-rev');
     await page.getByTestId('wizard-next-btn').click();
 
@@ -473,7 +483,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
         await page.goto('/admin/templates/new');
 
         // Step 1
-        await expect(page.getByTestId('wizard-step-1')).toBeVisible();
+        await openLegacyQuickCreateWizard(page);
         await ensureAppSelected(page, 'mac', 'clash-verge-rev');
         await expectNoHorizontalOverflow(page, `${viewport.label}-step-1`);
         await page.screenshot({ path: join(BASELINE_DIR, `step-1-${viewport.label}.png`), fullPage: true });

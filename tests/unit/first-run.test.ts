@@ -17,4 +17,9 @@ describe('B4-W8 first-run choice gate', () => {
     expect(shouldShowFirstRunChoice({ templateCount: 1 })).toBe(false);
     expect(shouldShowFirstRunChoice({ templateCount: 12, experienceMode: 'expert' })).toBe(false);
   });
+
+  it('preserves legacy experienceMode values without breaking compatibility', () => {
+    expect(shouldShowFirstRunChoice({ templateCount: 5, experienceMode: 'beginner' })).toBe(false);
+    expect(shouldShowFirstRunChoice({ templateCount: 0, experienceMode: 'beginner' })).toBe(false);
+  });
 });

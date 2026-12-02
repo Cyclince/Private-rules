@@ -42,6 +42,9 @@ test.describe('B4-W1a software picker: device and software-type views', () => {
     await mkdir(BASELINE_DIR, { recursive: true });
     await signInAdmin(page);
     await page.goto('/admin/templates/new');
+    const starterToggle = page.getByTestId('official-starter-toggle');
+    await expect(starterToggle).toBeVisible();
+    await starterToggle.click();
     await expect(page.getByTestId('app-picker')).toBeVisible();
 
     // Device view is the default.
