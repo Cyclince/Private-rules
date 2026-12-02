@@ -2577,12 +2577,12 @@ export const en: Messages = {
   'communityPlaza.officialStarterDesc': 'Expand to use the legacy three-tier quick-create wizard',
   'communityPlaza.backToCommunityPlazaBtn': 'Back to Community Plaza',
 
-  // C3a2a community three-step wizard
+  // Community three-step wizard
   'communityWizard.title': 'Community Template 3-Step Wizard',
   'communityWizard.stepCounter': 'Step {current} of {total}',
   'communityWizard.step.start': 'Starter',
   'communityWizard.step.bind': 'Clients & Sub',
-  'communityWizard.step.confirm': 'Confirm',
+  'communityWizard.step.confirm': 'Publish & Links',
   'communityWizard.bindTitle': 'Choose target clients & optional subscription',
   'communityWizard.bindDesc':
     'Every change is persisted immediately to your browser session draft so refreshing or going back keeps your progress.',
@@ -2601,7 +2601,7 @@ export const en: Messages = {
     'Class C client selected (Loon / Quantumult X / Shadowrocket): clients manage their own node subscriptions. Generated configs will not overwrite client nodes or push nodes to the client.',
   'communityWizard.subSectionTitle': 'Airport subscription (optional)',
   'communityWizard.subSectionDesc':
-    'Stage a subscription name and URL for upcoming publication binding, or skip for now.',
+    'Enter an airport subscription to bind to the generated publication, or skip for now.',
   'communityWizard.skipSubLabel': 'Skip subscription for now',
   'communityWizard.subNameLabel': 'Subscription name',
   'communityWizard.subNamePlaceholder': 'e.g. Primary Airport',
@@ -2613,22 +2613,59 @@ export const en: Messages = {
   'communityWizard.subUrlErrorPrivateHost':
     'Subscription URLs must not target localhost or obvious private/reserved hosts.',
   'communityWizard.clientRequiredError': 'Select at least one target client before continuing.',
-  'communityWizard.confirmTitle': 'Confirm & create template summary',
+  'communityWizard.confirmTitle': 'Confirm & generate delivery links',
   'communityWizard.confirmDesc':
-    'Review your starter, target clients, and subscription status before creating the template.',
+    'Review your starter, target clients, access mode, and subscription before creating the template and delivery links.',
   'communityWizard.summaryStarterLabel': 'Community starter',
   'communityWizard.summaryNameLabel': 'Template name',
   'communityWizard.summaryClientsLabel': 'Selected clients',
   'communityWizard.summarySubLabel': 'Subscription status',
-  'communityWizard.summarySubSkipped': 'Skipped (no subscription staged)',
-  'communityWizard.summarySubStaged': 'Staged in draft (pending binding; not written to public template metadata)',
-  'communityWizard.c3a2bPendingNotice':
-    'Publication creation, subscription binding, and client delivery links are pending C3a2b wiring. This step creates the editable template only and keeps your draft for idempotent continuation.',
-  'communityWizard.createdToast': 'Template created and recorded in wizard draft',
+  'communityWizard.summarySubSkipped': 'Skipped (no subscription bound)',
+  'communityWizard.summarySubStaged': 'Provided (will be encrypted and bound after publication creation)',
+  'communityWizard.sourceMetaLabel': 'Author: {author} · License: {license}',
+  'communityWizard.accessSectionTitle': 'Publication access mode',
+  'communityWizard.accessTokenLabel': 'Token-protected (recommended default)',
+  'communityWizard.accessTokenDesc':
+    'Only links containing RULE_TOKEN can fetch configs; recommended for publications with node bindings.',
+  'communityWizard.accessPublicLabel': 'Public access (no token required)',
+  'communityWizard.accessPublicDesc':
+    'Anyone with the link can pull the config; public links are disabled when node bindings are attached.',
+  'communityWizard.ruleTokenMissingBanner':
+    'RULE_TOKEN is not configured on the server, so Token-protected mode is unavailable. Configure RULE_TOKEN on the server first, or explicitly select and confirm Public access.',
+  'communityWizard.tokenRequiredToCreateError':
+    'Cannot create a token-protected publication while RULE_TOKEN is unconfigured. Configure RULE_TOKEN or explicitly select and confirm Public access.',
+  'communityWizard.publicationMismatchError':
+    'The recorded publication does not match the current template, clients, or access mode. Binding was blocked to prevent writing into the wrong publication.',
+  'communityWizard.noSlotPartialBanner':
+    'Template and publication were created (Template ID: {templateId} · Publication ID: {publicationId}), but this template has no node slot yet. Open "Fine-tune template" to add a node slot and retry, or go back and skip subscription.',
+  'communityWizard.publicConfirmCheckbox':
+    'I understand that public access requires no token and anyone with the link can pull this configuration.',
+  'communityWizard.publicConfirmRequiredError':
+    'Please confirm the public access notice before creating a public publication.',
+  'communityWizard.partialCreatedBanner':
+    'Template and publication were created (Template ID: {templateId} · Publication ID: {publicationId}), but subscription binding did not complete. Retrying only runs the failed step without creating duplicates.',
+  'communityWizard.retryBindBtn': 'Retry binding',
+  'communityWizard.continueDeliveryBtn': 'Continue delivery',
+  'communityWizard.noSlotGuidance':
+    'This template has no node slot, so no airport subscription was bound. Open "Fine-tune template" to add a node slot.',
+  'communityWizard.skippedSubGuidance':
+    'No airport subscription was bound yet; node-dependent proxy groups are not active until you bind one in the template or publish center.',
+  'communityWizard.linksPublicWithBindingsHint':
+    'Public links are blocked by the server because this publication has encrypted node bindings. Switch to token access or adjust in the template.',
+  'communityWizard.linksTokenMissingHint':
+    'RULE_TOKEN is not configured on the server, so token delivery URLs are not available yet.',
+  'communityWizard.fineTuneHint':
+    'Your config is ready for client import. You can fine-tune rules, proxy groups, or node slots anytime in the template editor.',
+  'communityWizard.classCDoneNotice':
+    'Includes Class C client(s) (Loon / Quantumult X / Shadowrocket): these clients manage their own nodes and receive safe rules-only fragments without overwriting client nodes.',
+  'communityWizard.boundSubLabel': 'Bound node slot: {slot}',
+  'communityWizard.loadingResult': 'Loading delivery links…',
+  'communityWizard.resultLoadError': 'Could not load the saved publication details. Retry or start a new wizard.',
+  'communityWizard.createdToast': 'Template & publication ready for client import',
   'communityWizard.createdRecordedNotice':
-    'Template (ID: {id}) has been created and recorded in this draft; refreshing will not create a duplicate.',
-  'communityWizard.startNewDraftBtn': 'Clear draft & start new',
-  'communityWizard.openTemplateBtn': 'Open template editor',
+    'Template and publication are ready (Template ID: {id}). Copy or scan the client links below.',
+  'communityWizard.startNewDraftBtn': 'Start new',
+  'communityWizard.openTemplateBtn': 'Fine-tune template',
   'communityWizard.backToEditBtn': 'Back to edit',
-  'communityWizard.createTemplateBtn': 'Create template & fine-tune',
+  'communityWizard.createTemplateBtn': 'Create & generate links',
 };

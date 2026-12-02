@@ -2254,7 +2254,7 @@ export const zhTW: Messages = {
   'communityWizard.stepCounter': '第 {current} / {total} 步',
   'communityWizard.step.start': '選起點',
   'communityWizard.step.bind': '客戶端與訂閱',
-  'communityWizard.step.confirm': '確認建立',
+  'communityWizard.step.confirm': '確認併發布',
   'communityWizard.bindTitle': '選擇目標客戶端與訂閱（可選）',
   'communityWizard.bindDesc': '所有修改都會即時暫存到當前瀏覽器會話草稿，重新整理或返回不會丟失。',
   'communityWizard.templateNameLabel': '模板名稱',
@@ -2270,7 +2270,7 @@ export const zhTW: Messages = {
   'communityWizard.classCNoOverwriteNotice':
     '已選 C 類客戶端（Loon / Quantumult X / Shadowrocket）：客戶端自行管理節點訂閱，設定不會覆蓋客戶端已有節點，也不會把節點推送到客戶端。',
   'communityWizard.subSectionTitle': '機場訂閱（可跳過）',
-  'communityWizard.subSectionDesc': '可先填寫訂閱名稱與地址以便下卡接線，或勾選跳過稍後繫結。',
+  'communityWizard.subSectionDesc': '填寫一條機場訂閱用於生成可用設定，或勾選跳過稍後在模板中繫結。',
   'communityWizard.skipSubLabel': '跳過訂閱填寫',
   'communityWizard.subNameLabel': '訂閱名稱',
   'communityWizard.subNamePlaceholder': '例如：主力機場',
@@ -2281,22 +2281,56 @@ export const zhTW: Messages = {
   'communityWizard.subUrlErrorCredentials': '訂閱地址不能在 URL 中內嵌使用者名稱或密碼。',
   'communityWizard.subUrlErrorPrivateHost': '訂閱地址不能指向 localhost 或明顯的私網/保留地址。',
   'communityWizard.clientRequiredError': '請至少選擇一個目標客戶端後再繼續。',
-  'communityWizard.confirmTitle': '確認建立模板摘要',
-  'communityWizard.confirmDesc': '請核對起點、目標客戶端與訂閱狀態；確認後將呼叫社群模板建立介面。',
+  'communityWizard.confirmTitle': '確認並生成可用訂閱',
+  'communityWizard.confirmDesc':
+    '請核對模板起點、目標客戶端、存取許可權與訂閱設定；確認後將建立模板、生成發布並返回客戶端訂閱連結。',
   'communityWizard.summaryStarterLabel': '社群起點',
   'communityWizard.summaryNameLabel': '模板名稱',
   'communityWizard.summaryClientsLabel': '所選客戶端',
   'communityWizard.summarySubLabel': '訂閱狀態',
   'communityWizard.summarySubSkipped': '已跳過（暫未填寫訂閱）',
-  'communityWizard.summarySubStaged': '已暫存草稿（待發布接線，不寫入模板公開後設資料）',
-  'communityWizard.c3a2bPendingNotice':
-    '發布建立、訂閱正式繫結與客戶端交付連結仍在 C3a2b 接線中；本步僅建立可微調模板並保留草稿以便冪等續接。',
-  'communityWizard.createdToast': '模板已建立並記錄到嚮導草稿',
-  'communityWizard.createdRecordedNotice': '模板（ID: {id}）已建立並記錄在當前草稿中；重新整理頁面不會重複建立。',
-  'communityWizard.startNewDraftBtn': '清空草稿並新增',
-  'communityWizard.openTemplateBtn': '進入模板微調頁',
+  'communityWizard.summarySubStaged': '已填寫（將在建立發布後加密繫結）',
+  'communityWizard.sourceMetaLabel': '原作者：{author} · 許可：{license}',
+  'communityWizard.accessSectionTitle': '發布存取許可權',
+  'communityWizard.accessTokenLabel': 'Token 保護（預設推薦）',
+  'communityWizard.accessTokenDesc': '僅持有存取令牌的連結可拉取設定，適合包含訂閱節點的發布。',
+  'communityWizard.accessPublicLabel': '公開存取（無需 Token）',
+  'communityWizard.accessPublicDesc': '任何知道連結的人都能直接拉取設定；繫結機場訂閱後公開連結會自動停用。',
+  'communityWizard.ruleTokenMissingBanner':
+    '伺服器端尚未設定 RULE_TOKEN，Token 保護模式暫不可用。請先在伺服器端設定 RULE_TOKEN，或明確選擇並確認使用「公開存取」建立無節點訂閱的公開連結。',
+  'communityWizard.tokenRequiredToCreateError':
+    '伺服器端未設定 RULE_TOKEN 時不能建立 Token 保護髮布；請先設定 RULE_TOKEN，或明確選擇並確認「公開存取」。',
+  'communityWizard.publicationMismatchError':
+    '檢測到已記錄的發布與當前模板、客戶端或存取許可權不匹配，已阻止寫入節點訂閱。請返回核對或清空草稿後重建。',
+  'communityWizard.noSlotPartialBanner':
+    '模板與發布已建立（模板 ID: {templateId} · 發布 ID: {publicationId}），但當前模板沒有節點槽位，尚不能繫結機場訂閱。請先前往「微調模板」新增節點槽位後重試繫結，或返回勾選跳過訂閱。',
+  'communityWizard.publicConfirmCheckbox': '我已知曉公開存取不需要存取令牌，任何拿到連結的人都可以拉取此設定。',
+  'communityWizard.publicConfirmRequiredError': '選擇公開存取前，請先勾選確認已知曉公開存取風險。',
+  'communityWizard.partialCreatedBanner':
+    '模板與發布已建立（模板 ID: {templateId} · 發布 ID: {publicationId}），但訂閱繫結未完成。點選重試僅補做失敗步驟，不會重複建立模板或發布。',
+  'communityWizard.retryBindBtn': '重試繫結',
+  'communityWizard.continueDeliveryBtn': '繼續完成交付',
+  'communityWizard.noSlotGuidance':
+    '當前模板沒有可繫結的機場訂閱槽位，因此未繫結機場訂閱。請點選「微調模板」新增節點槽位後再繫結。',
+  'communityWizard.skippedSubGuidance':
+    '當前未繫結機場訂閱，部分依賴節點的策略組暫不可用；你可先檢視規則結構或前往「微調模板」補充訂閱。',
+  'communityWizard.linksPublicWithBindingsHint':
+    '由於當前發布已繫結機場訂閱，伺服器端已出於安全策略攔截公開連結；請改用 Token 模式或前往模板微調頁調整。',
+  'communityWizard.linksTokenMissingHint':
+    '伺服器端尚未設定 RULE_TOKEN，因此暫未生成 Token 訂閱地址；設定 RULE_TOKEN 後重新整理即可獲取。',
+  'communityWizard.fineTuneHint':
+    '設定已就緒，可直接匯入客戶端；如需調整分流規則、策略組或節點槽位，可隨時進入「微調模板」繼續編輯。',
+  'communityWizard.classCDoneNotice':
+    '已包含 C 類客戶端（Loon / Quantumult X / Shadowrocket）：此類客戶端在端內自行管理節點，本設定僅提供安全分流規則片段，不會覆蓋客戶端已有節點。',
+  'communityWizard.boundSubLabel': '已繫結機場槽位：{slot}',
+  'communityWizard.loadingResult': '正在載入已生成的交付連結…',
+  'communityWizard.resultLoadError': '無法讀取已儲存的發布詳情，請重試或新增嚮導。',
+  'communityWizard.createdToast': '模板與發布已就緒，可立即匯入客戶端',
+  'communityWizard.createdRecordedNotice': '已生成模板與發布（模板 ID: {id}），可直接複製或掃碼匯入以下客戶端設定。',
+  'communityWizard.startNewDraftBtn': '清空並新增',
+  'communityWizard.openTemplateBtn': '微調模板',
   'communityWizard.backToEditBtn': '返回修改',
-  'communityWizard.createTemplateBtn': '建立模板並微調',
+  'communityWizard.createTemplateBtn': '建立並生成連結',
   'apps.picker.title': '你用的是哪個軟體？',
   'apps.picker.platformLabel': '選擇平臺',
   'apps.picker.platform.iphone': 'iPhone / iPad',

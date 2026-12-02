@@ -2303,12 +2303,12 @@ export const zhCNPages = {
   'communityPlaza.officialStarterDesc': '展开以使用原有三档极简向导手动创建模板',
   'communityPlaza.backToCommunityPlazaBtn': '返回社区模板广场',
 
-  // C3a2a community three-step wizard
+  // Community three-step wizard
   'communityWizard.title': '社区模板三步向导',
   'communityWizard.stepCounter': '第 {current} / {total} 步',
   'communityWizard.step.start': '选起点',
   'communityWizard.step.bind': '客户端与订阅',
-  'communityWizard.step.confirm': '确认创建',
+  'communityWizard.step.confirm': '确认并发布',
   'communityWizard.bindTitle': '选择目标客户端与订阅（可选）',
   'communityWizard.bindDesc': '所有修改都会实时暂存到当前浏览器会话草稿，刷新或返回不会丢失。',
   'communityWizard.templateNameLabel': '模板名称',
@@ -2324,7 +2324,7 @@ export const zhCNPages = {
   'communityWizard.classCNoOverwriteNotice':
     '已选 C 类客户端（Loon / Quantumult X / Shadowrocket）：客户端自行管理节点订阅，配置不会覆盖客户端已有节点，也不会把节点推送到客户端。',
   'communityWizard.subSectionTitle': '机场订阅（可跳过）',
-  'communityWizard.subSectionDesc': '可先填写订阅名称与地址以便下卡接线，或勾选跳过稍后绑定。',
+  'communityWizard.subSectionDesc': '填写一条机场订阅用于生成可用配置，或勾选跳过稍后在模板中绑定。',
   'communityWizard.skipSubLabel': '跳过订阅填写',
   'communityWizard.subNameLabel': '订阅名称',
   'communityWizard.subNamePlaceholder': '例如：主力机场',
@@ -2335,20 +2335,54 @@ export const zhCNPages = {
   'communityWizard.subUrlErrorCredentials': '订阅地址不能在 URL 中内嵌用户名或密码。',
   'communityWizard.subUrlErrorPrivateHost': '订阅地址不能指向 localhost 或明显的私网/保留地址。',
   'communityWizard.clientRequiredError': '请至少选择一个目标客户端后再继续。',
-  'communityWizard.confirmTitle': '确认创建模板摘要',
-  'communityWizard.confirmDesc': '请核对起点、目标客户端与订阅状态；确认后将调用社区模板创建接口。',
+  'communityWizard.confirmTitle': '确认并生成可用订阅',
+  'communityWizard.confirmDesc':
+    '请核对模板起点、目标客户端、访问权限与订阅设置；确认后将创建模板、生成发布并返回客户端订阅链接。',
   'communityWizard.summaryStarterLabel': '社区起点',
   'communityWizard.summaryNameLabel': '模板名称',
   'communityWizard.summaryClientsLabel': '所选客户端',
   'communityWizard.summarySubLabel': '订阅状态',
   'communityWizard.summarySubSkipped': '已跳过（暂未填写订阅）',
-  'communityWizard.summarySubStaged': '已暂存草稿（待发布接线，不写入模板公开元数据）',
-  'communityWizard.c3a2bPendingNotice':
-    '发布创建、订阅正式绑定与客户端交付链接仍在 C3a2b 接线中；本步仅创建可微调模板并保留草稿以便幂等续接。',
-  'communityWizard.createdToast': '模板已创建并记录到向导草稿',
-  'communityWizard.createdRecordedNotice': '模板（ID: {id}）已创建并记录在当前草稿中；刷新页面不会重复创建。',
-  'communityWizard.startNewDraftBtn': '清空草稿并新建',
-  'communityWizard.openTemplateBtn': '进入模板微调页',
+  'communityWizard.summarySubStaged': '已填写（将在创建发布后加密绑定）',
+  'communityWizard.sourceMetaLabel': '原作者：{author} · 许可：{license}',
+  'communityWizard.accessSectionTitle': '发布访问权限',
+  'communityWizard.accessTokenLabel': 'Token 保护（默认推荐）',
+  'communityWizard.accessTokenDesc': '仅持有访问令牌的链接可拉取配置，适合包含订阅节点的发布。',
+  'communityWizard.accessPublicLabel': '公开访问（无需 Token）',
+  'communityWizard.accessPublicDesc': '任何知道链接的人都能直接拉取配置；绑定机场订阅后公开链接会自动停用。',
+  'communityWizard.ruleTokenMissingBanner':
+    '服务端尚未配置 RULE_TOKEN，Token 保护模式暂不可用。请先在服务端配置 RULE_TOKEN，或明确选择并确认使用「公开访问」创建无节点订阅的公开链接。',
+  'communityWizard.tokenRequiredToCreateError':
+    '服务端未配置 RULE_TOKEN 时不能创建 Token 保护发布；请先配置 RULE_TOKEN，或明确选择并确认「公开访问」。',
+  'communityWizard.publicationMismatchError':
+    '检测到已记录的发布与当前模板、客户端或访问权限不匹配，已阻止写入节点订阅。请返回核对或清空草稿后重建。',
+  'communityWizard.noSlotPartialBanner':
+    '模板与发布已创建（模板 ID: {templateId} · 发布 ID: {publicationId}），但当前模板没有节点槽位，尚不能绑定机场订阅。请先前往「微调模板」添加节点槽位后重试绑定，或返回勾选跳过订阅。',
+  'communityWizard.publicConfirmCheckbox': '我已知晓公开访问不需要访问令牌，任何拿到链接的人都可以拉取此配置。',
+  'communityWizard.publicConfirmRequiredError': '选择公开访问前，请先勾选确认已知晓公开访问风险。',
+  'communityWizard.partialCreatedBanner':
+    '模板与发布已创建（模板 ID: {templateId} · 发布 ID: {publicationId}），但订阅绑定未完成。点击重试仅补做失败步骤，不会重复创建模板或发布。',
+  'communityWizard.retryBindBtn': '重试绑定',
+  'communityWizard.continueDeliveryBtn': '继续完成交付',
+  'communityWizard.noSlotGuidance':
+    '当前模板没有可绑定的机场订阅槽位，因此未绑定机场订阅。请点击「微调模板」添加节点槽位后再绑定。',
+  'communityWizard.skippedSubGuidance':
+    '当前未绑定机场订阅，部分依赖节点的策略组暂不可用；你可先查看规则结构或前往「微调模板」补充订阅。',
+  'communityWizard.linksPublicWithBindingsHint':
+    '由于当前发布已绑定机场订阅，服务端已出于安全策略拦截公开链接；请改用 Token 模式或前往模板微调页调整。',
+  'communityWizard.linksTokenMissingHint':
+    '服务端尚未配置 RULE_TOKEN，因此暂未生成 Token 订阅地址；配置 RULE_TOKEN 后刷新即可获取。',
+  'communityWizard.fineTuneHint':
+    '配置已就绪，可直接导入客户端；如需调整分流规则、策略组或节点槽位，可随时进入「微调模板」继续编辑。',
+  'communityWizard.classCDoneNotice':
+    '已包含 C 类客户端（Loon / Quantumult X / Shadowrocket）：此类客户端在端内自行管理节点，本配置仅提供安全分流规则片段，不会覆盖客户端已有节点。',
+  'communityWizard.boundSubLabel': '已绑定机场槽位：{slot}',
+  'communityWizard.loadingResult': '正在加载已生成的交付链接…',
+  'communityWizard.resultLoadError': '无法读取已保存的发布详情，请重试或新建向导。',
+  'communityWizard.createdToast': '模板与发布已就绪，可立即导入客户端',
+  'communityWizard.createdRecordedNotice': '已生成模板与发布（模板 ID: {id}），可直接复制或扫码导入以下客户端配置。',
+  'communityWizard.startNewDraftBtn': '清空并新建',
+  'communityWizard.openTemplateBtn': '微调模板',
   'communityWizard.backToEditBtn': '返回修改',
-  'communityWizard.createTemplateBtn': '创建模板并微调',
+  'communityWizard.createTemplateBtn': '创建并生成链接',
 } as const;

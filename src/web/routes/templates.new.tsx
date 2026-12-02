@@ -13,7 +13,16 @@ const QuickCreateWizard = lazy(() =>
   import('../components/templates/QuickCreateWizard').then((m) => ({ default: m.QuickCreateWizard })),
 );
 
+type TemplatesNewSearch = {
+  publicationId?: string;
+};
+
 export const Route = createFileRoute('/templates/new')({
+  validateSearch: (search: Record<string, unknown>): TemplatesNewSearch => {
+    const publicationId =
+      typeof search.publicationId === 'string' && search.publicationId.trim() ? search.publicationId.trim() : undefined;
+    return publicationId ? { publicationId } : {};
+  },
   beforeLoad: async ({ context, location }) => {
     await Promise.all([requireAuthBeforeLoad(context.queryClient, location.href), loadPageTranslations()]);
   },
@@ -22,6 +31,8 @@ export const Route = createFileRoute('/templates/new')({
 
 function NewTemplateWizardPage() {
   const { t } = useI18n();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const [officialOpen, setOfficialOpen] = useState(false);
 
   return (
@@ -39,7 +50,15 @@ function NewTemplateWizardPage() {
             </div>
           }
         >
-          <CommunityTemplateWizard />
+          <CommunityTemplateWizard
+            initialPublicationId={search.publicationId}
+            onPublicationIdChange={(publicationId) => {
+              void navigate({
+                search: publicationId ? { publicationId } : {},
+                replace: true,
+              });
+            }}
+          />
         </Suspense>
       </div>
 

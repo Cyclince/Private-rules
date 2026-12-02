@@ -151,6 +151,73 @@ test.describe('C3a1 Community Template Plaza & First-Run Redirect Removal', () =
       });
     });
 
+    const plazaPublication = {
+      id: 'pub-community-mock',
+      slug: 'cw-acl4ssr-plaza',
+      templateId: 'tpl-community-mock',
+      templateName: 'ACL4SSR Online Mini',
+      templateSlug: 'acl4ssr-online-mini',
+      templateCurrentVersion: 1,
+      effectiveVersion: 1,
+      clients: ['mihomo'],
+      access: 'token',
+      effectiveOutput: 'full',
+      experimentalFullConfig: false,
+      slots: [],
+      bindings: [],
+      sessionSecretConfigured: true,
+      links: [
+        {
+          client: 'mihomo',
+          label: 'mihomo',
+          fileName: 'mihomo.yaml',
+          supported: true,
+          url: `${E2E_ORIGIN}/t/plaza-tok/cw-acl4ssr-plaza/mihomo.yaml`,
+        },
+      ],
+    };
+
+    await page.route('**/api/publications/pub-community-mock', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          publication: plazaPublication,
+          ruleTokenConfigured: true,
+        }),
+      });
+    });
+
+    await page.route('**/api/publications**', async (route) => {
+      if (new URL(route.request().url()).pathname !== '/api/publications') {
+        await route.fallback();
+        return;
+      }
+      if (route.request().method() === 'POST') {
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            publication: plazaPublication,
+            ruleTokenConfigured: true,
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          publications: [],
+          total: 0,
+          nextCursor: null,
+          hasMore: false,
+          sessionSecretConfigured: true,
+          ruleTokenConfigured: true,
+        }),
+      });
+    });
+
     await page.goto('/admin/templates/new');
     await expect(page.getByTestId('community-plaza')).toBeVisible();
     await expect(page.getByTestId('official-starter-panel')).toHaveCount(0);
@@ -178,7 +245,7 @@ test.describe('C3a1 Community Template Plaza & First-Run Redirect Removal', () =
     await page.getByTestId('community-wizard-back-to-start-btn').click();
     await expect(page.getByTestId('plaza-catalog-grid')).toBeVisible();
 
-    // Re-select -> proceed to Step 3 -> create template -> open template editor /admin/templates/$id
+    // Re-select -> proceed to Step 3 -> create template & publication -> verify delivery link -> open template editor
     await page.getByTestId('plaza-select-btn-acl4ssr-online-mini').click();
     await page.getByTestId('community-wizard-bind-next-btn').click();
     await expect(page.getByTestId('community-wizard-step-confirm')).toBeVisible();
@@ -186,6 +253,13 @@ test.describe('C3a1 Community Template Plaza & First-Run Redirect Removal', () =
     await expect(page.getByTestId('community-wizard-created-banner')).toHaveAttribute(
       'data-template-id',
       'tpl-community-mock',
+    );
+    await expect(page.getByTestId('community-wizard-created-banner')).toHaveAttribute(
+      'data-publication-id',
+      'pub-community-mock',
+    );
+    await expect(page.getByTestId('wizard-done-url-mihomo')).toHaveText(
+      `${E2E_ORIGIN}/t/plaza-tok/cw-acl4ssr-plaza/mihomo.yaml`,
     );
     await page.getByTestId('community-wizard-open-template-link').click();
     await expect(page).toHaveURL(/\/admin\/templates\/tpl-community-mock/);

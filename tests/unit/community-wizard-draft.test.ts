@@ -1,6 +1,18 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PublicationWithLinks } from '../../src/server/routes/publications';
+import type { TemplateRecord } from '../../src/shared/schemas/template';
+import {
+  buildWizardPublicationSlug,
+  buildWizardTemplateSlug,
+  executeCommunityWizardDelivery,
+  findRecoveredWizardPublication,
+  findRecoveredWizardTemplate,
+  resolveWizardAccessPolicy,
+  toWizardDoneLinks,
+} from '../../src/web/lib/community-wizard-delivery';
 import {
   canAdvanceFromBindStep,
+  clearCommunityWizardCompletedResult,
   clearCommunityWizardDraft,
   clearMemoryDraftFallbackForTests,
   COMMUNITY_WIZARD_DRAFT_SCHEMA_VERSION,
@@ -9,11 +21,14 @@ import {
   dedupeTemplateClients,
   DEFAULT_COMMUNITY_WIZARD_DRAFT_KEY,
   DEFAULT_COMMUNITY_WIZARD_DRAFT_TTL_MS,
+  loadCommunityWizardCompletedResult,
   loadCommunityWizardDraft,
   maskSubscriptionUrlForDisplay,
   parseCommunityWizardDraft,
+  saveCommunityWizardCompletedResult,
   saveCommunityWizardDraft,
   validateCommunitySubscriptionUrl,
+  type CommunityWizardDraft,
   type StorageLike,
 } from '../../src/web/lib/community-wizard-draft';
 
@@ -419,5 +434,581 @@ describe('C3a2a community-wizard-draft', () => {
     });
     expect(afterResave.templateName).toBe('fresh-draft');
     expect(afterResave.catalogId).toBe('aethersailor-standard');
+  });
+
+  it('invalidates stale operationResult on templateName/clients/accessMode changes while preserving publicationId on subscription URL edit', () => {
+    const nowIso = '2026-12-03T00:00:00.000Z';
+    let draft = createInitialCommunityWizardDraft(nowIso);
+    draft = communityWizardReducer(draft, {
+      type: 'SELECT_CATALOG',
+      catalogId: 'acl4ssr-online-mini',
+      catalogName: 'ACL4SSR Online Mini',
+      catalogAuthor: 'ACL4SSR',
+      catalogSpdx: 'CC-BY-SA-4.0',
+      nowIso,
+    });
+    draft = communityWizardReducer(draft, {
+      type: 'SET_CREATED_TEMPLATE',
+      templateId: 'tpl-1',
+      templateName: 'ACL4SSR Online Mini',
+      nowIso,
+    });
+    draft = communityWizardReducer(draft, {
+      type: 'SET_CREATED_PUBLICATION',
+      publicationId: 'pub-1',
+      publicationSlug: 'cw-acl4ssr-12345678',
+      publicationAccess: 'token',
+      slotId: 'slot-1',
+      slotName: 'Primary',
+      nowIso,
+    });
+    draft = communityWizardReducer(draft, {
+      type: 'SET_SLOT_BINDING_STATUS',
+      status: 'failed',
+      nowIso,
+    });
+
+    // Editing subscriptionUrl resets only slotBindingStatus so retry can bind to existing pub-1
+    const afterUrlEdit = communityWizardReducer(draft, {
+      type: 'SET_SUBSCRIPTION_URL',
+      url: 'https://sub.example.com/fixed?token=abc',
+      nowIso,
+    });
+    expect(afterUrlEdit.operationResult.templateId).toBe('tpl-1');
+    expect(afterUrlEdit.operationResult.publicationId).toBe('pub-1');
+    expect(afterUrlEdit.operationResult.slotBindingStatus).toBe('idle');
+
+    // Toggling client resets publication fields while keeping templateId
+    const afterClientEdit = communityWizardReducer(draft, {
+      type: 'TOGGLE_CLIENT',
+      clientId: 'loon',
+      nowIso,
+    });
+    expect(afterClientEdit.operationResult.templateId).toBe('tpl-1');
+    expect(afterClientEdit.operationResult.publicationId).toBeNull();
+    expect(afterClientEdit.operationResult.pendingPublicationSlug).toBeNull();
+
+    // Changing accessMode resets publication fields and publicAccessConfirmed
+    const afterPublic = communityWizardReducer(draft, {
+      type: 'SET_ACCESS_MODE',
+      access: 'public',
+      nowIso,
+    });
+    expect(afterPublic.accessMode).toBe('public');
+    expect(afterPublic.publicAccessConfirmed).toBe(false);
+    expect(afterPublic.operationResult.publicationId).toBeNull();
+
+    // Changing templateName resets the whole operationResult
+    const afterNameEdit = communityWizardReducer(draft, {
+      type: 'SET_TEMPLATE_NAME',
+      name: 'Different Name',
+      nowIso,
+    });
+    expect(afterNameEdit.operationResult.templateId).toBeNull();
+    expect(afterNameEdit.operationResult.publicationId).toBeNull();
+  });
+
+  it('persists secret-free completed results separately and never stores subscriptionUrl', () => {
+    const storage = createMockStorage();
+    const nowIso = '2026-12-03T00:00:00.000Z';
+    const nowMs = Date.parse(nowIso);
+
+    const dirtyInput = {
+      schemaVersion: 1 as const,
+      completedAt: nowIso,
+      publicationId: 'pub-done-1',
+      templateId: 'tpl-done-1',
+      templateName: 'My ACL',
+      catalogId: 'acl4ssr-online-mini',
+      catalogName: 'ACL4SSR Online Mini',
+      catalogAuthor: 'ACL4SSR',
+      catalogSpdx: 'CC-BY-SA-4.0',
+      slotBindingStatus: 'bound' as const,
+      boundSlotName: 'Primary',
+      subscriptionName: 'Main Airport',
+      subscriptionUrl: 'https://secret.example.com/sub?token=do-not-save',
+    };
+
+    saveCommunityWizardCompletedResult(dirtyInput, { draftKey: 'res-key', storage });
+    const raw = storage.getItem('res-key');
+    expect(raw).not.toContain('do-not-save');
+    expect(raw).not.toContain('subscriptionUrl');
+
+    const loaded = loadCommunityWizardCompletedResult({ draftKey: 'res-key', storage, nowMs });
+    expect(loaded?.publicationId).toBe('pub-done-1');
+    expect(loaded?.templateId).toBe('tpl-done-1');
+    expect(loaded?.catalogAuthor).toBe('ACL4SSR');
+
+    clearCommunityWizardCompletedResult({ draftKey: 'res-key', storage });
+    expect(loadCommunityWizardCompletedResult({ draftKey: 'res-key', storage, nowMs })).toBeNull();
+  });
+});
+
+function makeMockPublication(overrides: Partial<PublicationWithLinks> = {}): PublicationWithLinks {
+  return {
+    id: 'pub-1',
+    slug: 'cw-acl4ssr-online-mini-a1b2c3d4',
+    templateId: 'tpl-1',
+    templateName: 'My ACL',
+    templateSlug: 'my-acl',
+    templateCurrentVersion: 1,
+    effectiveVersion: 1,
+    clients: ['mihomo'],
+    access: 'token',
+    effectiveOutput: 'full',
+    experimentalFullConfig: false,
+    slots: [{ id: 'slot-1', name: 'Primary', excludeInfo: true }],
+    bindings: [],
+    sessionSecretConfigured: true,
+    links: [
+      {
+        client: 'mihomo',
+        label: 'mihomo',
+        fileName: 'mihomo.yaml',
+        supported: true,
+        url: 'https://rules.example.com/t/tok/cw-acl4ssr-online-mini-a1b2c3d4/mihomo.yaml',
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe('C3a2b community-wizard-delivery', () => {
+  it('builds valid wizard-owned slugs, enforces strict token/public access gating, and matches recovered publications & templates strictly', () => {
+    const pubSlug = buildWizardPublicationSlug('ACL4SSR/Online Mini', 'deadbeef');
+    expect(pubSlug).toBe('cw-acl4ssr-online-mini-deadbeef');
+    expect(pubSlug.length).toBeLessThanOrEqual(80);
+    expect(pubSlug).toMatch(/^[a-z0-9][a-z0-9_-]*$/i);
+
+    const tplSlug = buildWizardTemplateSlug('ACL4SSR/Online Mini', 'cafebabe');
+    expect(tplSlug).toBe('cwt-acl4ssr-online-mini-cafebabe');
+    expect(tplSlug.length).toBeLessThanOrEqual(80);
+    expect(tplSlug).toMatch(/^[a-z0-9][a-z0-9_-]*$/i);
+
+    // Unknown ruleTokenConfigured blocks submission
+    expect(
+      resolveWizardAccessPolicy({
+        ruleTokenConfigured: null,
+        accessMode: 'token',
+        publicAccessConfirmed: false,
+      }).canSubmit,
+    ).toBe(false);
+
+    // Token mode requires ruleTokenConfigured === true (never silently switches to public)
+    expect(
+      resolveWizardAccessPolicy({
+        ruleTokenConfigured: false,
+        accessMode: 'token',
+        publicAccessConfirmed: false,
+      }),
+    ).toEqual({
+      effectiveAccess: 'token',
+      requiresPublicConfirmation: false,
+      canSubmit: false,
+    });
+
+    expect(
+      resolveWizardAccessPolicy({
+        ruleTokenConfigured: true,
+        accessMode: 'token',
+        publicAccessConfirmed: false,
+      }),
+    ).toEqual({
+      effectiveAccess: 'token',
+      requiresPublicConfirmation: false,
+      canSubmit: true,
+    });
+
+    // Public mode requires explicit confirmation
+    expect(
+      resolveWizardAccessPolicy({
+        ruleTokenConfigured: false,
+        accessMode: 'public',
+        publicAccessConfirmed: false,
+      }).canSubmit,
+    ).toBe(false);
+
+    expect(
+      resolveWizardAccessPolicy({
+        ruleTokenConfigured: false,
+        accessMode: 'public',
+        publicAccessConfirmed: true,
+      }).canSubmit,
+    ).toBe(true);
+
+    const otherTemplatePub = makeMockPublication({ id: 'pub-other', templateId: 'tpl-other', slug: pubSlug });
+    const wrongAccessPub = makeMockPublication({ id: 'pub-pub', templateId: 'tpl-1', slug: pubSlug, access: 'public' });
+    const wrongClientsPub = makeMockPublication({
+      id: 'pub-clients',
+      templateId: 'tpl-1',
+      slug: pubSlug,
+      clients: ['mihomo', 'loon'],
+    });
+    const ownPub = makeMockPublication({ id: 'pub-own', templateId: 'tpl-1', slug: pubSlug, access: 'token' });
+    expect(findRecoveredWizardPublication([otherTemplatePub], pubSlug, 'tpl-1', ['mihomo'], 'token')).toBeNull();
+    expect(findRecoveredWizardPublication([wrongAccessPub], pubSlug, 'tpl-1', ['mihomo'], 'token')).toBeNull();
+    expect(findRecoveredWizardPublication([wrongClientsPub], pubSlug, 'tpl-1', ['mihomo'], 'token')).toBeNull();
+    expect(
+      findRecoveredWizardPublication(
+        [otherTemplatePub, wrongAccessPub, wrongClientsPub, ownPub],
+        pubSlug,
+        'tpl-1',
+        ['mihomo'],
+        'token',
+      )?.id,
+    ).toBe('pub-own');
+
+    const wrongCatalogTpl = {
+      id: 'tpl-wrong',
+      slug: tplSlug,
+      name: 'Same Name',
+      upstreamMeta: { catalogId: 'other-catalog' },
+    } as unknown as TemplateRecord;
+    const ownTpl = {
+      id: 'tpl-own',
+      slug: tplSlug,
+      name: 'Same Name',
+      upstreamMeta: { catalogId: 'acl4ssr-online-mini' },
+    } as unknown as TemplateRecord;
+    expect(findRecoveredWizardTemplate([wrongCatalogTpl], tplSlug, 'acl4ssr-online-mini')).toBeNull();
+    expect(findRecoveredWizardTemplate([wrongCatalogTpl, ownTpl], tplSlug, 'acl4ssr-online-mini')?.id).toBe('tpl-own');
+
+    const doneLinks = toWizardDoneLinks(ownPub);
+    expect(doneLinks).toEqual([
+      {
+        id: 'pub-own:mihomo',
+        slug: pubSlug,
+        client: 'mihomo',
+        clientLabel: 'mihomo',
+        fileName: 'mihomo.yaml',
+        supported: true,
+        access: 'token',
+        experimentalFullConfig: false,
+        url: 'https://rules.example.com/t/tok/cw-acl4ssr-online-mini-a1b2c3d4/mihomo.yaml',
+      },
+    ]);
+  });
+
+  it('blocks pipeline creation with zero API calls when ruleTokenConfigured is false in token mode', async () => {
+    let draft: CommunityWizardDraft = createInitialCommunityWizardDraft('2026-12-03T00:00:00.000Z');
+    const dispatch = (action: Parameters<typeof communityWizardReducer>[1]) => {
+      draft = communityWizardReducer(draft, action);
+    };
+    dispatch({
+      type: 'SELECT_CATALOG',
+      catalogId: 'acl4ssr-online-mini',
+      catalogName: 'ACL4SSR Online Mini',
+    });
+
+    const listTemplatesBySlug = vi.fn();
+    const createTemplate = vi.fn();
+    const listPublicationsBySlug = vi.fn();
+    const createPublication = vi.fn();
+    const bindSlot = vi.fn();
+    const getPublication = vi.fn();
+
+    const outcome = await executeCommunityWizardDelivery({
+      draft,
+      ruleTokenConfigured: false,
+      onDispatch: dispatch,
+      api: { listTemplatesBySlug, createTemplate, listPublicationsBySlug, createPublication, bindSlot, getPublication },
+    });
+
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.reason).toBe('access_policy_blocked');
+    }
+    expect(createTemplate).not.toHaveBeenCalled();
+    expect(createPublication).not.toHaveBeenCalled();
+    expect(bindSlot).not.toHaveBeenCalled();
+  });
+
+  it('retries failed slot binding without recreating template or publication', async () => {
+    let draft: CommunityWizardDraft = createInitialCommunityWizardDraft('2026-12-03T00:00:00.000Z');
+    const dispatch = (action: Parameters<typeof communityWizardReducer>[1]) => {
+      draft = communityWizardReducer(draft, action);
+    };
+    dispatch({
+      type: 'SELECT_CATALOG',
+      catalogId: 'acl4ssr-online-mini',
+      catalogName: 'ACL4SSR Online Mini',
+    });
+    dispatch({
+      type: 'SET_SUBSCRIPTION_URL',
+      url: 'https://sub.example.com/api/v1?token=secret',
+    });
+
+    const listTemplatesBySlug = vi.fn(async () => ({ templates: [] }));
+    const createTemplate = vi.fn(async () => ({
+      template: { id: 'tpl-1', slug: 'cwt-acl4ssr-11112222', name: 'ACL4SSR Online Mini' } as unknown as TemplateRecord,
+    }));
+    const listPublicationsBySlug = vi.fn(async () => ({ publications: [] }));
+    const createPublication = vi.fn(async () => ({
+      publication: makeMockPublication({ id: 'pub-1', templateId: 'tpl-1' }),
+      ruleTokenConfigured: true,
+    }));
+    let bindAttempt = 0;
+    const bindSlot = vi.fn(async () => {
+      bindAttempt += 1;
+      if (bindAttempt === 1) throw new Error('Upstream fetch failed');
+      return { binding: { bound: true } };
+    });
+    const getPublication = vi.fn(async () => ({
+      publication: makeMockPublication({
+        id: 'pub-1',
+        templateId: 'tpl-1',
+        bindings:
+          bindAttempt >= 2
+            ? [
+                {
+                  publicationId: 'pub-1',
+                  slotId: 'slot-1',
+                  maskedUrl: 'https://sub.example.com/…',
+                  bound: true,
+                  needsRebind: false,
+                },
+              ]
+            : [],
+      }),
+      ruleTokenConfigured: true,
+    }));
+
+    const firstOutcome = await executeCommunityWizardDelivery({
+      draft,
+      ruleTokenConfigured: true,
+      onDispatch: dispatch,
+      templateSlugGenerator: () => 'cwt-acl4ssr-11112222',
+      slugGenerator: () => 'cw-acl4ssr-11112222',
+      api: { listTemplatesBySlug, createTemplate, listPublicationsBySlug, createPublication, bindSlot, getPublication },
+    });
+
+    expect(firstOutcome.ok).toBe(false);
+    if (!firstOutcome.ok) {
+      expect(firstOutcome.stage).toBe('bind_slot');
+      expect(firstOutcome.templateId).toBe('tpl-1');
+      expect(firstOutcome.publicationId).toBe('pub-1');
+    }
+    expect(draft.operationResult.slotBindingStatus).toBe('failed');
+    expect(createTemplate).toHaveBeenCalledTimes(1);
+    expect(createPublication).toHaveBeenCalledTimes(1);
+    expect(bindSlot).toHaveBeenCalledTimes(1);
+
+    // Retry: must NOT call createTemplate or createPublication again
+    const retryOutcome = await executeCommunityWizardDelivery({
+      draft,
+      ruleTokenConfigured: true,
+      onDispatch: dispatch,
+      templateSlugGenerator: () => 'cwt-acl4ssr-11112222',
+      slugGenerator: () => 'cw-acl4ssr-11112222',
+      api: { listTemplatesBySlug, createTemplate, listPublicationsBySlug, createPublication, bindSlot, getPublication },
+    });
+
+    expect(retryOutcome.ok).toBe(true);
+    expect(createTemplate).toHaveBeenCalledTimes(1);
+    expect(createPublication).toHaveBeenCalledTimes(1);
+    expect(bindSlot).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps draft and publicationId on zero-slot templates, then reuses publicationId after slot is added and retried', async () => {
+    let draft: CommunityWizardDraft = createInitialCommunityWizardDraft('2026-12-03T00:00:00.000Z');
+    const dispatch = (action: Parameters<typeof communityWizardReducer>[1]) => {
+      draft = communityWizardReducer(draft, action);
+    };
+    dispatch({
+      type: 'SELECT_CATALOG',
+      catalogId: 'acl4ssr-online-mini',
+      catalogName: 'ACL4SSR Online Mini',
+    });
+    dispatch({
+      type: 'SET_SUBSCRIPTION_URL',
+      url: 'https://sub.example.com/api/v1?token=secret',
+    });
+
+    const listTemplatesBySlug = vi.fn(async () => ({ templates: [] }));
+    const createTemplate = vi.fn(async () => ({
+      template: { id: 'tpl-noslot', slug: 'cwt-noslot', name: 'No Slot ACL' } as unknown as TemplateRecord,
+    }));
+    const listPublicationsBySlug = vi.fn(async () => ({ publications: [] }));
+    const zeroSlotPub = makeMockPublication({
+      id: 'pub-noslot',
+      slug: 'cw-noslot',
+      templateId: 'tpl-noslot',
+      slots: [],
+    });
+    const createPublication = vi.fn(async () => ({
+      publication: zeroSlotPub,
+      ruleTokenConfigured: true,
+    }));
+
+    let hasAddedSlot = false;
+    const getPublication = vi.fn(async () => ({
+      publication: hasAddedSlot
+        ? makeMockPublication({
+            id: 'pub-noslot',
+            slug: 'cw-noslot',
+            templateId: 'tpl-noslot',
+            slots: [{ id: 'slot-added', name: 'Added Slot', excludeInfo: true }],
+          })
+        : zeroSlotPub,
+      ruleTokenConfigured: true,
+    }));
+    const bindSlot = vi.fn(async () => ({ binding: { bound: true } }));
+
+    const firstOutcome = await executeCommunityWizardDelivery({
+      draft,
+      ruleTokenConfigured: true,
+      onDispatch: dispatch,
+      templateSlugGenerator: () => 'cwt-noslot',
+      slugGenerator: () => 'cw-noslot',
+      api: { listTemplatesBySlug, createTemplate, listPublicationsBySlug, createPublication, bindSlot, getPublication },
+    });
+
+    expect(firstOutcome.ok).toBe(false);
+    if (!firstOutcome.ok) {
+      expect(firstOutcome.reason).toBe('no_slot');
+      expect(firstOutcome.publicationId).toBe('pub-noslot');
+    }
+    expect(draft.operationResult.slotBindingStatus).toBe('no_slot');
+    expect(draft.operationResult.publicationId).toBe('pub-noslot');
+    expect(draft.subscriptionUrl).toBe('https://sub.example.com/api/v1?token=secret');
+    expect(bindSlot).not.toHaveBeenCalled();
+
+    // User adds slot in template editor and retries -> reuses pub-noslot without recreating
+    hasAddedSlot = true;
+    const retryOutcome = await executeCommunityWizardDelivery({
+      draft,
+      ruleTokenConfigured: true,
+      onDispatch: dispatch,
+      api: { listTemplatesBySlug, createTemplate, listPublicationsBySlug, createPublication, bindSlot, getPublication },
+    });
+
+    expect(retryOutcome.ok).toBe(true);
+    if (retryOutcome.ok) {
+      expect(retryOutcome.publication.id).toBe('pub-noslot');
+      expect(retryOutcome.slotBindingStatus).toBe('bound');
+    }
+    expect(createTemplate).toHaveBeenCalledTimes(1);
+    expect(createPublication).toHaveBeenCalledTimes(1);
+    expect(bindSlot).toHaveBeenCalledTimes(1);
+    expect(bindSlot).toHaveBeenCalledWith('pub-noslot', 'slot-added', 'https://sub.example.com/api/v1?token=secret');
+  });
+
+  it('recovers lost POST /api/templates/from-community response via pendingTemplateSlug and catalogId with zero duplicate creation', async () => {
+    let draft: CommunityWizardDraft = createInitialCommunityWizardDraft('2026-12-03T00:00:00.000Z');
+    const dispatch = (action: Parameters<typeof communityWizardReducer>[1]) => {
+      draft = communityWizardReducer(draft, action);
+    };
+    dispatch({
+      type: 'SELECT_CATALOG',
+      catalogId: 'acl4ssr-online-mini',
+      catalogName: 'ACL4SSR Online Mini',
+    });
+    dispatch({
+      type: 'SET_SKIP_SUBSCRIPTION',
+      skip: true,
+    });
+
+    let serverCreatedTemplate = false;
+    const createTemplate = vi.fn(async () => {
+      serverCreatedTemplate = true;
+      throw new Error('Network connection lost');
+    });
+    const listTemplatesBySlug = vi.fn(async (slug: string) => ({
+      templates: serverCreatedTemplate
+        ? [
+            {
+              id: 'tpl-lost-resp',
+              slug,
+              name: 'ACL4SSR Online Mini',
+              upstreamMeta: { catalogId: 'acl4ssr-online-mini' },
+            } as unknown as TemplateRecord,
+          ]
+        : [],
+    }));
+    const listPublicationsBySlug = vi.fn(async () => ({ publications: [] }));
+    const pub = makeMockPublication({ id: 'pub-after-tpl-recover', templateId: 'tpl-lost-resp' });
+    const createPublication = vi.fn(async () => ({ publication: pub, ruleTokenConfigured: true }));
+    const bindSlot = vi.fn();
+    const getPublication = vi.fn(async () => ({ publication: pub, ruleTokenConfigured: true }));
+
+    const outcome = await executeCommunityWizardDelivery({
+      draft,
+      ruleTokenConfigured: true,
+      onDispatch: dispatch,
+      templateSlugGenerator: () => 'cwt-acl4ssr-lost',
+      slugGenerator: () => 'cw-acl4ssr-lost',
+      api: { listTemplatesBySlug, createTemplate, listPublicationsBySlug, createPublication, bindSlot, getPublication },
+    });
+
+    expect(outcome.ok).toBe(true);
+    if (outcome.ok) {
+      expect(outcome.templateId).toBe('tpl-lost-resp');
+    }
+    expect(createTemplate).toHaveBeenCalledTimes(1);
+    expect(createPublication).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails closed and never binds slot when stored publicationId has wrong templateId, access, or clients', async () => {
+    const baseDraft = () => {
+      let d: CommunityWizardDraft = createInitialCommunityWizardDraft('2026-12-03T00:00:00.000Z');
+      d = communityWizardReducer(d, {
+        type: 'SELECT_CATALOG',
+        catalogId: 'acl4ssr-online-mini',
+        catalogName: 'ACL4SSR Online Mini',
+      });
+      d = communityWizardReducer(d, {
+        type: 'SET_SUBSCRIPTION_URL',
+        url: 'https://sub.example.com/api/v1?token=secret',
+      });
+      d = communityWizardReducer(d, {
+        type: 'SET_CREATED_TEMPLATE',
+        templateId: 'tpl-expected',
+      });
+      d = communityWizardReducer(d, {
+        type: 'SET_CREATED_PUBLICATION',
+        publicationId: 'pub-stale',
+      });
+      return d;
+    };
+
+    const mismatchCases: Array<Partial<PublicationWithLinks>> = [
+      { id: 'pub-stale', templateId: 'tpl-other', access: 'token', clients: ['mihomo'] },
+      { id: 'pub-stale', templateId: 'tpl-expected', access: 'public', clients: ['mihomo'] },
+      { id: 'pub-stale', templateId: 'tpl-expected', access: 'token', clients: ['mihomo', 'loon'] },
+    ];
+
+    for (const override of mismatchCases) {
+      let draft = baseDraft();
+      const dispatch = (action: Parameters<typeof communityWizardReducer>[1]) => {
+        draft = communityWizardReducer(draft, action);
+      };
+      const bindSlot = vi.fn();
+      const createPublication = vi.fn();
+      const getPublication = vi.fn(async () => ({
+        publication: makeMockPublication(override),
+        ruleTokenConfigured: true,
+      }));
+
+      const outcome = await executeCommunityWizardDelivery({
+        draft,
+        ruleTokenConfigured: true,
+        onDispatch: dispatch,
+        api: {
+          listTemplatesBySlug: vi.fn(),
+          createTemplate: vi.fn(),
+          listPublicationsBySlug: vi.fn(),
+          createPublication,
+          bindSlot,
+          getPublication,
+        },
+      });
+
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) {
+        expect(outcome.reason).toBe('publication_mismatch');
+      }
+      expect(bindSlot).not.toHaveBeenCalled();
+      expect(createPublication).not.toHaveBeenCalled();
+    }
   });
 });

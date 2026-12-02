@@ -39,6 +39,8 @@ test.describe('C3a2a Community 3-Step Wizard Draft Persistence', () => {
     await signInAdmin(page);
 
     let createCalls = 0;
+    let createPubCalls = 0;
+    let bindSlotCalls = 0;
 
     await page.route('**/api/community-templates**', async (route) => {
       await route.fulfill({
@@ -62,6 +64,103 @@ test.describe('C3a2a Community 3-Step Wizard Draft Persistence', () => {
             slug: 'acl4ssr-online-mini',
             name: body.name ?? 'ACL4SSR Online Mini',
           },
+        }),
+      });
+    });
+
+    const mockPublication = {
+      id: 'pub-wizard-mock',
+      slug: 'cw-acl4ssr-online-mini-00000001',
+      templateId: 'tpl-wizard-mock',
+      templateName: 'My Persistent ACL',
+      templateSlug: 'acl4ssr-online-mini',
+      templateCurrentVersion: 1,
+      effectiveVersion: 1,
+      clients: ['mihomo', 'loon'],
+      access: 'token',
+      effectiveOutput: 'full',
+      experimentalFullConfig: false,
+      slots: [{ id: 'slot-1', name: 'Primary', excludeInfo: true }],
+      bindings: [
+        {
+          publicationId: 'pub-wizard-mock',
+          slotId: 'slot-1',
+          maskedUrl: 'https://sub.example.com/…',
+          bound: true,
+          needsRebind: false,
+        },
+      ],
+      sessionSecretConfigured: true,
+      links: [
+        {
+          client: 'mihomo',
+          label: 'mihomo',
+          fileName: 'mihomo.yaml',
+          supported: true,
+          url: `${E2E_ORIGIN}/t/test-token/cw-acl4ssr-online-mini-00000001/mihomo.yaml`,
+        },
+        {
+          client: 'loon',
+          label: 'Loon',
+          fileName: 'loon.conf',
+          supported: true,
+          url: `${E2E_ORIGIN}/t/test-token/cw-acl4ssr-online-mini-00000001/loon.conf`,
+        },
+      ],
+    };
+
+    await page.route('**/api/publications/*/slots/*', async (route) => {
+      bindSlotCalls += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          binding: {
+            publicationId: 'pub-wizard-mock',
+            slotId: 'slot-1',
+            maskedUrl: 'https://sub.example.com/…',
+            bound: true,
+            needsRebind: false,
+          },
+        }),
+      });
+    });
+
+    await page.route('**/api/publications/pub-wizard-mock', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ publication: mockPublication, ruleTokenConfigured: true }),
+      });
+    });
+
+    await page.route('**/api/publications**', async (route) => {
+      if (new URL(route.request().url()).pathname !== '/api/publications') {
+        await route.fallback();
+        return;
+      }
+      if (route.request().method() === 'POST') {
+        createPubCalls += 1;
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            publication: { ...mockPublication, bindings: [] },
+            ruleTokenConfigured: true,
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          publications: [],
+          total: 0,
+          nextCursor: null,
+          hasMore: false,
+          sessionSecretConfigured: true,
+          ruleTokenConfigured: true,
         }),
       });
     });
@@ -99,7 +198,7 @@ test.describe('C3a2a Community 3-Step Wizard Draft Persistence', () => {
     await page.getByTestId('community-wizard-bind-next-btn').click();
     await expect(page.getByTestId('community-wizard-step-confirm')).toBeVisible();
     await expect(page.getByTestId('community-wizard-confirm-name')).toHaveText('My Persistent ACL');
-    await expect(page.getByTestId('community-wizard-c3a2b-notice')).toBeVisible();
+    await expect(page.getByTestId('community-wizard-access-section')).toBeVisible();
     // Secret token must not be echoed in summary text
     const subSummary = await page.getByTestId('community-wizard-confirm-subscription').innerText();
     expect(subSummary).not.toContain('my-secret-token');
@@ -109,7 +208,7 @@ test.describe('C3a2a Community 3-Step Wizard Draft Persistence', () => {
     await expect(page.getByTestId('community-wizard-step-bind')).toBeVisible();
     await expect(page.getByTestId('community-wizard-template-name-input')).toHaveValue('My Persistent ACL');
 
-    // Forward to Step 3 and create template
+    // Forward to Step 3 and create template + publication + binding
     await page.getByTestId('community-wizard-bind-next-btn').click();
     await page.getByTestId('community-wizard-create-btn').click();
     await expect(page.getByTestId('community-wizard-created-banner')).toHaveAttribute(
@@ -117,8 +216,10 @@ test.describe('C3a2a Community 3-Step Wizard Draft Persistence', () => {
       'tpl-wizard-mock',
     );
     expect(createCalls).toBe(1);
+    expect(createPubCalls).toBe(1);
+    expect(bindSlotCalls).toBe(1);
 
-    // Refresh after creation -> templateId remains recorded, no duplicate creation button
+    // Refresh after creation -> result remains restored via publicationId, no duplicate creation
     await page.reload();
     await expect(page.getByTestId('community-wizard-step-confirm')).toBeVisible();
     await expect(page.getByTestId('community-wizard-created-banner')).toHaveAttribute(
@@ -131,6 +232,8 @@ test.describe('C3a2a Community 3-Step Wizard Draft Persistence', () => {
       '/admin/templates/tpl-wizard-mock',
     );
     expect(createCalls).toBe(1);
+    expect(createPubCalls).toBe(1);
+    expect(bindSlotCalls).toBe(1);
   });
 
   test('locks step navigation and starter switching while creation request is pending', async ({ page }) => {
@@ -158,6 +261,79 @@ test.describe('C3a2a Community 3-Step Wizard Draft Persistence', () => {
             slug: 'acl4ssr-online-mini',
             name: body.name ?? 'ACL4SSR Online Mini',
           },
+        }),
+      });
+    });
+
+    await page.route('**/api/publications/*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          publication: {
+            id: 'pub-wizard-delayed',
+            slug: 'cw-acl4ssr-delayed',
+            templateId: 'tpl-wizard-delayed',
+            templateName: 'Delayed Template',
+            templateSlug: 'acl4ssr-online-mini',
+            templateCurrentVersion: 1,
+            effectiveVersion: 1,
+            clients: ['mihomo'],
+            access: 'token',
+            effectiveOutput: 'full',
+            experimentalFullConfig: false,
+            slots: [],
+            bindings: [],
+            sessionSecretConfigured: true,
+            links: [],
+          },
+          ruleTokenConfigured: true,
+        }),
+      });
+    });
+
+    await page.route('**/api/publications**', async (route) => {
+      if (new URL(route.request().url()).pathname !== '/api/publications') {
+        await route.fallback();
+        return;
+      }
+      if (route.request().method() === 'POST') {
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            publication: {
+              id: 'pub-wizard-delayed',
+              slug: 'cw-acl4ssr-delayed',
+              templateId: 'tpl-wizard-delayed',
+              templateName: 'Delayed Template',
+              templateSlug: 'acl4ssr-online-mini',
+              templateCurrentVersion: 1,
+              effectiveVersion: 1,
+              clients: ['mihomo'],
+              access: 'token',
+              effectiveOutput: 'full',
+              experimentalFullConfig: false,
+              slots: [],
+              bindings: [],
+              sessionSecretConfigured: true,
+              links: [],
+            },
+            ruleTokenConfigured: true,
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          publications: [],
+          total: 0,
+          nextCursor: null,
+          hasMore: false,
+          sessionSecretConfigured: true,
+          ruleTokenConfigured: true,
         }),
       });
     });

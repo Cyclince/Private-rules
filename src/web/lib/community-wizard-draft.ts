@@ -1,17 +1,29 @@
 import type { CommunityPreviewResult } from '../../application/templates/community';
 import { TEMPLATE_CLIENT_IDS, type TemplateClientId } from '../../shared/clients';
+import { PUBLICATION_ACCESS_VALUES, type PublicationAccess } from '../../shared/schemas/publication';
 
 export const COMMUNITY_WIZARD_STEPS = ['start', 'bind', 'confirm'] as const;
 export type CommunityWizardStep = (typeof COMMUNITY_WIZARD_STEPS)[number];
 
 export const COMMUNITY_WIZARD_DRAFT_SCHEMA_VERSION = 1 as const;
 export const DEFAULT_COMMUNITY_WIZARD_DRAFT_KEY = 'private-rules:community-wizard-draft';
+export const DEFAULT_COMMUNITY_WIZARD_RESULT_KEY = 'private-rules:community-wizard-result';
 export const DEFAULT_COMMUNITY_WIZARD_DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+
+export type SlotBindingStatus = 'idle' | 'bound' | 'failed' | 'no_slot' | 'skipped';
 
 export type CommunityWizardOperationResult = {
   templateId: string | null;
   templateSlug: string | null;
   templateName: string | null;
+  pendingTemplateSlug: string | null;
+  publicationId: string | null;
+  publicationSlug: string | null;
+  publicationAccess: PublicationAccess | null;
+  pendingPublicationSlug: string | null;
+  slotId: string | null;
+  slotName: string | null;
+  slotBindingStatus: SlotBindingStatus;
   createdAt: string | null;
 };
 
@@ -21,21 +33,59 @@ export type CommunityWizardDraft = {
   step: CommunityWizardStep;
   catalogId: string | null;
   catalogName: string | null;
+  catalogAuthor: string | null;
+  catalogSpdx: string | null;
   templateName: string;
   selectedClients: TemplateClientId[];
   subscriptionName: string;
   subscriptionUrl: string;
   skipSubscription: boolean;
+  accessMode: 'token' | 'public';
+  publicAccessConfirmed: boolean;
   preview: CommunityPreviewResult | null;
   operationResult: CommunityWizardOperationResult;
+};
+
+export type CommunityWizardCompletedResult = {
+  schemaVersion: typeof COMMUNITY_WIZARD_DRAFT_SCHEMA_VERSION;
+  completedAt: string;
+  publicationId: string;
+  templateId: string;
+  templateName: string;
+  catalogId: string | null;
+  catalogName: string | null;
+  catalogAuthor: string | null;
+  catalogSpdx: string | null;
+  slotBindingStatus: SlotBindingStatus;
+  boundSlotName: string | null;
+  subscriptionName: string;
 };
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 const VALID_CLIENT_SET = new Set<string>(TEMPLATE_CLIENT_IDS);
 const VALID_STEP_SET = new Set<string>(COMMUNITY_WIZARD_STEPS);
+const VALID_SLOT_STATUS_SET = new Set<string>(['idle', 'bound', 'failed', 'no_slot', 'skipped']);
+const VALID_ACCESS_SET = new Set<string>(PUBLICATION_ACCESS_VALUES);
 const memoryDraftFallback = new Map<string, string>();
 const memoryFallbackAuthoritativeKeys = new Set<string>();
+
+export function createEmptyOperationResult(): CommunityWizardOperationResult {
+  return {
+    templateId: null,
+    templateSlug: null,
+    templateName: null,
+    pendingTemplateSlug: null,
+    publicationId: null,
+    publicationSlug: null,
+    publicationAccess: null,
+    pendingPublicationSlug: null,
+    slotId: null,
+    slotName: null,
+    slotBindingStatus: 'idle',
+    createdAt: null,
+  };
+}
 
 /** Deduplicates and filters client IDs to the 7 supported template kernels. */
 export function dedupeTemplateClients(clients: readonly unknown[]): TemplateClientId[] {
@@ -58,18 +108,17 @@ export function createInitialCommunityWizardDraft(nowIso = new Date().toISOStrin
     step: 'start',
     catalogId: null,
     catalogName: null,
+    catalogAuthor: null,
+    catalogSpdx: null,
     templateName: '',
     selectedClients: ['mihomo'],
     subscriptionName: '',
     subscriptionUrl: '',
     skipSubscription: false,
+    accessMode: 'token',
+    publicAccessConfirmed: false,
     preview: null,
-    operationResult: {
-      templateId: null,
-      templateSlug: null,
-      templateName: null,
-      createdAt: null,
-    },
+    operationResult: createEmptyOperationResult(),
   };
 }
 
@@ -187,6 +236,8 @@ export type CommunityWizardAction =
       type: 'SELECT_CATALOG';
       catalogId: string;
       catalogName: string;
+      catalogAuthor?: string | null;
+      catalogSpdx?: string | null;
       preview?: CommunityPreviewResult | null;
       nowIso?: string;
     }
@@ -197,6 +248,14 @@ export type CommunityWizardAction =
   | { type: 'SET_SUBSCRIPTION_NAME'; name: string; nowIso?: string }
   | { type: 'SET_SUBSCRIPTION_URL'; url: string; nowIso?: string }
   | { type: 'SET_SKIP_SUBSCRIPTION'; skip: boolean; nowIso?: string }
+  | { type: 'SET_ACCESS_MODE'; access: 'token' | 'public'; nowIso?: string }
+  | { type: 'SET_PUBLIC_ACCESS_CONFIRMED'; confirmed: boolean; nowIso?: string }
+  | {
+      type: 'SET_PENDING_TEMPLATE_SLUG';
+      slug: string;
+      expectedCatalogId?: string;
+      nowIso?: string;
+    }
   | {
       type: 'SET_CREATED_TEMPLATE';
       templateId: string;
@@ -206,7 +265,44 @@ export type CommunityWizardAction =
       createdAt?: string;
       nowIso?: string;
     }
+  | {
+      type: 'SET_PENDING_PUBLICATION_SLUG';
+      slug: string;
+      expectedCatalogId?: string;
+      nowIso?: string;
+    }
+  | {
+      type: 'SET_CREATED_PUBLICATION';
+      publicationId: string;
+      publicationSlug?: string | null;
+      publicationAccess?: PublicationAccess | null;
+      slotId?: string | null;
+      slotName?: string | null;
+      expectedCatalogId?: string;
+      nowIso?: string;
+    }
+  | {
+      type: 'SET_SLOT_BINDING_STATUS';
+      status: SlotBindingStatus;
+      slotId?: string | null;
+      slotName?: string | null;
+      expectedCatalogId?: string;
+      nowIso?: string;
+    }
   | { type: 'RESET'; nowIso?: string };
+
+function resetPublicationOperationFields(op: CommunityWizardOperationResult): CommunityWizardOperationResult {
+  return {
+    ...op,
+    publicationId: null,
+    publicationSlug: null,
+    publicationAccess: null,
+    pendingPublicationSlug: null,
+    slotId: null,
+    slotName: null,
+    slotBindingStatus: 'idle',
+  };
+}
 
 export function communityWizardReducer(
   state: CommunityWizardDraft,
@@ -224,11 +320,11 @@ export function communityWizardReducer(
         step: 'bind',
         catalogId: action.catalogId,
         catalogName: action.catalogName,
+        catalogAuthor: action.catalogAuthor ?? (switched ? null : state.catalogAuthor),
+        catalogSpdx: action.catalogSpdx ?? (switched ? null : state.catalogSpdx),
         templateName: nextTemplateName,
         preview: action.preview ?? (switched ? null : state.preview),
-        operationResult: switched
-          ? { templateId: null, templateSlug: null, templateName: null, createdAt: null }
-          : state.operationResult,
+        operationResult: switched ? createEmptyOperationResult() : state.operationResult,
       };
     }
 
@@ -245,8 +341,18 @@ export function communityWizardReducer(
       return { ...state, updatedAt: nowIso, step: action.step };
     }
 
-    case 'SET_TEMPLATE_NAME':
-      return { ...state, updatedAt: nowIso, templateName: action.name };
+    case 'SET_TEMPLATE_NAME': {
+      const nameChanged = action.name !== state.templateName;
+      return {
+        ...state,
+        updatedAt: nowIso,
+        templateName: action.name,
+        operationResult:
+          nameChanged && (state.operationResult.templateId || state.operationResult.pendingTemplateSlug)
+            ? createEmptyOperationResult()
+            : state.operationResult,
+      };
+    }
 
     case 'TOGGLE_CLIENT': {
       const current = dedupeTemplateClients(state.selectedClients);
@@ -254,24 +360,97 @@ export function communityWizardReducer(
       const nextClients = exists
         ? current.filter((id) => id !== action.clientId)
         : dedupeTemplateClients([...current, action.clientId]);
-      return { ...state, updatedAt: nowIso, selectedClients: nextClients };
-    }
-
-    case 'SET_CLIENTS':
+      const clientsChanged =
+        nextClients.length !== current.length || nextClients.some((id, idx) => id !== current[idx]);
       return {
         ...state,
         updatedAt: nowIso,
-        selectedClients: dedupeTemplateClients(action.clients),
+        selectedClients: nextClients,
+        operationResult:
+          clientsChanged && (state.operationResult.publicationId || state.operationResult.pendingPublicationSlug)
+            ? resetPublicationOperationFields(state.operationResult)
+            : state.operationResult,
       };
+    }
+
+    case 'SET_CLIENTS': {
+      const nextClients = dedupeTemplateClients(action.clients);
+      const current = dedupeTemplateClients(state.selectedClients);
+      const clientsChanged =
+        nextClients.length !== current.length || nextClients.some((id, idx) => id !== current[idx]);
+      return {
+        ...state,
+        updatedAt: nowIso,
+        selectedClients: nextClients,
+        operationResult:
+          clientsChanged && (state.operationResult.publicationId || state.operationResult.pendingPublicationSlug)
+            ? resetPublicationOperationFields(state.operationResult)
+            : state.operationResult,
+      };
+    }
 
     case 'SET_SUBSCRIPTION_NAME':
       return { ...state, updatedAt: nowIso, subscriptionName: action.name };
 
-    case 'SET_SUBSCRIPTION_URL':
-      return { ...state, updatedAt: nowIso, subscriptionUrl: action.url };
+    case 'SET_SUBSCRIPTION_URL': {
+      const urlChanged = action.url !== state.subscriptionUrl;
+      return {
+        ...state,
+        updatedAt: nowIso,
+        subscriptionUrl: action.url,
+        operationResult:
+          urlChanged && state.operationResult.slotBindingStatus !== 'idle'
+            ? { ...state.operationResult, slotBindingStatus: 'idle' }
+            : state.operationResult,
+      };
+    }
 
-    case 'SET_SKIP_SUBSCRIPTION':
-      return { ...state, updatedAt: nowIso, skipSubscription: action.skip };
+    case 'SET_SKIP_SUBSCRIPTION': {
+      const skipChanged = action.skip !== state.skipSubscription;
+      return {
+        ...state,
+        updatedAt: nowIso,
+        skipSubscription: action.skip,
+        operationResult:
+          skipChanged && state.operationResult.slotBindingStatus !== 'idle'
+            ? { ...state.operationResult, slotBindingStatus: 'idle' }
+            : state.operationResult,
+      };
+    }
+
+    case 'SET_ACCESS_MODE': {
+      const modeChanged = action.access !== state.accessMode;
+      return {
+        ...state,
+        updatedAt: nowIso,
+        accessMode: action.access,
+        publicAccessConfirmed: modeChanged ? false : state.publicAccessConfirmed,
+        operationResult:
+          modeChanged && (state.operationResult.publicationId || state.operationResult.pendingPublicationSlug)
+            ? resetPublicationOperationFields(state.operationResult)
+            : state.operationResult,
+      };
+    }
+
+    case 'SET_PUBLIC_ACCESS_CONFIRMED':
+      return {
+        ...state,
+        updatedAt: nowIso,
+        publicAccessConfirmed: action.confirmed,
+      };
+
+    case 'SET_PENDING_TEMPLATE_SLUG':
+      if (action.expectedCatalogId && state.catalogId !== action.expectedCatalogId) {
+        return state;
+      }
+      return {
+        ...state,
+        updatedAt: nowIso,
+        operationResult: {
+          ...state.operationResult,
+          pendingTemplateSlug: action.slug,
+        },
+      };
 
     case 'SET_CREATED_TEMPLATE':
       if (action.expectedCatalogId && state.catalogId !== action.expectedCatalogId) {
@@ -281,10 +460,58 @@ export function communityWizardReducer(
         ...state,
         updatedAt: nowIso,
         operationResult: {
+          ...state.operationResult,
           templateId: action.templateId,
-          templateSlug: action.templateSlug ?? null,
+          templateSlug: action.templateSlug ?? state.operationResult.pendingTemplateSlug ?? null,
           templateName: action.templateName ?? (state.templateName.trim() || state.catalogName || null),
-          createdAt: action.createdAt ?? nowIso,
+          pendingTemplateSlug: action.templateSlug ?? state.operationResult.pendingTemplateSlug ?? null,
+          createdAt: action.createdAt ?? state.operationResult.createdAt ?? nowIso,
+        },
+      };
+
+    case 'SET_PENDING_PUBLICATION_SLUG':
+      if (action.expectedCatalogId && state.catalogId !== action.expectedCatalogId) {
+        return state;
+      }
+      return {
+        ...state,
+        updatedAt: nowIso,
+        operationResult: {
+          ...state.operationResult,
+          pendingPublicationSlug: action.slug,
+        },
+      };
+
+    case 'SET_CREATED_PUBLICATION':
+      if (action.expectedCatalogId && state.catalogId !== action.expectedCatalogId) {
+        return state;
+      }
+      return {
+        ...state,
+        updatedAt: nowIso,
+        operationResult: {
+          ...state.operationResult,
+          publicationId: action.publicationId,
+          publicationSlug: action.publicationSlug ?? state.operationResult.pendingPublicationSlug ?? null,
+          publicationAccess: action.publicationAccess ?? null,
+          pendingPublicationSlug: action.publicationSlug ?? state.operationResult.pendingPublicationSlug ?? null,
+          slotId: action.slotId !== undefined ? action.slotId : state.operationResult.slotId,
+          slotName: action.slotName !== undefined ? action.slotName : state.operationResult.slotName,
+        },
+      };
+
+    case 'SET_SLOT_BINDING_STATUS':
+      if (action.expectedCatalogId && state.catalogId !== action.expectedCatalogId) {
+        return state;
+      }
+      return {
+        ...state,
+        updatedAt: nowIso,
+        operationResult: {
+          ...state.operationResult,
+          slotBindingStatus: action.status,
+          slotId: action.slotId !== undefined ? action.slotId : state.operationResult.slotId,
+          slotName: action.slotName !== undefined ? action.slotName : state.operationResult.slotName,
         },
       };
 
@@ -305,13 +532,33 @@ function resolveSessionStorage(explicitStorage?: StorageLike | null): StorageLik
 
 function sanitizeOperationResult(raw: unknown): CommunityWizardOperationResult {
   if (!raw || typeof raw !== 'object') {
-    return { templateId: null, templateSlug: null, templateName: null, createdAt: null };
+    return createEmptyOperationResult();
   }
   const obj = raw as Record<string, unknown>;
+  const rawAccess =
+    typeof obj.publicationAccess === 'string' && VALID_ACCESS_SET.has(obj.publicationAccess)
+      ? (obj.publicationAccess as PublicationAccess)
+      : null;
+  const rawSlotStatus =
+    typeof obj.slotBindingStatus === 'string' && VALID_SLOT_STATUS_SET.has(obj.slotBindingStatus)
+      ? (obj.slotBindingStatus as SlotBindingStatus)
+      : 'idle';
   return {
     templateId: typeof obj.templateId === 'string' && obj.templateId.trim() ? obj.templateId : null,
     templateSlug: typeof obj.templateSlug === 'string' && obj.templateSlug.trim() ? obj.templateSlug : null,
     templateName: typeof obj.templateName === 'string' && obj.templateName.trim() ? obj.templateName : null,
+    pendingTemplateSlug:
+      typeof obj.pendingTemplateSlug === 'string' && obj.pendingTemplateSlug.trim() ? obj.pendingTemplateSlug : null,
+    publicationId: typeof obj.publicationId === 'string' && obj.publicationId.trim() ? obj.publicationId : null,
+    publicationSlug: typeof obj.publicationSlug === 'string' && obj.publicationSlug.trim() ? obj.publicationSlug : null,
+    publicationAccess: rawAccess,
+    pendingPublicationSlug:
+      typeof obj.pendingPublicationSlug === 'string' && obj.pendingPublicationSlug.trim()
+        ? obj.pendingPublicationSlug
+        : null,
+    slotId: typeof obj.slotId === 'string' && obj.slotId.trim() ? obj.slotId : null,
+    slotName: typeof obj.slotName === 'string' && obj.slotName.trim() ? obj.slotName : null,
+    slotBindingStatus: rawSlotStatus,
     createdAt: typeof obj.createdAt === 'string' && obj.createdAt.trim() ? obj.createdAt : null,
   };
 }
@@ -435,11 +682,15 @@ export function parseCommunityWizardDraft(
     step: initialStep,
     catalogId,
     catalogName: typeof obj.catalogName === 'string' ? obj.catalogName : null,
+    catalogAuthor: typeof obj.catalogAuthor === 'string' ? obj.catalogAuthor : null,
+    catalogSpdx: typeof obj.catalogSpdx === 'string' ? obj.catalogSpdx : null,
     templateName: typeof obj.templateName === 'string' ? obj.templateName : '',
     selectedClients,
     subscriptionName: typeof obj.subscriptionName === 'string' ? obj.subscriptionName : '',
     subscriptionUrl: typeof obj.subscriptionUrl === 'string' ? obj.subscriptionUrl : '',
     skipSubscription: typeof obj.skipSubscription === 'boolean' ? obj.skipSubscription : false,
+    accessMode: obj.accessMode === 'public' ? 'public' : 'token',
+    publicAccessConfirmed: typeof obj.publicAccessConfirmed === 'boolean' ? obj.publicAccessConfirmed : false,
     preview: sanitizePreview(obj.preview),
     operationResult: sanitizeOperationResult(obj.operationResult),
   };
@@ -524,4 +775,115 @@ export function clearCommunityWizardDraft(options?: Omit<DraftStorageOptions, 'n
 export function clearMemoryDraftFallbackForTests(): void {
   memoryDraftFallback.clear();
   memoryFallbackAuthoritativeKeys.clear();
+}
+
+export function parseCommunityWizardCompletedResult(
+  rawJson: string | null | undefined,
+  options?: ParseDraftOptions,
+): CommunityWizardCompletedResult | null {
+  if (!rawJson || typeof rawJson !== 'string') return null;
+  const nowMs = options?.nowMs ?? Date.now();
+  const ttlMs = options?.ttlMs ?? DEFAULT_COMMUNITY_WIZARD_DRAFT_TTL_MS;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return null;
+  }
+  if (!isPlainRecord(parsed) || parsed.schemaVersion !== COMMUNITY_WIZARD_DRAFT_SCHEMA_VERSION) {
+    return null;
+  }
+  if (typeof parsed.completedAt !== 'string') return null;
+  const completedMs = Date.parse(parsed.completedAt);
+  if (Number.isNaN(completedMs) || nowMs - completedMs > ttlMs || completedMs - nowMs > 60_000) {
+    return null;
+  }
+  if (typeof parsed.publicationId !== 'string' || !parsed.publicationId.trim()) return null;
+  if (typeof parsed.templateId !== 'string' || !parsed.templateId.trim()) return null;
+
+  const slotBindingStatus =
+    typeof parsed.slotBindingStatus === 'string' && VALID_SLOT_STATUS_SET.has(parsed.slotBindingStatus)
+      ? (parsed.slotBindingStatus as SlotBindingStatus)
+      : 'idle';
+
+  return {
+    schemaVersion: COMMUNITY_WIZARD_DRAFT_SCHEMA_VERSION,
+    completedAt: parsed.completedAt,
+    publicationId: parsed.publicationId,
+    templateId: parsed.templateId,
+    templateName: typeof parsed.templateName === 'string' ? parsed.templateName : '',
+    catalogId: typeof parsed.catalogId === 'string' ? parsed.catalogId : null,
+    catalogName: typeof parsed.catalogName === 'string' ? parsed.catalogName : null,
+    catalogAuthor: typeof parsed.catalogAuthor === 'string' ? parsed.catalogAuthor : null,
+    catalogSpdx: typeof parsed.catalogSpdx === 'string' ? parsed.catalogSpdx : null,
+    slotBindingStatus,
+    boundSlotName: typeof parsed.boundSlotName === 'string' ? parsed.boundSlotName : null,
+    subscriptionName: typeof parsed.subscriptionName === 'string' ? parsed.subscriptionName : '',
+  };
+}
+
+export function loadCommunityWizardCompletedResult(
+  options?: DraftStorageOptions,
+): CommunityWizardCompletedResult | null {
+  const resultKey = options?.draftKey ?? DEFAULT_COMMUNITY_WIZARD_RESULT_KEY;
+  const storage = resolveSessionStorage(options?.storage);
+
+  let raw: string | null;
+  if (memoryFallbackAuthoritativeKeys.has(resultKey)) {
+    raw = memoryDraftFallback.get(resultKey) ?? null;
+  } else if (storage) {
+    try {
+      raw = storage.getItem(resultKey);
+    } catch {
+      raw = memoryDraftFallback.get(resultKey) ?? null;
+    }
+  } else {
+    raw = memoryDraftFallback.get(resultKey) ?? null;
+  }
+
+  return parseCommunityWizardCompletedResult(raw, options);
+}
+
+export function saveCommunityWizardCompletedResult(
+  result: CommunityWizardCompletedResult,
+  options?: Omit<DraftStorageOptions, 'nowMs' | 'ttlMs'>,
+): { persistedTo: 'sessionStorage' | 'memory' } {
+  const resultKey = options?.draftKey ?? DEFAULT_COMMUNITY_WIZARD_RESULT_KEY;
+  const storage = resolveSessionStorage(options?.storage);
+  // Explicitly pick only secret-free fields so subscription URLs can never leak into result storage.
+  const sanitized: CommunityWizardCompletedResult = {
+    schemaVersion: COMMUNITY_WIZARD_DRAFT_SCHEMA_VERSION,
+    completedAt: result.completedAt,
+    publicationId: result.publicationId,
+    templateId: result.templateId,
+    templateName: result.templateName,
+    catalogId: result.catalogId,
+    catalogName: result.catalogName,
+    catalogAuthor: result.catalogAuthor,
+    catalogSpdx: result.catalogSpdx,
+    slotBindingStatus: result.slotBindingStatus,
+    boundSlotName: result.boundSlotName,
+    subscriptionName: result.subscriptionName,
+  };
+  const serialized = JSON.stringify(sanitized);
+  memoryDraftFallback.set(resultKey, serialized);
+
+  if (storage) {
+    try {
+      storage.setItem(resultKey, serialized);
+      memoryFallbackAuthoritativeKeys.delete(resultKey);
+      return { persistedTo: 'sessionStorage' };
+    } catch {
+      memoryFallbackAuthoritativeKeys.add(resultKey);
+      return { persistedTo: 'memory' };
+    }
+  }
+  memoryFallbackAuthoritativeKeys.add(resultKey);
+  return { persistedTo: 'memory' };
+}
+
+export function clearCommunityWizardCompletedResult(options?: Omit<DraftStorageOptions, 'nowMs' | 'ttlMs'>): void {
+  const resultKey = options?.draftKey ?? DEFAULT_COMMUNITY_WIZARD_RESULT_KEY;
+  clearCommunityWizardDraft({ draftKey: resultKey, storage: options?.storage });
 }

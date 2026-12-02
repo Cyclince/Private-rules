@@ -1,8 +1,6 @@
 import { Check, Copy, Smartphone } from 'lucide-react';
-import type {
-  QuickCreatePublicationLink,
-  QuickCreateTemplateResult,
-} from '../../../application/templates/quick-create';
+import type { QuickCreatePublicationLink } from '../../../application/templates/quick-create';
+import type { PublicationAccess } from '../../../shared/schemas/publication';
 import { getApp, type AppDefinition } from '../../../shared/apps';
 import type { TemplateClientId } from '../../../shared/clients';
 import { useI18n, type MessageKey } from '../../i18n';
@@ -32,14 +30,18 @@ function clientGuideKey(client: TemplateClientId): MessageKey {
   }
 }
 
-function fallbackIconApp(pub: QuickCreatePublicationLink): Pick<AppDefinition, 'id' | 'name'> {
+export type WizardDoneLinkItem = Omit<QuickCreatePublicationLink, 'access'> & {
+  access: PublicationAccess;
+};
+
+function fallbackIconApp(pub: WizardDoneLinkItem): Pick<AppDefinition, 'id' | 'name'> {
   return {
     id: pub.client,
     name: pub.clientLabel,
   };
 }
 
-function isApplePublication(pub: QuickCreatePublicationLink): boolean {
+function isApplePublication(pub: WizardDoneLinkItem): boolean {
   return (
     pub.client === 'shadowrocket' ||
     pub.client === 'stash' ||
@@ -53,7 +55,7 @@ type DoneCardEntry = {
   key: string;
   title: string;
   app: AppDefinition | null;
-  pub: QuickCreatePublicationLink;
+  pub: WizardDoneLinkItem;
   isFirstForClient: boolean;
   isAppleFamily: boolean;
 };
@@ -67,7 +69,7 @@ export function WizardDoneLinks({
   selectedAppIds,
   subscriptionNames,
 }: {
-  publications: QuickCreateTemplateResult['publications'];
+  publications: readonly WizardDoneLinkItem[];
   name: string;
   copiedKey: string | null;
   onCopy: (id: string, url: string) => void;
