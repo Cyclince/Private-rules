@@ -5,8 +5,8 @@ import { Button } from '../components/ui/button';
 import { loadPageTranslations, useI18n } from '../i18n';
 import { requireAuthBeforeLoad } from '../lib/auth-guard';
 
-const CommunityTemplatePlaza = lazy(() =>
-  import('../components/templates/CommunityTemplatePlaza').then((m) => ({ default: m.CommunityTemplatePlaza })),
+const CommunityTemplateWizard = lazy(() =>
+  import('../components/templates/CommunityTemplateWizard').then((m) => ({ default: m.CommunityTemplateWizard })),
 );
 
 const QuickCreateWizard = lazy(() =>
@@ -39,7 +39,7 @@ function NewTemplateWizardPage() {
             </div>
           }
         >
-          <CommunityTemplatePlaza />
+          <CommunityTemplateWizard />
         </Suspense>
       </div>
 

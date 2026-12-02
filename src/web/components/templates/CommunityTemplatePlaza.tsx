@@ -75,7 +75,11 @@ function modeLabelKey(mode: TemplateGroupMode): MessageKey {
   return mode === 'fallback' ? 'communityPlaza.mode.fallback' : 'communityPlaza.mode.select';
 }
 
-export function CommunityTemplatePlaza() {
+export type CommunityTemplatePlazaProps = {
+  onSelect?: (selection: CommunityPlazaSelection) => void;
+};
+
+export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps = {}) {
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const navigate = useNavigate();
@@ -147,6 +151,10 @@ export function CommunityTemplatePlaza() {
     const next = selectCommunityEntry(entry, previewById[entry.id]);
     if (!next) return;
     setCreateError(null);
+    if (onSelect) {
+      onSelect(next);
+      return;
+    }
     setSelection(next);
   };
 

@@ -168,15 +168,26 @@ test.describe('C3a1 Community Template Plaza & First-Run Redirect Removal', () =
     await expect(page.getByTestId('plaza-preview-ruleset-count')).toHaveText('8');
     expect(previewCalls).toBe(1);
 
-    // Select entry and verify catalogId & back-to-plaza flow
+    // Select entry -> enters wizard Step 2 (bind) -> back-to-plaza flow
     await page.getByTestId('plaza-select-btn-acl4ssr-online-mini').click();
-    await expect(page.getByTestId('plaza-selected-summary')).toHaveAttribute('data-catalog-id', 'acl4ssr-online-mini');
-    await page.getByTestId('plaza-selected-back-btn').click();
+    await expect(page.getByTestId('community-wizard-step-bind')).toBeVisible();
+    await expect(page.getByTestId('community-wizard-selected-starter')).toHaveAttribute(
+      'data-catalog-id',
+      'acl4ssr-online-mini',
+    );
+    await page.getByTestId('community-wizard-back-to-start-btn').click();
     await expect(page.getByTestId('plaza-catalog-grid')).toBeVisible();
 
-    // Re-select and create template -> redirects to /admin/templates/$id
+    // Re-select -> proceed to Step 3 -> create template -> open template editor /admin/templates/$id
     await page.getByTestId('plaza-select-btn-acl4ssr-online-mini').click();
-    await page.getByTestId('plaza-create-from-community-btn').click();
+    await page.getByTestId('community-wizard-bind-next-btn').click();
+    await expect(page.getByTestId('community-wizard-step-confirm')).toBeVisible();
+    await page.getByTestId('community-wizard-create-btn').click();
+    await expect(page.getByTestId('community-wizard-created-banner')).toHaveAttribute(
+      'data-template-id',
+      'tpl-community-mock',
+    );
+    await page.getByTestId('community-wizard-open-template-link').click();
     await expect(page).toHaveURL(/\/admin\/templates\/tpl-community-mock/);
     expect(createCalls).toBe(1);
     expect(externalFetchDetected).toBe(false);

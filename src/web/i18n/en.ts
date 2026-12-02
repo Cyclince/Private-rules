@@ -2576,4 +2576,59 @@ export const en: Messages = {
   'communityPlaza.officialStarterTitle': 'Official minimal starter',
   'communityPlaza.officialStarterDesc': 'Expand to use the legacy three-tier quick-create wizard',
   'communityPlaza.backToCommunityPlazaBtn': 'Back to Community Plaza',
+
+  // C3a2a community three-step wizard
+  'communityWizard.title': 'Community Template 3-Step Wizard',
+  'communityWizard.stepCounter': 'Step {current} of {total}',
+  'communityWizard.step.start': 'Starter',
+  'communityWizard.step.bind': 'Clients & Sub',
+  'communityWizard.step.confirm': 'Confirm',
+  'communityWizard.bindTitle': 'Choose target clients & optional subscription',
+  'communityWizard.bindDesc':
+    'Every change is persisted immediately to your browser session draft so refreshing or going back keeps your progress.',
+  'communityWizard.templateNameLabel': 'Template name',
+  'communityWizard.templateNamePlaceholder': 'Enter a template name',
+  'communityWizard.clientsLabel': 'Target clients (7 kernels, select at least 1)',
+  'communityWizard.clientsHint': 'Grouped by node access model (Class A / B / C); multiple selection supported.',
+  'communityWizard.accessClassBadge.A': 'Class A · Provider ref',
+  'communityWizard.accessClassBadge.B': 'Class B · Embedded nodes',
+  'communityWizard.accessClassBadge.C': 'Class C · Client-managed',
+  'communityWizard.accessClass.A': 'Client core fetches the subscription nodes directly by reference.',
+  'communityWizard.accessClass.B': 'Server parses the subscription and embeds node snapshots into the config.',
+  'communityWizard.accessClass.C':
+    'Client manages its own node subscriptions; config never overwrites client nodes or pushes nodes to the client.',
+  'communityWizard.classCNoOverwriteNotice':
+    'Class C client selected (Loon / Quantumult X / Shadowrocket): clients manage their own node subscriptions. Generated configs will not overwrite client nodes or push nodes to the client.',
+  'communityWizard.subSectionTitle': 'Airport subscription (optional)',
+  'communityWizard.subSectionDesc':
+    'Stage a subscription name and URL for upcoming publication binding, or skip for now.',
+  'communityWizard.skipSubLabel': 'Skip subscription for now',
+  'communityWizard.subNameLabel': 'Subscription name',
+  'communityWizard.subNamePlaceholder': 'e.g. Primary Airport',
+  'communityWizard.subUrlLabel': 'Subscription URL (HTTP/HTTPS)',
+  'communityWizard.subUrlBrowserValidationNote':
+    'Browser form validation only (HTTP/HTTPS, no embedded credentials or obvious private hosts); server-side SSRF checks still apply.',
+  'communityWizard.subUrlErrorFormat': 'Please enter a valid HTTP or HTTPS subscription URL.',
+  'communityWizard.subUrlErrorCredentials': 'Subscription URLs must not embed usernames or passwords.',
+  'communityWizard.subUrlErrorPrivateHost':
+    'Subscription URLs must not target localhost or obvious private/reserved hosts.',
+  'communityWizard.clientRequiredError': 'Select at least one target client before continuing.',
+  'communityWizard.confirmTitle': 'Confirm & create template summary',
+  'communityWizard.confirmDesc':
+    'Review your starter, target clients, and subscription status before creating the template.',
+  'communityWizard.summaryStarterLabel': 'Community starter',
+  'communityWizard.summaryNameLabel': 'Template name',
+  'communityWizard.summaryClientsLabel': 'Selected clients',
+  'communityWizard.summarySubLabel': 'Subscription status',
+  'communityWizard.summarySubSkipped': 'Skipped (no subscription staged)',
+  'communityWizard.summarySubStaged': 'Staged in draft (pending binding; not written to public template metadata)',
+  'communityWizard.c3a2bPendingNotice':
+    'Publication creation, subscription binding, and client delivery links are pending C3a2b wiring. This step creates the editable template only and keeps your draft for idempotent continuation.',
+  'communityWizard.createdToast': 'Template created and recorded in wizard draft',
+  'communityWizard.createdRecordedNotice':
+    'Template (ID: {id}) has been created and recorded in this draft; refreshing will not create a duplicate.',
+  'communityWizard.startNewDraftBtn': 'Clear draft & start new',
+  'communityWizard.openTemplateBtn': 'Open template editor',
+  'communityWizard.backToEditBtn': 'Back to edit',
+  'communityWizard.createTemplateBtn': 'Create template & fine-tune',
 };
