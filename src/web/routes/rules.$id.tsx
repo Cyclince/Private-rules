@@ -539,8 +539,18 @@ function RuleDetailPage() {
       readApiJson<{ results: Array<{ ok: boolean; error?: string }> }>(
         await api.api.rulesets[':id'].sync.$post({ param: { id } }),
       ),
-    onSuccess: async () => {
+    onSuccess: async (payload) => {
       await invalidateRulesets(queryClient, id);
+      const failed = payload.results.filter((result) => !result.ok);
+      if (failed.length > 0) {
+        // A partial or total failure must not read as a successful sync.
+        notify({
+          title: t('ruleDetail.upstreamSyncFailedToast'),
+          description: `${failed.length}/${payload.results.length} · ${failed[0]?.error?.trim() || t('ruleDetail.syncFailureNoReason')}`,
+          variant: 'danger',
+        });
+        return;
+      }
       notify({ title: t('ruleDetail.upstreamSyncedToast'), variant: 'success' });
     },
     onError: (error) => {
@@ -635,7 +645,11 @@ function RuleDetailPage() {
       await invalidateRulesets(queryClient, id);
       const outcome = payload.result ?? payload.results?.[0];
       if (outcome && !outcome.ok) {
-        notify({ title: outcome.error || t('sources.statusError'), variant: 'danger' });
+        notify({
+          title: t('sources.syncFailedTitle'),
+          description: outcome.error?.trim() || t('ruleDetail.syncFailureNoReason'),
+          variant: 'danger',
+        });
       } else {
         notify({ title: t('sources.synced'), variant: 'success' });
       }
@@ -1196,6 +1210,11 @@ function RuleDetailPage() {
                     ? `${origCount.toLocaleString()} → ${count.toLocaleString()} ${t('ruleDetail.rulesCountUnit')}`
                     : `${count.toLocaleString()} ${t('ruleDetail.rulesCountUnit')}`;
                 const syncedTime = formatSyncTimestamp(source.lastSyncedAt);
+                const syncFailed = source.lastStatus === 'error';
+                // `last_synced_at` is written for failed attempts too: on failure the shown time is
+                // the last attempt, never "last synced", so a failed try cannot look like a success.
+                const timeLabel = t(syncFailed ? 'ruleDetail.lastAttemptLabel' : 'ruleDetail.lastSyncedLabel');
+                const syncFailureReason = source.lastError?.trim() || t('ruleDetail.syncFailureNoReason');
                 const statusDotClass =
                   source.lastStatus === 'success'
                     ? 'bg-success'
@@ -1230,17 +1249,25 @@ function RuleDetailPage() {
                         <div className="mt-1 break-all font-mono text-xs text-text-muted">{targetText}</div>
                       ) : null}
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-text-muted">
-                        <span data-testid={`source-count-${source.id}`}>{countText}</span>
-                        <span>·</span>
-                        <span>
-                          {syncedTime
-                            ? `${t('ruleDetail.lastSyncedLabel')} ${syncedTime}`
-                            : t('ruleDetail.neverSynced')}
+                        {syncFailed ? (
+                          <Badge variant="danger" data-testid={`source-status-${source.id}`}>
+                            {t('ruleDetail.syncFailedBadge')}
+                          </Badge>
+                        ) : null}
+                        {syncFailed && count === 0 ? null : (
+                          <>
+                            <span data-testid={`source-count-${source.id}`}>{countText}</span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        )}
+                        <span data-testid={`source-sync-time-${source.id}`}>
+                          {syncedTime ? `${timeLabel} ${syncedTime}` : t('ruleDetail.neverSynced')}
                         </span>
                       </div>
-                      {source.lastStatus === 'error' && source.lastError ? (
+                      {syncFailed ? (
                         <p className="mt-1.5 break-words text-xs text-danger" data-testid={`source-error-${source.id}`}>
-                          {source.lastError}
+                          <span className="font-medium">{t('ruleDetail.syncFailureReasonLabel')}</span>{' '}
+                          <span>{syncFailureReason}</span>
                         </p>
                       ) : null}
                     </div>

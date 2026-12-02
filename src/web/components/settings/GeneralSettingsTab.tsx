@@ -74,6 +74,9 @@ const GEO_URL_FIELDS = [
 
 type GeoCheck = { key: string; url: string; ok: boolean; status?: number; error?: string };
 
+/** Summary of the last manual icon-pack refresh, kept so a failure stays visible after the toast. */
+type IconRefreshNotice = { attemptedAt: string; ok: number; total: number; reason?: string };
+
 function formatTime(iso?: string | null): string {
   if (!iso) return '-';
   const parsed = Date.parse(iso);
@@ -102,6 +105,7 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
   const [packPriority, setPackPriority] = useState<string[]>([]);
   const [disabledPacks, setDisabledPacks] = useState<string[]>([]);
   const [geoChecks, setGeoChecks] = useState<GeoCheck[]>([]);
+  const [iconRefreshNotice, setIconRefreshNotice] = useState<IconRefreshNotice | null>(null);
 
   const settingsForm = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsFormSchema),
@@ -245,13 +249,31 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
 
   const refreshIconPacksMutation = useMutation({
     mutationFn: async () =>
-      readApiJson<{ results: Array<{ ok: boolean; count: number }> }>(await api.api['icon-packs'].refresh.$post()),
+      readApiJson<{
+        results: Array<{ ok: boolean; count: number; error?: string }>;
+        attemptedAt?: string;
+      }>(await api.api['icon-packs'].refresh.$post()),
     onSuccess: async (payload) => {
       await invalidateSettings(queryClient);
-      const okCount = payload.results.filter((item) => item.ok).length;
+      const total = payload.results.length;
+      const failures = payload.results.filter((item) => !item.ok);
+      const okCount = total - failures.length;
+      const attemptedAt = payload.attemptedAt ?? new Date().toISOString();
+      if (failures.length > 0) {
+        // A failed refresh must never read as success, and "last refreshed" (success only) stays put.
+        const reason = failures[0]?.error?.trim() || undefined;
+        setIconRefreshNotice({ attemptedAt, ok: okCount, total, reason });
+        notify({
+          title: t('settings.iconPackRefreshFailed'),
+          description: `${okCount}/${total}${reason ? ` · ${reason}` : ''}`,
+          variant: 'danger',
+        });
+        return;
+      }
+      setIconRefreshNotice(null);
       notify({
         title: t('settings.iconPackRefreshed'),
-        description: `${okCount}/${payload.results.length}`,
+        description: `${okCount}/${total}`,
         variant: 'success',
       });
     },
@@ -667,8 +689,16 @@ export function GeneralSettingsTab({ inTelegram }: GeneralSettingsTabProps) {
                     </Button>
                     <span>
                       {t('settings.iconPackLastUpdated')}:{' '}
-                      {formatTime(settingsQuery.data?.settings.iconPackLastUpdatedAt)}
+                      {formatTime(settingsQuery.data?.settings.iconPackLastUpdatedAt)}{' '}
+                      <span className="text-[11px] text-text-muted/80">({t('settings.iconPackLastUpdatedHint')})</span>
                     </span>
+                    {iconRefreshNotice ? (
+                      <span className="break-all text-danger" data-testid="settings-icon-pack-refresh-notice">
+                        {t('settings.iconPackLastAttemptFailed')}: {formatTime(iconRefreshNotice.attemptedAt)} ·{' '}
+                        {iconRefreshNotice.ok}/{iconRefreshNotice.total}
+                        {iconRefreshNotice.reason ? ` · ${iconRefreshNotice.reason}` : ''}
+                      </span>
+                    ) : null}
                   </>
                 ) : null}
               </div>

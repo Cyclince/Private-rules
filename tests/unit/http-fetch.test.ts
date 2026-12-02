@@ -23,7 +23,6 @@ describe('unified SSRF-safe HTTP client', () => {
     '172.16.0.1',
     '172.31.255.254',
     '192.168.1.1',
-    '198.18.0.1',
     '224.0.0.1',
     '240.0.0.1',
     '::',
@@ -40,12 +39,28 @@ describe('unified SSRF-safe HTTP client', () => {
     expect(isBlockedIpAddress(ip)).toBe(true);
   });
 
+  // fake-ip deployments (OpenClash / mihomo) resolve every domain into 198.18.0.0/15, so the range
+  // must stay connectable while every other private/reserved range keeps blocking (see above).
+  it.each(['198.18.0.1', '198.18.255.254', '198.19.0.1', '::ffff:198.18.0.1'])('allows fake-ip range IP %s', (ip) => {
+    expect(isBlockedIpAddress(ip)).toBe(false);
+  });
+
+  it('keeps the neighbours of the fake-ip range public', () => {
+    expect(isBlockedIpAddress('198.17.255.255')).toBe(false);
+    expect(isBlockedIpAddress('198.20.0.1')).toBe(false);
+  });
+
   it.each(['1.1.1.1', '8.8.8.8', '93.184.216.34', '2606:4700:4700::1111', '::ffff:1.1.1.1'])(
     'allows public IP %s',
     (ip) => {
       expect(isBlockedIpAddress(ip)).toBe(false);
     },
   );
+
+  it('accepts a literal fake-ip URL so proxy-mediated answers stay usable', () => {
+    expect(validateRemoteSourceUrl('http://198.18.0.7/rules.list')).toBe('http://198.18.0.7/rules.list');
+    expect(() => validateRemoteSourceUrl('http://169.254.169.254/rules.list')).toThrow();
+  });
 
   it.each([
     'http://localhost/rules',
@@ -70,6 +85,46 @@ describe('unified SSRF-safe HTTP client', () => {
     for (const resolved of [['127.0.0.1'], ['10.20.30.40'], ['::1'], ['fd00::1'], ['1.1.1.1', '169.254.169.254']]) {
       await expect(
         safeFetch('https://rebind.example.com/rules.list', {
+          fetchImpl: stubFetch,
+          resolveDns: async () => resolved,
+        }),
+      ).rejects.toThrow('SSRF');
+    }
+    expect(fetchCalled).toBe(false);
+  });
+
+  it('fetches hostnames that a fake-ip resolver answers inside 198.18.0.0/15', async () => {
+    const calledUrls: string[] = [];
+    const stubFetch: typeof fetch = async (input) => {
+      calledUrls.push(String(input));
+      return new Response('DOMAIN-SUFFIX,example.com', { status: 200 });
+    };
+
+    for (const resolved of [['198.18.0.1'], ['198.18.12.34'], ['198.19.3.4'], ['1.1.1.1', '198.18.0.9']]) {
+      const result = await safeFetchText('https://rules.example.com/rules.list', {
+        fetchImpl: stubFetch,
+        resolveDns: async () => resolved,
+      });
+      expect(result.text).toBe('DOMAIN-SUFFIX,example.com');
+    }
+    expect(calledUrls).toEqual(Array.from({ length: 4 }, () => 'https://rules.example.com/rules.list'));
+  });
+
+  it('still rejects a fake-ip answer mixed with any private address', async () => {
+    let fetchCalled = false;
+    const stubFetch: typeof fetch = async () => {
+      fetchCalled = true;
+      return new Response('ok');
+    };
+
+    for (const resolved of [
+      ['198.18.0.1', '10.0.0.1'],
+      ['198.18.0.1', '169.254.169.254'],
+      ['198.19.0.5', '::ffff:127.0.0.1'],
+      ['198.18.0.1', 'fd00::1'],
+    ]) {
+      await expect(
+        safeFetch('https://mixed.example.com/rules.list', {
           fetchImpl: stubFetch,
           resolveDns: async () => resolved,
         }),

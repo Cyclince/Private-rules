@@ -24,6 +24,17 @@ export const PRESET_ICON_PACK_URLS = [QURE_ICON_PACK_SOURCE_URL, LIGE_ICON_PACK_
 export type CachedPackIcon = { name: string; url: string };
 export type IconPackRefreshResult = { url: string; ok: boolean; count: number; error?: string; updatedAt: string };
 
+export type IconPackRefreshOutcome = {
+  skipped: boolean;
+  results: IconPackRefreshResult[];
+  /** Timestamp of the last refresh in which *every* pack succeeded (never a failed attempt). */
+  updatedAt?: string;
+  /** Moment this run started, so the UI can tell "last attempt" from "last success". */
+  attemptedAt: string;
+  okCount: number;
+  failedCount: number;
+};
+
 export async function getSettings(env: Env): Promise<RuleSettings> {
   return createRepositories(env.DB).settings.getAll();
 }
@@ -116,8 +127,7 @@ function safeError(cause: unknown): string {
   return redactString(cause instanceof Error ? cause.message : '图标包更新失败').slice(0, 300);
 }
 
-async function refreshOne(env: Env, rawUrl: string): Promise<IconPackRefreshResult> {
-  const updatedAt = new Date().toISOString();
+async function refreshOne(env: Env, rawUrl: string, updatedAt: string): Promise<IconPackRefreshResult> {
   const { iconPacks } = createRepositories(env.DB);
   try {
     const response = await safeFetchText(rawUrl, {
@@ -136,25 +146,57 @@ async function refreshOne(env: Env, rawUrl: string): Promise<IconPackRefreshResu
   }
 }
 
-export async function refreshIconPacks(env: Env, force = false, currentTime = Date.now()) {
+export async function refreshIconPacks(
+  env: Env,
+  force = false,
+  currentTime = Date.now(),
+): Promise<IconPackRefreshOutcome> {
   const settings = await getSettings(env);
+  const attemptedAt = new Date(currentTime).toISOString();
+  const intervalMs = settings.iconPackUpdateIntervalHours * 3_600_000;
   const lastUpdated = Date.parse(settings.iconPackLastUpdatedAt || '');
-  const due =
-    !Number.isFinite(lastUpdated) || currentTime - lastUpdated >= settings.iconPackUpdateIntervalHours * 3_600_000;
+  const due = !Number.isFinite(lastUpdated) || currentTime - lastUpdated >= intervalMs;
   if (!force && (!settings.iconPackAutoUpdate || !due)) {
     return {
       skipped: true,
       results: [] as IconPackRefreshResult[],
       updatedAt: settings.iconPackLastUpdatedAt,
+      attemptedAt,
+      okCount: 0,
+      failedCount: 0,
     };
   }
+  const { iconPacks } = createRepositories(env.DB);
   // Disabled packs are not refreshed; custom URLs that duplicate a preset fold into it.
   const urls = listIconPackSourceUrls(settings);
   const results: IconPackRefreshResult[] = [];
-  for (const url of urls) results.push(await refreshOne(env, url));
-  const updatedAt = new Date(currentTime).toISOString();
-  await saveSettings(env, { iconPackLastUpdatedAt: updatedAt });
-  return { skipped: false, results, updatedAt };
+  let deferredCount = 0;
+  for (const url of urls) {
+    // A failed run no longer advances the timestamp, so the automatic path decides per pack to avoid
+    // hammering a broken (or a freshly refreshed) source on every scheduler tick.
+    if (!force) {
+      const cached = await iconPacks.findByUrl(url);
+      const lastAttempt = Date.parse(cached?.updatedAt ?? '');
+      if (cached && Number.isFinite(lastAttempt) && currentTime - lastAttempt < intervalMs) {
+        deferredCount += 1;
+        continue;
+      }
+    }
+    results.push(await refreshOne(env, url, attemptedAt));
+  }
+  const failedResults = results.filter((result) => !result.ok);
+  const allOk = urls.length > 0 && failedResults.length === 0 && deferredCount === 0;
+  // Only a fully successful run moves the "last refreshed" marker, so a failure cannot masquerade
+  // as a fresh cache; automatic runs keep retrying until then (with the per-pack backoff above).
+  if (allOk) await saveSettings(env, { iconPackLastUpdatedAt: attemptedAt });
+  return {
+    skipped: false,
+    results,
+    updatedAt: allOk ? attemptedAt : settings.iconPackLastUpdatedAt,
+    attemptedAt,
+    okCount: results.length - failedResults.length,
+    failedCount: failedResults.length,
+  };
 }
 
 export async function getCachedIconPack(env: Env, rawUrl: string) {
@@ -168,7 +210,7 @@ export async function getCachedIconPack(env: Env, rawUrl: string) {
   const { iconPacks } = createRepositories(env.DB);
   let row = await iconPacks.findByUrl(rawUrl);
   if (!row?.payload) {
-    await refreshOne(env, rawUrl);
+    await refreshOne(env, rawUrl, new Date().toISOString());
     row = await iconPacks.findByUrl(rawUrl);
   }
   if (!row?.payload) throw new AppError('UPSTREAM_FAILED', row?.lastError || '图标包尚未成功更新。');

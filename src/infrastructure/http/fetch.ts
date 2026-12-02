@@ -33,6 +33,14 @@ function parseIpv4(hostname: string): number[] | null {
   return parsed;
 }
 
+/**
+ * Blocks loopback, RFC 1918, CGNAT, link-local, multicast and reserved IPv4 space.
+ *
+ * 198.18.0.0/15 (the benchmarking range) is intentionally absent: in a fake-ip deployment
+ * (OpenClash / mihomo) every domain resolves into that range, so treating it as private would
+ * reject every DNS-validated remote fetch on such a LAN. Traffic for the range can only reach the
+ * local fake-ip stack, not an arbitrary host.
+ */
 function isBlockedIpv4Octets(octets: number[]): boolean {
   const [a, b, c] = octets;
   return (
@@ -44,7 +52,6 @@ function isBlockedIpv4Octets(octets: number[]): boolean {
     (a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12 (RFC 1918)
     (a === 192 && b === 0 && c === 0) || // 192.0.0.0/24 (IETF protocol assignments)
     (a === 192 && b === 168) || // 192.168.0.0/16 (RFC 1918)
-    (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 (benchmarking)
     a >= 224 // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
   );
 }
@@ -91,7 +98,8 @@ function ipv4OctetsFromBigInt(value: bigint): number[] {
 
 /**
  * Returns true if `ip` is a loopback, private, link-local, CGNAT, multicast,
- * unspecified, or IPv4-mapped/NAT64-embedded private address.
+ * unspecified, or IPv4-mapped/NAT64-embedded private address. The fake-ip range 198.18.0.0/15
+ * counts as public so proxy-mediated DNS answers stay fetchable.
  */
 export function isBlockedIpAddress(ip: string): boolean {
   const clean = ip
