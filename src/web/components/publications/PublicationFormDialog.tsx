@@ -22,12 +22,20 @@ import {
 import type { TemplateRecord } from '../../../shared/schemas/template';
 import { useI18n, type MessageKey } from '../../i18n';
 import { api, formatApiError, readApiJson } from '../../lib/api';
-import { invalidateTemplates, templatesListQueryOptions, templateVersionsQueryOptions } from '../../lib/query';
+import { invalidateTemplates, snapshotsQueryOptions, templatesListQueryOptions } from '../../lib/query';
 import { useToast } from '../../lib/toast';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Input } from '../ui/input';
+import {
+  encodeLegacyPinValue,
+  encodeSnapshotPinValue,
+  formatSnapshotOptionLabel,
+  initialPinnedSelectValue,
+  resolvePublicationPinPayload,
+  SNAP_VALUE_PREFIX,
+} from './publication-snapshot-helpers';
 
 const publicationDialogSchema = z.object({
   slug: z
@@ -56,13 +64,6 @@ export type PublicationSubmitPayload = {
   output: OutputProfile | null;
   experimentalFullConfig: boolean;
 };
-
-function initialPinnedSelectValue(mode: 'create' | 'edit', initial?: PublicationWithLinks | null): string {
-  if (mode !== 'edit' || !initial) return '';
-  if (initial.pinnedSnapshotId) return `keep:snap:${initial.pinnedSnapshotId}`;
-  if (initial.pinnedVersion) return String(initial.pinnedVersion);
-  return '';
-}
 
 type PublicationFormDialogProps = {
   open: boolean;
@@ -114,15 +115,29 @@ export function PublicationFormDialog({
   });
 
   const watchedTemplateId = form.watch('templateId');
+  const watchedPinnedVersion = form.watch('pinnedVersion');
   const watchedClients = form.watch('clients');
   const watchedAccess = form.watch('access');
   const watchedExperimentalFullConfig = form.watch('experimentalFullConfig');
 
-  const versionsQuery = useQuery({
-    ...templateVersionsQueryOptions(watchedTemplateId),
+  const snapshotsQuery = useQuery({
+    ...snapshotsQueryOptions('template', watchedTemplateId),
     enabled: open && Boolean(watchedTemplateId),
   });
-  const versions = versionsQuery.data?.versions ?? [];
+  const snapshots = snapshotsQuery.data?.snapshots ?? [];
+
+  const selectedSnapshotId = watchedPinnedVersion.startsWith(SNAP_VALUE_PREFIX)
+    ? watchedPinnedVersion.slice(SNAP_VALUE_PREFIX.length).trim()
+    : null;
+  const isKeepingInitialSnapshot = Boolean(
+    mode === 'edit' &&
+    initial?.pinnedSnapshotId &&
+    watchedTemplateId === initial.templateId &&
+    selectedSnapshotId === initial.pinnedSnapshotId,
+  );
+  const isSelectedSnapshotMissing = Boolean(
+    selectedSnapshotId && !snapshots.some((snap) => snap.id === selectedSnapshotId),
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -139,7 +154,7 @@ export function PublicationFormDialog({
     } else {
       form.reset({
         slug: '',
-        templateId: defaultTemplateId || templates[0]?.id || '',
+        templateId: defaultTemplateId || '',
         pinnedVersion: '',
         clients: ['mihomo'],
         access: 'token',
@@ -147,7 +162,14 @@ export function PublicationFormDialog({
         experimentalFullConfig: false,
       });
     }
-  }, [open, mode, initial, defaultTemplateId, form, templates]);
+  }, [open, mode, initial, defaultTemplateId, form]);
+
+  useEffect(() => {
+    if (!open || mode !== 'create' || defaultTemplateId) return;
+    if (!form.getValues('templateId') && templates[0]?.id) {
+      form.setValue('templateId', templates[0].id, { shouldValidate: true });
+    }
+  }, [open, mode, defaultTemplateId, templates, form]);
 
   const createStarterMutation = useMutation({
     mutationFn: async () =>
@@ -174,46 +196,31 @@ export function PublicationFormDialog({
   };
 
   const handleValidSubmit = form.handleSubmit(async (values) => {
+    if (submitting || readOnly) return;
     const templateId = values.templateId.trim();
-    const val = values.pinnedVersion;
-    const keepVal = initialPinnedSelectValue(mode, initial);
-    const isKeepingExistingPin = Boolean(
-      mode === 'edit' && initial && templateId === initial.templateId && keepVal && val === keepVal,
-    );
-
-    let pinnedSnapshotId: string | null | undefined;
-    let pinnedVersion: number | null | undefined;
-
-    if (isKeepingExistingPin) {
-      pinnedSnapshotId = undefined;
-      pinnedVersion = undefined;
-    } else if (!val) {
-      if (mode === 'edit' && (initial?.pinnedSnapshotId || initial?.pinnedVersion)) {
-        pinnedSnapshotId = null;
-        pinnedVersion = null;
-      } else {
-        pinnedSnapshotId = undefined;
-        pinnedVersion = undefined;
-      }
-    } else {
-      const parsedVersion = Number(val);
-      pinnedSnapshotId = undefined;
-      pinnedVersion = parsedVersion && Number.isInteger(parsedVersion) && parsedVersion > 0 ? parsedVersion : null;
+    const pinResult = resolvePublicationPinPayload({
+      mode,
+      templateId,
+      selectedValue: values.pinnedVersion,
+      initial,
+      availableSnapshotIds: snapshotsQuery.data ? snapshotsQuery.data.snapshots.map((snap) => snap.id) : undefined,
+    });
+    if (!pinResult.ok) {
+      form.setError('pinnedVersion', { type: 'validate', message: t(pinResult.errorKey) });
+      return;
     }
 
     await onSubmit({
       slug: values.slug.trim(),
       templateId,
-      pinnedSnapshotId,
-      pinnedVersion,
+      pinnedSnapshotId: pinResult.payload.pinnedSnapshotId,
+      pinnedVersion: pinResult.payload.pinnedVersion,
       clients: values.clients,
       access: values.access,
       output: values.output ? (values.output as OutputProfile) : null,
       experimentalFullConfig: values.experimentalFullConfig,
     });
   });
-
-  const selectedTemplate = templates.find((tpl) => tpl.id === watchedTemplateId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -266,16 +273,17 @@ export function PublicationFormDialog({
                   id="pub-template"
                   data-testid="pub-form-template"
                   className={selectClassName}
-                  {...form.register('templateId', {
-                    onChange: () => {
-                      form.setValue('pinnedVersion', '');
-                    },
-                  })}
+                  value={watchedTemplateId}
+                  onChange={(e) => {
+                    form.setValue('templateId', e.target.value, { shouldDirty: true, shouldValidate: true });
+                    form.setValue('pinnedVersion', '');
+                    form.clearErrors('pinnedVersion');
+                  }}
                 >
                   <option value="">{t('publications.fieldTemplatePlaceholder')}</option>
                   {templates.map((tpl) => (
                     <option key={tpl.id} value={tpl.id}>
-                      {tpl.name} (v{tpl.currentVersion})
+                      {tpl.name}
                     </option>
                   ))}
                 </select>
@@ -296,33 +304,77 @@ export function PublicationFormDialog({
                 data-testid="pub-form-version"
                 className={selectClassName}
                 disabled={!watchedTemplateId}
-                {...form.register('pinnedVersion')}
+                value={watchedPinnedVersion}
+                onChange={(e) => {
+                  form.setValue('pinnedVersion', e.target.value, { shouldDirty: true, shouldValidate: true });
+                  form.clearErrors('pinnedVersion');
+                }}
               >
-                <option value="">
-                  {t('publications.versionLatest')}
-                  {selectedTemplate ? ` (v${selectedTemplate.currentVersion})` : ''}
-                </option>
-                {mode === 'edit' && initial?.pinnedSnapshotId && watchedTemplateId === initial.templateId ? (
-                  <option value={`keep:snap:${initial.pinnedSnapshotId}`}>
-                    {t('publications.versionPinned')} ({initial.pinnedSnapshotId.slice(0, 12)})
+                <option value="">{t('publications.versionLatest')}</option>
+                {selectedSnapshotId && isSelectedSnapshotMissing ? (
+                  <option value={watchedPinnedVersion}>
+                    {snapshotsQuery.isLoading
+                      ? t('publications.snapshotKeepLoading')
+                      : isKeepingInitialSnapshot
+                        ? t('publications.snapshotKeepUnavailable')
+                        : t('publications.snapshotSelectedMissing')}
                   </option>
                 ) : null}
                 {mode === 'edit' &&
                 !initial?.pinnedSnapshotId &&
                 initial?.pinnedVersion &&
-                watchedTemplateId === initial.templateId &&
-                !versions.some((ver) => ver.version === initial.pinnedVersion) ? (
-                  <option value={String(initial.pinnedVersion)}>
-                    {t('publications.versionPinned')} v{initial.pinnedVersion}
+                watchedTemplateId === initial.templateId ? (
+                  <option value={encodeLegacyPinValue(initial.pinnedVersion)}>
+                    {t('publications.versionPinnedLegacy')}
                   </option>
                 ) : null}
-                {versions.map((ver) => (
-                  <option key={ver.version} value={String(ver.version)}>
-                    {t('publications.versionPinned')} v{ver.version}
-                    {ver.note ? ` · ${ver.note}` : ''}
+                {snapshots.map((snap) => (
+                  <option key={snap.id} value={encodeSnapshotPinValue(snap.id)}>
+                    {formatSnapshotOptionLabel(snap, t)}
                   </option>
                 ))}
               </select>
+              {form.formState.errors.pinnedVersion?.message ? (
+                <p data-testid="pub-form-snapshot-error" className="text-xs text-danger" role="alert">
+                  {form.formState.errors.pinnedVersion.message}
+                </p>
+              ) : isSelectedSnapshotMissing && !isKeepingInitialSnapshot && snapshotsQuery.isSuccess ? (
+                <p data-testid="pub-form-snapshot-error" className="text-xs text-danger" role="alert">
+                  {t('publications.validationSnapshotMissing')}
+                </p>
+              ) : null}
+              {watchedTemplateId && snapshotsQuery.isLoading ? (
+                <p data-testid="pub-form-snapshots-loading" className="text-[11px] text-text-muted">
+                  {t('publications.snapshotsLoading')}
+                </p>
+              ) : null}
+              {watchedTemplateId && snapshotsQuery.isError ? (
+                <div
+                  data-testid="pub-form-snapshots-error"
+                  role="alert"
+                  className="flex items-center justify-between gap-2 text-[11px] text-danger"
+                >
+                  <span>{t('publications.snapshotsLoadError')}</span>
+                  <button
+                    type="button"
+                    data-testid="pub-form-snapshots-retry"
+                    className="shrink-0 underline hover:no-underline"
+                    onClick={() => void snapshotsQuery.refetch()}
+                  >
+                    {t('publications.snapshotsRetryBtn')}
+                  </button>
+                </div>
+              ) : null}
+              {watchedTemplateId && snapshotsQuery.isSuccess && snapshots.length === 0 ? (
+                <p data-testid="pub-form-snapshots-empty" className="text-[11px] text-text-muted">
+                  {t('publications.snapshotsEmpty')}
+                </p>
+              ) : null}
+              {isKeepingInitialSnapshot && isSelectedSnapshotMissing && snapshotsQuery.isSuccess ? (
+                <p data-testid="pub-form-snapshot-missing-hint" className="text-[11px] text-warning">
+                  {t('publications.snapshotMissingHint')}
+                </p>
+              ) : null}
             </div>
           </div>
 
