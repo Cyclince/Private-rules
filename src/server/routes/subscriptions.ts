@@ -1,5 +1,11 @@
 import { Hono } from 'hono';
 import { compilePublicationDelivery, resolvePublicationDelivery } from '../../application/publications';
+import {
+  hostedTranslationOptionsFromEnv,
+  parseHostedGeositeFileName,
+  serveHostedGeositeRuleset,
+  serveHostedRemoteRuleset,
+} from '../../application/remote-rulesets';
 import { getSubscriptionFile } from '../../application/rulesets';
 import { recordPullDelivery } from '../../application/stats/pull-stats';
 import { subscriptionFileCandidates } from '../../domain/formatters';
@@ -59,8 +65,80 @@ function notModifiedResponse(etag: string): Response {
   });
 }
 
+type HostedResponseMeta = {
+  etag: string;
+  cacheStatus: string;
+  keptCount: number;
+  droppedCount: number;
+  contentType?: string;
+};
+
+/** Public hosted outputs never expose the source URL or upstream body on failure. */
+function hostedUpstreamError(errorCode: string): Response {
+  return json(
+    {
+      ok: false,
+      error: '上游规则集暂时不可用。',
+      code: 'UPSTREAM_FAILED',
+      details: { sourceErrorCode: errorCode },
+    },
+    { status: 502 },
+  );
+}
+
+function hostedHeaders(meta: HostedResponseMeta): Record<string, string> {
+  return {
+    ...(meta.contentType ? { 'content-type': meta.contentType } : {}),
+    'cache-control': SUBSCRIPTION_CACHE_CONTROL,
+    etag: meta.etag,
+    'x-robots-tag': 'noindex, nofollow',
+    'x-cache': meta.cacheStatus,
+    'x-rules-kept': String(meta.keptCount),
+    'x-rules-dropped': String(meta.droppedCount),
+  };
+}
+
+function hostedFileResponse(c: AppContext, meta: HostedResponseMeta, content: string): Response {
+  if (matchesIfNoneMatch(c.req.header('if-none-match'), meta.etag)) {
+    return new Response(null, { status: 304, headers: hostedHeaders({ ...meta, contentType: undefined }) });
+  }
+  return new Response(content, { status: 200, headers: hostedHeaders(meta) });
+}
+
+async function serveHostedRemote(
+  c: AppContext,
+  hash: string,
+  clientFormat: string,
+  access: 'public' | 'token',
+): Promise<Response> {
+  const result = await serveHostedRemoteRuleset(
+    c.env,
+    { hash, clientFormat, access },
+    hostedTranslationOptionsFromEnv(c.env),
+  );
+  if (result.status === 'not_found') return c.notFound();
+  if (result.status === 'upstream_error') return hostedUpstreamError(result.errorCode);
+  return hostedFileResponse(c, result, result.content);
+}
+
+/**
+ * Tries the on-demand GeoSite host (C-03). Returns 404 when the name is not
+ * referenced by a published template, so callers keep their normal not-found path.
+ */
+async function tryHostedGeosite(c: AppContext, file: string, access: 'public' | 'token'): Promise<Response | null> {
+  if (!parseHostedGeositeFileName(file)) return null;
+  const result = await serveHostedGeositeRuleset(c.env, { file, access }, hostedTranslationOptionsFromEnv(c.env));
+  if (result.status === 'not_found') return c.notFound();
+  if (result.status === 'upstream_error') return hostedUpstreamError(result.errorCode);
+  return hostedFileResponse(c, result, result.content);
+}
+
 async function serveSubscription(c: AppContext, file: string, access: 'public' | 'token', token?: string) {
-  if (!safeFileName(file)) return c.notFound();
+  if (!safeFileName(file)) {
+    // GeoSite names may contain characters safeFileName rejects (`@`, `!`, `+`).
+    // The hosted parser is stricter than safeFileName, so it is safe to try it here.
+    return (await tryHostedGeosite(c, file, access)) ?? c.notFound();
+  }
 
   const ifNoneMatch = c.req.header('if-none-match');
   const pullId = rulesetPullId(file);
@@ -77,7 +155,9 @@ async function serveSubscription(c: AppContext, file: string, access: 'public' |
   }
 
   const result = await getSubscriptionFile(c.env, file, access);
-  if (!result) return c.notFound();
+  if (!result) {
+    return (await tryHostedGeosite(c, file, access)) ?? c.notFound();
+  }
 
   if (result.skipped.length > 0) {
     subscriptionLogger.warn('skipped unsupported rules during formatting', {
@@ -204,6 +284,14 @@ async function servePublication(c: AppContext, slug: string, file: string, acces
 
 export const subscriptionRoutes = new Hono<AppBindings>()
   .get('/rules/:file', (c) => serveSubscription(c, c.req.param('file'), 'public'))
+  .get('/sub/remote/:hash/:clientFormat', (c) =>
+    serveHostedRemote(c, c.req.param('hash'), c.req.param('clientFormat'), 'public'),
+  )
+  .get('/sub/:token/remote/:hash/:clientFormat', (c) => {
+    const token = c.req.param('token');
+    if (!tokenMatches(c.env, token)) return c.notFound();
+    return serveHostedRemote(c, c.req.param('hash'), c.req.param('clientFormat'), 'token');
+  })
   .get('/sub/:token/:file', (c) => {
     const token = c.req.param('token');
     if (!tokenMatches(c.env, token)) return c.notFound();
