@@ -15,7 +15,10 @@ import type {
   TemplateBody,
   TemplateCardRef,
   TemplateModuleBinding,
+  TemplateOverlayOp,
+  TemplateRecord,
 } from '../../shared/schemas/template';
+import { TEMPLATE_CLIENT_IDS } from '../../shared/clients';
 import { getRegionDefinition } from '../nodes/regions';
 import { FALLBACK_GROUP_MODE_NOTICE } from './model';
 import {
@@ -1509,6 +1512,7 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
   }
 
   let nextWizardMeta = currentBody.wizardMeta;
+  let nextTopLevelSubPreviews: Record<string, QuickCreatePreviewSummary> | undefined;
   if (nextWizardMeta) {
     const nextSubPreviews = input.patch.subscriptionPreviews ?? nextWizardMeta.subscriptionPreviews;
     const cleanedSubPreviews = nextSubPreviews
@@ -1528,12 +1532,24 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
         ? { subscriptionPreviews: cleanedSubPreviews }
         : { subscriptionPreviews: undefined }),
     };
+  } else {
+    const rawSubPreviews = input.patch.subscriptionPreviews ?? currentBody.subscriptionPreviews;
+    if (rawSubPreviews) {
+      const cleaned = Object.fromEntries(
+        Object.entries(rawSubPreviews).filter(([slotId]) => nextSlotIdSet.has(slotId)),
+      );
+      if (Object.keys(cleaned).length > 0) {
+        nextTopLevelSubPreviews = cleaned;
+      }
+    }
   }
 
   const nextBody: TemplateBody = {
     ...currentBody,
     slots: nextSlots,
-    regionGroups: nextRegionGroups,
+    ...(nextRegionGroups.length > 0 || currentBody.regionGroups !== undefined
+      ? { regionGroups: nextRegionGroups }
+      : {}),
     ...(nextPools !== undefined ? { pools: nextPools } : {}),
     complexity: nextComplexity,
     cards: finalCards,
@@ -1541,7 +1557,383 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
     modules: nextModules,
     ...(nextCombineMode || combineModeChanged ? { combineMode: nextCombineMode } : {}),
     ...(nextWizardMeta ? { wizardMeta: nextWizardMeta } : {}),
+    ...(nextTopLevelSubPreviews ? { subscriptionPreviews: nextTopLevelSubPreviews } : {}),
   };
+  if (!nextTopLevelSubPreviews && 'subscriptionPreviews' in nextBody) {
+    delete nextBody.subscriptionPreviews;
+  }
 
   return { body: nextBody, generatedCards };
+}
+
+function stableJsonForOverlay(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableJsonForOverlay).join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJsonForOverlay(v)}`).join(',')}}`;
+}
+
+function overlayDeepEqual(a: unknown, b: unknown): boolean {
+  return stableJsonForOverlay(a) === stableJsonForOverlay(b);
+}
+
+function hasRemovedOverrideSubfield(
+  baseOv: NonNullable<TemplateCardRef['overrides']>,
+  targetOv: NonNullable<TemplateCardRef['overrides']>,
+): boolean {
+  for (const [key, val] of Object.entries(baseOv)) {
+    if (val === undefined) continue;
+    const nextVal = (targetOv as Record<string, unknown>)[key];
+    if (nextVal === undefined) return true;
+    if (key === 'group' && val && typeof val === 'object' && nextVal && typeof nextVal === 'object') {
+      for (const [gKey, gVal] of Object.entries(val as Record<string, unknown>)) {
+        if (gVal !== undefined && (nextVal as Record<string, unknown>)[gKey] === undefined) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function normalizeBodyForSemanticComparison(body: TemplateBody): Record<string, unknown> {
+  const normalized: Record<string, unknown> = { ...body };
+  if (!body.pools || body.pools.length === 0) {
+    delete normalized.pools;
+  }
+  if (!body.regionGroups || body.regionGroups.length === 0 || (body.pools && body.pools.length > 0)) {
+    delete normalized.regionGroups;
+  }
+  if (!body.embeddedCards || body.embeddedCards.length === 0) {
+    delete normalized.embeddedCards;
+  }
+  if (!body.manualCardOrder) {
+    delete normalized.manualCardOrder;
+  }
+  if (!body.legacyGeodata) {
+    delete normalized.legacyGeodata;
+  }
+  if (!body.subscriptionPreviews || Object.keys(body.subscriptionPreviews).length === 0) {
+    delete normalized.subscriptionPreviews;
+  }
+  if (body.clientPatches) {
+    const nonEmptyPatches = Object.fromEntries(
+      Object.entries(body.clientPatches).filter(([, val]) => val !== undefined),
+    );
+    if (Object.keys(nonEmptyPatches).length === 0) {
+      delete normalized.clientPatches;
+    } else {
+      normalized.clientPatches = nonEmptyPatches;
+    }
+  }
+  return normalized;
+}
+
+/**
+ * Checks whether two `TemplateBody` values are semantically identical
+ * (ignoring `undefined` optional properties, empty legacy mirrors, and object key order).
+ */
+export function areTemplateBodiesSemanticallyEqual(a: TemplateBody, b: TemplateBody): boolean {
+  return overlayDeepEqual(normalizeBodyForSemanticComparison(a), normalizeBodyForSemanticComparison(b));
+}
+
+/**
+ * Returns true when a template tracks an external/community upstream source and
+ * must keep `baseBody` read-only during normal edits so `overlay` can be rebased.
+ */
+export function isUpstreamTrackedTemplate(
+  template: Pick<TemplateRecord, 'baseKind' | 'baseSourceUrl' | 'upstreamMeta'>,
+): boolean {
+  return (
+    (template.upstreamMeta !== undefined && template.upstreamMeta !== null) ||
+    template.baseKind === 'acl4ssr-ini' ||
+    template.baseKind === 'mihomo-yaml' ||
+    Boolean(template.baseSourceUrl)
+  );
+}
+
+/**
+ * Computes a minimal, deterministic `TemplateOverlayOp[]` that transforms `baseBody`
+ * into `targetBody` when replayed via `applyOverlay(baseBody, ops)` (design §4.1).
+ */
+export function computeOverlayFromBodies(baseBody: TemplateBody, targetBody: TemplateBody): TemplateOverlayOp[] {
+  const ops: TemplateOverlayOp[] = [];
+
+  // 1. Slots
+  const baseSlots = new Map(baseBody.slots.map((s) => [s.id, s]));
+  const targetSlots = new Map(targetBody.slots.map((s) => [s.id, s]));
+  for (const slot of baseBody.slots) {
+    if (!targetSlots.has(slot.id)) {
+      ops.push({ op: 'removeSlot', slotId: slot.id });
+    }
+  }
+  for (const slot of targetBody.slots) {
+    const prev = baseSlots.get(slot.id);
+    if (!prev) {
+      ops.push({ op: 'addSlot', slot: structuredClone(slot) });
+    } else if (!overlayDeepEqual(prev, slot)) {
+      ops.push({
+        op: 'updateSlot',
+        slotId: slot.id,
+        patch: {
+          ...(slot.name !== prev.name ? { name: slot.name } : {}),
+          ...(slot.excludeInfo !== prev.excludeInfo ? { excludeInfo: slot.excludeInfo } : {}),
+          ...(slot.udp !== prev.udp ? { udp: slot.udp ?? null } : {}),
+          ...(!overlayDeepEqual(slot.healthCheck, prev.healthCheck)
+            ? { healthCheck: slot.healthCheck ? structuredClone(slot.healthCheck) : null }
+            : {}),
+        },
+      });
+    }
+  }
+
+  // 2. Node pools
+  const basePoolsList = baseBody.pools ?? [];
+  const targetPoolsList = targetBody.pools ?? [];
+  const basePools = new Map(basePoolsList.map((p) => [p.id, p]));
+  const targetPools = new Map(targetPoolsList.map((p) => [p.id, p]));
+  for (const pool of basePoolsList) {
+    if (!targetPools.has(pool.id)) {
+      ops.push({ op: 'removePool', poolId: pool.id });
+    }
+  }
+  for (const pool of targetPoolsList) {
+    const prev = basePools.get(pool.id);
+    if (!prev) {
+      ops.push({ op: 'addPool', pool: structuredClone(pool) });
+    } else if (!overlayDeepEqual(prev, pool)) {
+      ops.push({
+        op: 'updatePool',
+        poolId: pool.id,
+        patch: {
+          ...(pool.name !== prev.name ? { name: pool.name } : {}),
+          ...(pool.icon !== prev.icon ? { icon: pool.icon ?? null } : {}),
+          ...(!overlayDeepEqual(pool.sources, prev.sources) ? { sources: pool.sources } : {}),
+          ...(pool.include !== prev.include ? { include: pool.include ?? null } : {}),
+          ...(pool.exclude !== prev.exclude ? { exclude: pool.exclude ?? null } : {}),
+          ...(pool.region !== prev.region ? { region: pool.region ?? null } : {}),
+          ...(pool.kind !== prev.kind ? { kind: pool.kind } : {}),
+          ...(pool.type !== prev.type ? { type: pool.type } : {}),
+          ...(!overlayDeepEqual(pool.members, prev.members)
+            ? { members: pool.members ? [...pool.members] : null }
+            : {}),
+          ...(!overlayDeepEqual(pool.test, prev.test) ? { test: pool.test ? structuredClone(pool.test) : null } : {}),
+          ...(pool.hidden !== prev.hidden ? { hidden: pool.hidden } : {}),
+        },
+      });
+    }
+  }
+
+  // 3. Legacy regionGroups (if present on baseBody and not already handled via pools)
+  const baseRegionsList = baseBody.regionGroups ?? [];
+  const targetRegionsList = targetBody.regionGroups ?? [];
+  if (baseRegionsList.length > 0 || targetRegionsList.length > 0) {
+    const baseRegions = new Map(baseRegionsList.map((r) => [r.id, r]));
+    const targetRegions = new Map(targetRegionsList.map((r) => [r.id, r]));
+    for (const rg of baseRegionsList) {
+      if (!targetRegions.has(rg.id) && basePools.has(rg.id) === false) {
+        ops.push({ op: 'removeRegionGroup', regionGroupId: rg.id });
+      }
+    }
+    for (const rg of targetRegionsList) {
+      const prev = baseRegions.get(rg.id);
+      if (!prev && !targetPools.has(rg.id)) {
+        ops.push({ op: 'addRegionGroup', regionGroup: structuredClone(rg) });
+      } else if (prev && !overlayDeepEqual(prev, rg) && !basePools.has(rg.id)) {
+        ops.push({
+          op: 'updateRegionGroup',
+          regionGroupId: rg.id,
+          patch: {
+            ...(rg.name !== prev.name ? { name: rg.name } : {}),
+            ...(rg.region !== prev.region ? { region: rg.region } : {}),
+            ...(rg.type !== prev.type ? { type: rg.type } : {}),
+            ...(rg.extraInclude !== prev.extraInclude ? { extraInclude: rg.extraInclude ?? null } : {}),
+            ...(rg.extraExclude !== prev.extraExclude ? { extraExclude: rg.extraExclude ?? null } : {}),
+            ...(!overlayDeepEqual(rg.test, prev.test) ? { test: rg.test ? structuredClone(rg.test) : null } : {}),
+            ...(rg.slotId !== prev.slotId ? { slotId: rg.slotId ?? null } : {}),
+            ...(rg.hidden !== prev.hidden ? { hidden: rg.hidden ?? null } : {}),
+          },
+        });
+      }
+    }
+  }
+
+  // 4. Cards: removals, additions, reordering, enabled toggles, and overrides
+  const baseCardMap = new Map(baseBody.cards.map((c) => [c.cardId, c]));
+  const targetCardMap = new Map(targetBody.cards.map((c) => [c.cardId, c]));
+
+  const simCardIds = baseBody.cards.map((c) => c.cardId);
+  for (const card of baseBody.cards) {
+    if (!targetCardMap.has(card.cardId)) {
+      ops.push({ op: 'removeCard', cardId: card.cardId });
+      const idx = simCardIds.indexOf(card.cardId);
+      if (idx !== -1) simCardIds.splice(idx, 1);
+    }
+  }
+
+  for (let i = 0; i < targetBody.cards.length; i += 1) {
+    const targetCard = targetBody.cards[i];
+    if (baseCardMap.has(targetCard.cardId)) continue;
+    const prevTarget = i > 0 ? targetBody.cards[i - 1] : undefined;
+    const nextTarget = i + 1 < targetBody.cards.length ? targetBody.cards[i + 1] : undefined;
+    const afterCardId = prevTarget && simCardIds.includes(prevTarget.cardId) ? prevTarget.cardId : undefined;
+    const beforeCardId =
+      !afterCardId && nextTarget && simCardIds.includes(nextTarget.cardId) ? nextTarget.cardId : undefined;
+
+    ops.push({
+      op: 'addCard',
+      cardId: targetCard.cardId,
+      enabled: targetCard.enabled,
+      ...(afterCardId ? { afterCardId } : {}),
+      ...(beforeCardId ? { beforeCardId } : {}),
+      ...(targetCard.overrides ? { overrides: structuredClone(targetCard.overrides) } : {}),
+    });
+
+    if (afterCardId) {
+      const idx = simCardIds.indexOf(afterCardId);
+      simCardIds.splice(idx + 1, 0, targetCard.cardId);
+    } else if (beforeCardId) {
+      const idx = simCardIds.indexOf(beforeCardId);
+      simCardIds.splice(idx, 0, targetCard.cardId);
+    } else {
+      simCardIds.push(targetCard.cardId);
+    }
+  }
+
+  // Reorder common/added cards if needed
+  const targetOrder = targetBody.cards.map((c) => c.cardId);
+  for (let i = 0; i < targetOrder.length; i += 1) {
+    const desiredId = targetOrder[i];
+    if (simCardIds[i] === desiredId) continue;
+    const curIdx = simCardIds.indexOf(desiredId);
+    if (curIdx === -1) continue;
+    simCardIds.splice(curIdx, 1);
+    simCardIds.splice(i, 0, desiredId);
+    ops.push({ op: 'moveCard', cardId: desiredId, toIndex: i });
+  }
+
+  for (const targetCard of targetBody.cards) {
+    const baseCard = baseCardMap.get(targetCard.cardId);
+    if (!baseCard) continue;
+    if (baseCard.enabled !== targetCard.enabled) {
+      ops.push({ op: 'setCardEnabled', cardId: targetCard.cardId, enabled: targetCard.enabled });
+    }
+    if (!overlayDeepEqual(baseCard.overrides, targetCard.overrides)) {
+      if (
+        baseCard.overrides &&
+        targetCard.overrides &&
+        hasRemovedOverrideSubfield(baseCard.overrides, targetCard.overrides)
+      ) {
+        ops.push({
+          op: 'setCardOverride',
+          cardId: targetCard.cardId,
+          overrides: null,
+        });
+      }
+      if (targetCard.overrides) {
+        ops.push({
+          op: 'setCardOverride',
+          cardId: targetCard.cardId,
+          overrides: structuredClone(targetCard.overrides),
+        });
+      } else {
+        ops.push({
+          op: 'setCardOverride',
+          cardId: targetCard.cardId,
+          overrides: null,
+        });
+      }
+    }
+  }
+
+  const effectiveManualCardOrderAfterMoves =
+    Boolean(baseBody.manualCardOrder) || ops.some((op) => op.op === 'moveCard');
+  if (Boolean(targetBody.manualCardOrder) !== effectiveManualCardOrderAfterMoves) {
+    ops.push({ op: 'setManualCardOrder', manualCardOrder: Boolean(targetBody.manualCardOrder) });
+  }
+
+  // 5. Template-level fields
+  if (targetBody.complexity !== undefined && baseBody.complexity !== targetBody.complexity) {
+    ops.push({ op: 'setComplexity', complexity: targetBody.complexity });
+  }
+  if (baseBody.groupMode !== targetBody.groupMode) {
+    ops.push({ op: 'setGroupMode', groupMode: targetBody.groupMode });
+  }
+  if (targetBody.combineMode !== undefined && baseBody.combineMode !== targetBody.combineMode) {
+    ops.push({ op: 'setCombineMode', combineMode: targetBody.combineMode });
+  }
+  if (targetBody.emojiPrefix !== undefined && Boolean(baseBody.emojiPrefix) !== targetBody.emojiPrefix) {
+    ops.push({ op: 'setEmojiPrefix', emojiPrefix: targetBody.emojiPrefix });
+  }
+  if (!overlayDeepEqual(baseBody.final, targetBody.final)) {
+    ops.push({ op: 'setFinal', final: structuredClone(targetBody.final) });
+  }
+  if (baseBody.output !== targetBody.output) {
+    ops.push({ op: 'setOutput', output: targetBody.output });
+  }
+  if (!overlayDeepEqual(baseBody.dns, targetBody.dns)) {
+    ops.push({ op: 'setDns', dns: structuredClone(targetBody.dns) });
+  }
+  if (!overlayDeepEqual(baseBody.general, targetBody.general)) {
+    ops.push({
+      op: 'setGeneral',
+      general: targetBody.general ? structuredClone(targetBody.general) : null,
+    });
+  }
+  if (Boolean(baseBody.legacyGeodata) !== Boolean(targetBody.legacyGeodata)) {
+    ops.push({ op: 'setLegacyGeodata', legacyGeodata: Boolean(targetBody.legacyGeodata) });
+  }
+
+  // 6. Modules
+  const baseModules = new Map(baseBody.modules.map((m) => [m.id, m]));
+  const targetModules = new Map(targetBody.modules.map((m) => [m.id, m]));
+  for (const mod of targetBody.modules) {
+    const prev = baseModules.get(mod.id);
+    if (!prev || prev.enabled !== mod.enabled || !overlayDeepEqual(prev.params, mod.params)) {
+      ops.push({
+        op: 'setModule',
+        moduleId: mod.id,
+        enabled: mod.enabled,
+        ...(mod.params !== undefined ? { params: structuredClone(mod.params) } : {}),
+      });
+    }
+  }
+  for (const mod of baseBody.modules) {
+    if (!targetModules.has(mod.id) && mod.enabled) {
+      ops.push({ op: 'setModule', moduleId: mod.id, enabled: false });
+    }
+  }
+
+  // 7. Client patches
+  for (const client of TEMPLATE_CLIENT_IDS) {
+    const prevPatch = baseBody.clientPatches?.[client];
+    const nextPatch = targetBody.clientPatches?.[client];
+    if (prevPatch !== nextPatch) {
+      ops.push({ op: 'setPatch', client, patch: nextPatch ?? null });
+    }
+  }
+
+  // 8. Wizard metadata (subscription previews, scenarios, etc.)
+  if (!overlayDeepEqual(baseBody.wizardMeta, targetBody.wizardMeta)) {
+    ops.push({
+      op: 'setWizardMeta',
+      wizardMeta: targetBody.wizardMeta ? structuredClone(targetBody.wizardMeta) : null,
+    });
+  }
+
+  // 9. Standalone subscription previews (for non-wizard / community templates)
+  if (!overlayDeepEqual(baseBody.subscriptionPreviews, targetBody.subscriptionPreviews)) {
+    ops.push({
+      op: 'setSubscriptionPreviews',
+      subscriptionPreviews: targetBody.subscriptionPreviews ? structuredClone(targetBody.subscriptionPreviews) : null,
+    });
+  }
+
+  return ops;
 }

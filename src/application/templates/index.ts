@@ -1275,3 +1275,23 @@ export {
   type SimpleTemplateView,
   type SimpleTemplateViewOptions,
 } from './simple-view';
+export {
+  checkTemplateUpstream,
+  createTemplateFromCommunity,
+  listCommunityCatalog,
+  listTemplateModifications,
+  previewCommunityTemplate,
+  revertTemplateModification,
+  setCommunityFetchForTest,
+  syncTemplateUpstream,
+  type CheckUpstreamResult,
+  type CommunityFetchOverrides,
+  type CommunityPreviewResult,
+  type CreateTemplateFromCommunityInput,
+  type ListCommunityCatalogInput,
+  type ModificationKind,
+  type PreviewCommunityTemplateInput,
+  type SyncUpstreamInput,
+  type SyncUpstreamResult,
+  type TemplateModificationItem,
+} from './community';

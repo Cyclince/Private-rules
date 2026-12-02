@@ -5,9 +5,11 @@ import {
   COMPLEXITY_TIERS,
   complexityTierSchema,
   nodeCombineModeSchema,
+  quickCreatePreviewSummarySchema,
   templateWizardMetaSchema,
   type ComplexityTier,
 } from './quick-create';
+import { templateUpstreamMetaSchema, type TemplateUpstreamMeta } from './upstream';
 
 /** Origins supported for template `base_kind` (design §8.3). */
 export const TEMPLATE_BASE_KIND_VALUES = ['blank', 'acl4ssr-ini', 'mihomo-yaml', 'builtin'] as const;
@@ -198,6 +200,8 @@ export const templateBodySchema = z.object({
   modules: z.array(templateModuleBindingSchema),
   clientPatches: clientPatchesSchema.optional(),
   wizardMeta: templateWizardMetaSchema.optional(),
+  /** Cached airport subscription preview summaries for non-wizard templates (stored in overlay when edited). */
+  subscriptionPreviews: z.record(z.string(), quickCreatePreviewSummarySchema).optional(),
   /** When true, mihomo emits legacy GEOSITE/GEOIP rules instead of MetaCubeX `.mrs` rule-providers. */
   legacyGeodata: z.boolean().optional(),
 });
@@ -366,11 +370,25 @@ export const templateOverlayOpSchema = z.discriminatedUnion('op', [
     op: z.literal('setEmojiPrefix'),
     emojiPrefix: z.boolean(),
   }),
+  z.object({
+    op: z.literal('setWizardMeta'),
+    wizardMeta: templateWizardMetaSchema.nullable(),
+  }),
+  z.object({
+    op: z.literal('setManualCardOrder'),
+    manualCardOrder: z.boolean(),
+  }),
+  z.object({
+    op: z.literal('setSubscriptionPreviews'),
+    subscriptionPreviews: z.record(z.string(), quickCreatePreviewSummarySchema).nullable(),
+  }),
 ]);
 export type TemplateOverlayOp = z.output<typeof templateOverlayOpSchema>;
 
 export const templateOverlaySchema = z.array(templateOverlayOpSchema);
 export type TemplateOverlay = z.output<typeof templateOverlaySchema>;
+
+export { templateUpstreamMetaSchema, type TemplateUpstreamMeta };
 
 /** Complete template record aligned with `templates` table (design §8.3). */
 export const templateSchema = z.object({
@@ -380,6 +398,10 @@ export const templateSchema = z.object({
   description: z.string().default(''),
   baseKind: templateBaseKindSchema,
   baseSourceUrl: optionalText,
+  upstreamMeta: templateUpstreamMetaSchema
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .optional(),
   baseBody: templateBodySchema,
   overlay: templateOverlaySchema.default([]),
   currentVersion: z.number().int().positive().default(1),
@@ -413,6 +435,7 @@ export const backupTemplateBodySchema = z
     general: generalSettingsSchema.optional(),
     modules: z.array(templateModuleBindingSchema).optional(),
     clientPatches: clientPatchesSchema.optional(),
+    subscriptionPreviews: z.record(z.string(), quickCreatePreviewSummarySchema).optional(),
     legacyGeodata: z.boolean().optional(),
   })
   .catchall(z.unknown());

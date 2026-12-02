@@ -356,6 +356,9 @@ export {
 } from './quick-create';
 export {
   applySimpleTemplatePatch,
+  areTemplateBodiesSemanticallyEqual,
+  computeOverlayFromBodies,
+  isUpstreamTrackedTemplate,
   mapPolicyRefToWizardRoute,
   mapTemplateToSimpleRouting,
   type ApplySimpleTemplatePatchInput,

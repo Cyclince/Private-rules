@@ -24,11 +24,11 @@ export type RecordSnapshotInput = {
   locale?: SnapshotLocale;
 };
 
-function serializeSnapshotBody(body: unknown): string {
+export function serializeSnapshotBody(body: unknown): string {
   return typeof body === 'string' ? body : JSON.stringify(body ?? {});
 }
 
-function serializeSnapshotSummary(summary?: string | StructuredSnapshotSummary): string {
+export function serializeSnapshotSummary(summary?: string | StructuredSnapshotSummary): string {
   if (!summary) return '';
   if (typeof summary === 'string') return summary;
   return encodeStructuredSummary(summary);

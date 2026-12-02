@@ -1,5 +1,5 @@
 import { and, desc, eq } from 'drizzle-orm';
-import type { DatabasePort } from '../../application/ports/database';
+import type { DatabasePort, DatabaseStatement } from '../../application/ports/database';
 import { isBuiltinPoolRef } from '../../builtin/pools';
 import { getRegisteredBuiltinPoolByKey } from '../../builtin/registry';
 import { applyBuiltinEditOps, canonicalBuiltinJson } from '../../domain/builtin-edits';
@@ -14,11 +14,13 @@ import {
   nodePoolSchema,
   templateBodySchema,
   templateOverlaySchema,
+  templateUpstreamMetaSchema,
   type NodePool,
   type TemplateBaseKind,
   type TemplateBody,
   type TemplateOverlay,
   type TemplateRecord,
+  type TemplateUpstreamMeta,
 } from '../../shared/schemas/template';
 import type { AppDatabase } from '../db';
 import { templates, templateVersions } from '../schema';
@@ -84,7 +86,25 @@ function parseTemplateOverlay(raw: string): TemplateOverlay {
   }
 }
 
+function parseUpstreamMeta(raw: string | null | undefined): TemplateUpstreamMeta | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    const validated = templateUpstreamMetaSchema.safeParse(parsed);
+    return validated.success ? validated.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function normalizeUpstreamMetaJson(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const parsed = parseUpstreamMeta(raw);
+  return parsed ? JSON.stringify(parsed) : null;
+}
+
 export function mapTemplateRow(row: TemplateRow): TemplateRecord {
+  const upstreamMeta = parseUpstreamMeta(row.upstreamMeta);
   return {
     id: row.id,
     slug: row.slug,
@@ -92,6 +112,7 @@ export function mapTemplateRow(row: TemplateRow): TemplateRecord {
     description: row.description,
     baseKind: row.baseKind as TemplateBaseKind,
     baseSourceUrl: row.baseSourceUrl ?? undefined,
+    ...(upstreamMeta ? { upstreamMeta } : {}),
     baseBody: parseTemplateBody(row.baseBody, { slug: row.slug }),
     overlay: parseTemplateOverlay(row.overlay),
     currentVersion: row.currentVersion,
@@ -210,15 +231,15 @@ export class TemplatesRepository {
     return resolved ?? null;
   }
 
-  /** Creates a template row (`template_versions` is read-only since beta.4 P1a). */
-  async create(template: NewTemplateRow): Promise<void> {
+  buildCreateStatement(template: NewTemplateRow): DatabaseStatement {
     const hints: InferComplexityHints = { slug: template.slug };
     const normalizedBaseBody = normalizeBodyJsonForStorage(template.baseBody, hints);
-    await this.rawDb
+    const normalizedUpstreamMeta = normalizeUpstreamMetaJson(template.upstreamMeta);
+    return this.rawDb
       .prepare(
         `INSERT INTO templates
-          (id, slug, name, description, base_kind, base_source_url, base_body, overlay, current_version, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, slug, name, description, base_kind, base_source_url, upstream_meta, base_body, overlay, current_version, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         template.id,
@@ -227,34 +248,62 @@ export class TemplatesRepository {
         template.description ?? '',
         template.baseKind,
         template.baseSourceUrl ?? null,
+        normalizedUpstreamMeta,
         normalizedBaseBody,
         template.overlay ?? '[]',
         template.currentVersion ?? 1,
         template.createdAt,
         template.updatedAt,
-      )
-      .run();
+      );
   }
 
-  /**
-   * Updates a template row without modifying `current_version` or writing
-   * `template_versions` (both are read-only since beta.4 P1a; callers record
-   * timestamp snapshots via `src/application/snapshots`).
-   */
-  async saveSnapshotState(input: {
+  /** Creates a template row (`template_versions` is read-only since beta.4 P1a). */
+  async create(template: NewTemplateRow): Promise<void> {
+    await this.buildCreateStatement(template).run();
+  }
+
+  /** Atomically creates a template row and its initial snapshot in a single DB batch. */
+  async createWithSnapshot(template: NewTemplateRow, snapshotStmt: DatabaseStatement): Promise<void> {
+    await this.rawDb.batch([this.buildCreateStatement(template), snapshotStmt]);
+  }
+
+  buildSaveSnapshotStateStatement(input: {
     id: string;
     slug: string;
     name: string;
     description: string;
     baseKind: TemplateBaseKind;
     baseSourceUrl: string | null;
+    upstreamMeta?: string | null;
     baseBody: string;
     overlay: string;
     updatedAt: string;
-  }): Promise<void> {
+  }): DatabaseStatement {
     const hints: InferComplexityHints = { slug: input.slug };
     const normalizedBaseBody = normalizeBodyJsonForStorage(input.baseBody, hints);
-    await this.rawDb
+    if (input.upstreamMeta !== undefined) {
+      const normalizedUpstreamMeta = normalizeUpstreamMetaJson(input.upstreamMeta);
+      return this.rawDb
+        .prepare(
+          `UPDATE templates
+           SET slug = ?, name = ?, description = ?, base_kind = ?, base_source_url = ?, upstream_meta = ?, base_body = ?, overlay = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .bind(
+          input.slug,
+          input.name,
+          input.description,
+          input.baseKind,
+          input.baseSourceUrl,
+          normalizedUpstreamMeta,
+          normalizedBaseBody,
+          input.overlay,
+          input.updatedAt,
+          input.id,
+        );
+    }
+
+    return this.rawDb
       .prepare(
         `UPDATE templates
          SET slug = ?, name = ?, description = ?, base_kind = ?, base_source_url = ?, base_body = ?, overlay = ?, updated_at = ?
@@ -270,8 +319,52 @@ export class TemplatesRepository {
         input.overlay,
         input.updatedAt,
         input.id,
-      )
-      .run();
+      );
+  }
+
+  /**
+   * Updates a template row without modifying `current_version` or writing
+   * `template_versions` (both are read-only since beta.4 P1a; callers record
+   * timestamp snapshots via `src/application/snapshots`).
+   */
+  async saveSnapshotState(input: {
+    id: string;
+    slug: string;
+    name: string;
+    description: string;
+    baseKind: TemplateBaseKind;
+    baseSourceUrl: string | null;
+    upstreamMeta?: string | null;
+    baseBody: string;
+    overlay: string;
+    updatedAt: string;
+  }): Promise<void> {
+    await this.buildSaveSnapshotStateStatement(input).run();
+  }
+
+  /** Atomically updates template state and inserts a timestamp snapshot in a single DB batch. */
+  async saveSnapshotStateWithSnapshot(
+    input: {
+      id: string;
+      slug: string;
+      name: string;
+      description: string;
+      baseKind: TemplateBaseKind;
+      baseSourceUrl: string | null;
+      upstreamMeta?: string | null;
+      baseBody: string;
+      overlay: string;
+      updatedAt: string;
+    },
+    snapshotStmt: DatabaseStatement,
+  ): Promise<void> {
+    await this.rawDb.batch([this.buildSaveSnapshotStateStatement(input), snapshotStmt]);
+  }
+
+  /** Updates only `upstream_meta` (e.g. during upstream check) without mutating `base_body` or `overlay`. */
+  async updateUpstreamMeta(id: string, upstreamMeta: TemplateUpstreamMeta | null): Promise<void> {
+    const serialized = upstreamMeta ? JSON.stringify(upstreamMeta) : null;
+    await this.rawDb.prepare('UPDATE templates SET upstream_meta = ? WHERE id = ?').bind(serialized, id).run();
   }
 
   async listVersions(templateId: string, limit = TEMPLATE_VERSION_RETENTION): Promise<TemplateVersionSummary[]> {

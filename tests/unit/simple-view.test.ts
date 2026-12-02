@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_CARDS, BUILTIN_STATIC_POOLS, buildStarterTemplate } from '../../src/builtin';
 import {
+  applyOverlay,
   applySimpleTemplatePatch,
+  areTemplateBodiesSemanticallyEqual,
   buildQuickCreateTemplateBody,
+  computeOverlayFromBodies,
   getDefaultWizardScenarios,
+  importSubconverterIni,
+  isUpstreamTrackedTemplate,
   mapTemplateToSimpleRouting,
+  rebaseOverlay,
   type SimpleRulesetRef,
 } from '../../src/domain/templates';
 import type { AppCard } from '../../src/shared/schemas/card';
@@ -412,5 +418,187 @@ describe('B3 domain simple-view mapping and patching', () => {
     expect(backToPro.body.cards.find((c) => c.cardId === 'openai')?.enabled).toBe(true);
     expect((backToPro.body.pools ?? []).find((p) => p.id === 'region-hk')?.include).toBe('IPLC');
     expect(backToPro.body.cards.some((c) => c.cardId === customCard.id && c.enabled)).toBe(true);
+  });
+
+  it('keeps baseBody pure and accumulates replayable overlay ops via computeOverlayFromBodies', () => {
+    const sampleIni = [
+      '[custom]',
+      'ruleset=🎯 全球直连,https://example.com/direct.list',
+      'ruleset=🚀 节点选择,https://example.com/proxy.list',
+      'ruleset=🤖 AI,https://example.com/ai.list',
+      'ruleset=🐟 漏网之鱼,[]FINAL',
+      'custom_proxy_group=🚀 节点选择`select`[]♻️ 自动选择`[]DIRECT',
+      'custom_proxy_group=♻️ 自动选择`url-test`.*`https://www.gstatic.com/generate_204`300,,50',
+      'custom_proxy_group=🎯 全球直连`select`[]DIRECT',
+      'custom_proxy_group=🤖 AI`select`[]🚀 节点选择`[]DIRECT',
+      'custom_proxy_group=🐟 漏网之鱼`select`[]🚀 节点选择`[]DIRECT',
+    ].join('\n');
+
+    const imported = importSubconverterIni(sampleIni, { name: 'Sample Community' });
+    const baseBody = structuredClone(imported.body);
+    const aiRef = baseBody.cards.find((c) => c.cardId.includes('ai'));
+    expect(aiRef).toBeDefined();
+
+    expect(
+      isUpstreamTrackedTemplate({ baseKind: 'acl4ssr-ini', baseSourceUrl: undefined, upstreamMeta: undefined }),
+    ).toBe(true);
+    expect(isUpstreamTrackedTemplate({ baseKind: 'blank', baseSourceUrl: undefined, upstreamMeta: undefined })).toBe(
+      false,
+    );
+
+    // Simulate user edits on top of imported baseBody
+    const targetBody: TemplateBody = structuredClone(baseBody);
+    targetBody.groupMode = 'fallback';
+    targetBody.emojiPrefix = false;
+    targetBody.cards = targetBody.cards.map((ref) =>
+      ref.cardId === aiRef!.cardId
+        ? {
+            ...ref,
+            enabled: false,
+            overrides: {
+              group: { candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+            },
+          }
+        : ref,
+    );
+    targetBody.cards.unshift({ cardId: 'user-custom-card', enabled: true });
+
+    const ops = computeOverlayFromBodies(baseBody, targetBody);
+    expect(ops.some((op) => op.op === 'setGroupMode' && op.groupMode === 'fallback')).toBe(true);
+    expect(ops.some((op) => op.op === 'setEmojiPrefix' && op.emojiPrefix === false)).toBe(true);
+    expect(ops.some((op) => op.op === 'setCardEnabled' && op.cardId === aiRef!.cardId && op.enabled === false)).toBe(
+      true,
+    );
+    expect(ops.some((op) => op.op === 'setCardOverride' && op.cardId === aiRef!.cardId)).toBe(true);
+    expect(ops.some((op) => op.op === 'addCard' && op.cardId === 'user-custom-card')).toBe(true);
+
+    // Base body must remain completely unmodified
+    expect(baseBody.groupMode).toBe('select');
+    expect(baseBody.cards.some((c) => c.cardId === 'user-custom-card')).toBe(false);
+
+    // Replaying ops onto baseBody reproduces targetBody
+    const replayed = applyOverlay(baseBody, ops);
+    expect(replayed.conflicts).toEqual([]);
+    expect(replayed.resolved.groupMode).toBe('fallback');
+    expect(replayed.resolved.emojiPrefix).toBe(false);
+    expect(replayed.resolved.cards[0]?.cardId).toBe('user-custom-card');
+    expect(replayed.resolved.cards.find((c) => c.cardId === aiRef!.cardId)).toMatchObject({
+      enabled: false,
+      overrides: { group: { candidates: [{ kind: 'builtin', id: 'DIRECT' }] } },
+    });
+  });
+
+  it('rebaseOverlay updates embeddedCards, preserves new upstream cards, and detects embeddedCard conflicts', () => {
+    const v1Ini = [
+      '[custom]',
+      'ruleset=🤖 AI,https://example.com/ai-v1.list',
+      'ruleset=🎮 游戏,https://example.com/game.list',
+      'ruleset=🐟 漏网之鱼,[]FINAL',
+      'custom_proxy_group=🚀 节点选择`select`[]DIRECT',
+      'custom_proxy_group=🤖 AI`select`[]🚀 节点选择`[]DIRECT',
+      'custom_proxy_group=🎮 游戏`select`[]🚀 节点选择`[]DIRECT',
+      'custom_proxy_group=🐟 漏网之鱼`select`[]🚀 节点选择`[]DIRECT',
+    ].join('\n');
+
+    const v2Ini = [
+      '[custom]',
+      'ruleset=🤖 AI,https://example.com/ai-v2.list',
+      'ruleset=🎬 流媒体,https://example.com/media.list',
+      'ruleset=🐟 漏网之鱼,[]FINAL',
+      'custom_proxy_group=🚀 节点选择`select`[]DIRECT',
+      'custom_proxy_group=🤖 AI`select`[]🚀 节点选择`[]DIRECT',
+      'custom_proxy_group=🎬 流媒体`select`[]🚀 节点选择`[]DIRECT',
+      'custom_proxy_group=🐟 漏网之鱼`select`[]🚀 节点选择`[]DIRECT',
+    ].join('\n');
+
+    const baseV1 = importSubconverterIni(v1Ini, { name: 'Community' }).body;
+    const baseV2 = importSubconverterIni(v2Ini, { name: 'Community' }).body;
+
+    const aiCardId = baseV1.cards.find((c) => c.cardId.includes('ai'))!.cardId;
+    const gameCardId = baseV1.cards.find(
+      (c) =>
+        c.cardId.includes('game') || baseV1.embeddedCards?.some((e) => e.id === c.cardId && e.name.includes('游戏')),
+    )!.cardId;
+
+    const overlay = [
+      { op: 'setCardEnabled' as const, cardId: aiCardId, enabled: false },
+      { op: 'setCardEnabled' as const, cardId: gameCardId, enabled: false },
+    ];
+
+    const rebased = rebaseOverlay(baseV1, baseV2, overlay);
+    expect(rebased.hasConflicts).toBe(true);
+    expect(rebased.conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ reason: 'UPSTREAM_MODIFIED', targetId: aiCardId }),
+        expect.objectContaining({ reason: 'TARGET_MISSING', targetId: gameCardId }),
+      ]),
+    );
+    expect(rebased.diff.modifiedCards).toContain(aiCardId);
+    expect(rebased.diff.removedCards).toContain(gameCardId);
+    expect(rebased.diff.addedCards.length).toBeGreaterThan(0);
+    // New upstream embedded card must be present in resolved.embeddedCards
+    expect((rebased.resolved.embeddedCards ?? []).some((c) => c.name.includes('流媒体'))).toBe(true);
+  });
+
+  it('clears removed override subfields and preserves wizardMeta & manualCardOrder on replay', () => {
+    const sampleIni = [
+      '[custom]',
+      'ruleset=🤖 AI,https://example.com/ai.list',
+      'ruleset=🐟 漏网之鱼,[]FINAL',
+      'custom_proxy_group=🚀 节点选择`select`[]DIRECT',
+      'custom_proxy_group=🤖 AI`select`[]🚀 节点选择`[]DIRECT',
+      'custom_proxy_group=🐟 漏网之鱼`select`[]🚀 节点选择`[]DIRECT',
+    ].join('\n');
+
+    const baseBody = importSubconverterIni(sampleIni, { name: 'Override Test' }).body;
+    const aiCardId = baseBody.cards.find((c) => c.cardId.includes('ai'))!.cardId;
+    baseBody.cards = baseBody.cards.map((ref) =>
+      ref.cardId === aiCardId
+        ? {
+            ...ref,
+            overrides: {
+              name: 'Old',
+              group: { candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+            },
+          }
+        : ref,
+    );
+
+    const targetBody: TemplateBody = structuredClone(baseBody);
+    targetBody.cards = targetBody.cards.map((ref) =>
+      ref.cardId === aiCardId
+        ? {
+            ...ref,
+            overrides: { name: 'New' },
+          }
+        : ref,
+    );
+    targetBody.manualCardOrder = true;
+    targetBody.wizardMeta = {
+      createdByWizard: true,
+      complexity: 'advanced',
+      groupMode: 'select',
+      scenarios: [],
+      rulesets: [],
+      subscriptionPreviews: {
+        'slot-main': {
+          nodeCount: 3,
+          regions: { HK: 2, JP: 1 },
+          sampleNames: ['HK 01', 'HK 02', 'JP 01'],
+          status: 'ok',
+          checkedAt: '2026-12-03T00:00:00.000Z',
+        },
+      },
+    };
+
+    const ops = computeOverlayFromBodies(baseBody, targetBody);
+    const replayed = applyOverlay(baseBody, ops);
+    expect(replayed.conflicts).toEqual([]);
+    const replayedAi = replayed.resolved.cards.find((c) => c.cardId === aiCardId);
+    expect(replayedAi?.overrides).toEqual({ name: 'New' });
+    expect(replayedAi?.overrides?.group).toBeUndefined();
+    expect(replayed.resolved.manualCardOrder).toBe(true);
+    expect(replayed.resolved.wizardMeta?.subscriptionPreviews?.['slot-main']?.nodeCount).toBe(3);
+    expect(areTemplateBodiesSemanticallyEqual(replayed.resolved, targetBody)).toBe(true);
   });
 });

@@ -346,5 +346,11 @@ export function formatOverlayOpSummary(op: TemplateOverlayOp): string {
       return `setPatch(${op.client})`;
     case 'setLegacyGeodata':
       return `setLegacyGeodata(${String(op.legacyGeodata)})`;
+    case 'setWizardMeta':
+      return op.wizardMeta === null ? 'setWizardMeta(null)' : 'setWizardMeta(...)';
+    case 'setManualCardOrder':
+      return `setManualCardOrder(${String(op.manualCardOrder)})`;
+    case 'setSubscriptionPreviews':
+      return op.subscriptionPreviews === null ? 'setSubscriptionPreviews(null)' : 'setSubscriptionPreviews(...)';
   }
 }

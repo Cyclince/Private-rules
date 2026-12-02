@@ -639,6 +639,36 @@ export function applyOverlay(baseBody: TemplateBody, overlay: readonly TemplateO
         appliedCount += 1;
         return;
       }
+
+      case 'setWizardMeta': {
+        if (op.wizardMeta === null) {
+          delete resolved.wizardMeta;
+        } else {
+          resolved.wizardMeta = structuredClone(op.wizardMeta);
+        }
+        appliedCount += 1;
+        return;
+      }
+
+      case 'setManualCardOrder': {
+        if (op.manualCardOrder) {
+          resolved.manualCardOrder = true;
+        } else {
+          delete resolved.manualCardOrder;
+        }
+        appliedCount += 1;
+        return;
+      }
+
+      case 'setSubscriptionPreviews': {
+        if (op.subscriptionPreviews === null) {
+          delete resolved.subscriptionPreviews;
+        } else {
+          resolved.subscriptionPreviews = structuredClone(op.subscriptionPreviews);
+        }
+        appliedCount += 1;
+        return;
+      }
     }
   });
 
@@ -654,6 +684,8 @@ export function computeRebaseDiff(before: TemplateBody, after: TemplateBody): Re
   const afterCardIds = after.cards.map((c) => c.cardId);
   const beforeCardMap = new Map(before.cards.map((c) => [c.cardId, c]));
   const afterCardMap = new Map(after.cards.map((c) => [c.cardId, c]));
+  const beforeEmbeddedMap = new Map((before.embeddedCards ?? []).map((c) => [c.id, c]));
+  const afterEmbeddedMap = new Map((after.embeddedCards ?? []).map((c) => [c.id, c]));
 
   const addedCards = afterCardIds.filter((cardId) => !beforeCardMap.has(cardId));
   const removedCards = beforeCardIds.filter((cardId) => !afterCardMap.has(cardId));
@@ -662,7 +694,9 @@ export function computeRebaseDiff(before: TemplateBody, after: TemplateBody): Re
   const reorderedCards = !deepEqual(commonBeforeOrder, commonAfterOrder);
 
   const modifiedCards = commonAfterOrder.filter(
-    (cardId) => !deepEqual(beforeCardMap.get(cardId), afterCardMap.get(cardId)),
+    (cardId) =>
+      !deepEqual(beforeCardMap.get(cardId), afterCardMap.get(cardId)) ||
+      !deepEqual(beforeEmbeddedMap.get(cardId), afterEmbeddedMap.get(cardId)),
   );
 
   const beforeRegionGroups = before.regionGroups ?? [];
@@ -722,6 +756,8 @@ export function rebaseOverlay(
 
   const prevCardMap = new Map(previousBase.cards.map((c) => [c.cardId, c]));
   const nextCardMap = new Map(nextBase.cards.map((c) => [c.cardId, c]));
+  const prevEmbeddedMap = new Map((previousBase.embeddedCards ?? []).map((c) => [c.id, c]));
+  const nextEmbeddedMap = new Map((nextBase.embeddedCards ?? []).map((c) => [c.id, c]));
   const prevRegionMap = new Map((previousBase.regionGroups ?? []).map((g) => [g.id, g]));
   const nextRegionMap = new Map((nextBase.regionGroups ?? []).map((g) => [g.id, g]));
   const prevPoolMap = new Map((previousBase.pools ?? []).map((p) => [p.id, p]));
@@ -736,7 +772,12 @@ export function rebaseOverlay(
     if (op.op === 'setCardOverride' || op.op === 'setCardEnabled') {
       const prevCard = prevCardMap.get(op.cardId);
       const nextCard = nextCardMap.get(op.cardId);
-      if (prevCard && nextCard && !deepEqual(prevCard, nextCard)) {
+      const prevEmbedded = prevEmbeddedMap.get(op.cardId);
+      const nextEmbedded = nextEmbeddedMap.get(op.cardId);
+      if (
+        (prevCard && nextCard && !deepEqual(prevCard, nextCard)) ||
+        (prevEmbedded && nextEmbedded && !deepEqual(prevEmbedded, nextEmbedded))
+      ) {
         conflicts.push({
           opIndex,
           op,

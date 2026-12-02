@@ -13,6 +13,9 @@ import {
   allocateSubscriptionSlotId,
   applyOverlay,
   applySimpleTemplatePatch,
+  areTemplateBodiesSemanticallyEqual,
+  computeOverlayFromBodies,
+  isUpstreamTrackedTemplate,
   mapTemplateToSimpleRouting,
   normalizeSubscriptionName,
   type QuickCreateResolvedRuleset,
@@ -42,7 +45,7 @@ import { loadCardLookup } from '../cards';
 import { prepareTemplatePoolsForSave } from '../pools';
 import { bindingAad, snapshotAad } from '../publications/nodes';
 import { now } from '../rulesets';
-import { recordSnapshot } from '../snapshots';
+import { pruneSnapshotsForObject, serializeSnapshotBody, serializeSnapshotSummary } from '../snapshots/record';
 import { validateSubscriptionUserAgent, validateWizardSubscriptionUrl } from './quick-create';
 
 export type SimpleTemplateNodeRegionStat = {
@@ -369,6 +372,7 @@ async function assembleSimpleTemplateView(
 
     const slotPreviewFallback =
       resolvedBody.wizardMeta?.subscriptionPreviews?.[slot.id] ??
+      resolvedBody.subscriptionPreviews?.[slot.id] ??
       (slot.id === 'slot-main' && resolvedBody.slots.length === 1
         ? resolvedBody.wizardMeta?.previewSummary
         : undefined);
@@ -447,6 +451,7 @@ async function assembleSimpleTemplateView(
   if (mergedNodeNames.length === 0) {
     const previews = [
       ...Object.values(resolvedBody.wizardMeta?.subscriptionPreviews ?? {}),
+      ...Object.values(resolvedBody.subscriptionPreviews ?? {}),
       ...(resolvedBody.wizardMeta?.previewSummary ? [resolvedBody.wizardMeta.previewSummary] : []),
     ];
     for (const summary of previews) {
@@ -578,7 +583,7 @@ export async function patchSimpleTemplateView(
   let nextSlots: NodeSlot[] = structuredClone(currentResolved.slots);
   let slotsChanged = false;
   const nextSubscriptionPreviews: Record<string, QuickCreatePreviewSummary> = {
-    ...(currentResolved.wizardMeta?.subscriptionPreviews ?? {}),
+    ...(currentResolved.wizardMeta?.subscriptionPreviews ?? currentResolved.subscriptionPreviews ?? {}),
   };
   let subscriptionPreviewsChanged = false;
 
@@ -810,11 +815,14 @@ export async function patchSimpleTemplateView(
   });
 
   const timestamp = now();
-  const dualWrittenBody = await prepareTemplatePoolsForSave(env, patched.body, {
-    existingBody: existing.baseBody,
-    hints: { slug: existing.slug },
-    timestamp,
-  });
+  const keepBasePure = isUpstreamTrackedTemplate(existing) || existing.overlay.length > 0;
+  const dualWrittenBody = keepBasePure
+    ? patched.body
+    : await prepareTemplatePoolsForSave(env, patched.body, {
+        existingBody: existing.baseBody,
+        hints: { slug: existing.slug },
+        timestamp,
+      });
 
   for (const card of patched.generatedCards) {
     const alreadyExists = await repos.cards.findById(card.id);
@@ -840,29 +848,67 @@ export async function patchSimpleTemplateView(
 
   const nextName = input.name?.trim() || existing.name;
   const previousResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
-  const changedFields = diffSnapshotObjects(previousResolved, dualWrittenBody).changedFields;
+
+  let nextBaseBodyToSave = dualWrittenBody;
+  let nextOverlayToSave = existing.overlay;
+  let snapshotBodyToSave = dualWrittenBody;
+
+  if (keepBasePure) {
+    nextBaseBodyToSave = existing.baseBody;
+    if (areTemplateBodiesSemanticallyEqual(previousResolved, dualWrittenBody)) {
+      nextOverlayToSave = existing.overlay;
+      snapshotBodyToSave = previousResolved;
+    } else {
+      const deltaOps = computeOverlayFromBodies(previousResolved, dualWrittenBody);
+      nextOverlayToSave = [...existing.overlay, ...deltaOps];
+      const replayed = applyOverlay(existing.baseBody, nextOverlayToSave);
+      if (replayed.conflicts.length > 0 || !areTemplateBodiesSemanticallyEqual(replayed.resolved, dualWrittenBody)) {
+        const replayDiffFields = diffSnapshotObjects(replayed.resolved, dualWrittenBody).changedFields;
+        throw new AppError(
+          'VALIDATION_FAILED',
+          '当前修改无法无损表示为可重放的二改操作，请检查模板结构或改用专业编辑器。',
+          { replayDiffFields, conflictCount: replayed.conflicts.length },
+        );
+      }
+      snapshotBodyToSave = replayed.resolved;
+    }
+  } else {
+    nextOverlayToSave = [];
+  }
+
+  const changedFields = diffSnapshotObjects(previousResolved, snapshotBodyToSave).changedFields;
   if (nextName !== existing.name) changedFields.unshift('name');
 
-  await repos.templates.saveSnapshotState({
-    id: existing.id,
-    slug: existing.slug,
-    name: nextName,
-    description: existing.description,
-    baseKind: existing.baseKind,
-    baseSourceUrl: existing.baseSourceUrl ?? null,
-    baseBody: JSON.stringify(dualWrittenBody),
-    overlay: '[]',
-    updatedAt: timestamp,
-  });
-
-  await recordSnapshot(env, {
+  const snapshotId = id('snap');
+  const snapshotSummary = serializeSnapshotSummary(
+    input.note?.trim() || { key: 'changedFields', fields: changedFields },
+  );
+  const snapshotStmt = repos.snapshots.buildInsertStatement({
+    id: snapshotId,
     kind: 'template',
     objectId: existing.id,
-    reason: 'save',
-    body: dualWrittenBody,
-    summary: input.note?.trim() || { key: 'changedFields', fields: changedFields },
     createdAt: timestamp,
+    reason: 'save',
+    summary: snapshotSummary,
+    body: serializeSnapshotBody(snapshotBodyToSave),
+    pinned: 0,
   });
+
+  await repos.templates.saveSnapshotStateWithSnapshot(
+    {
+      id: existing.id,
+      slug: existing.slug,
+      name: nextName,
+      description: existing.description,
+      baseKind: existing.baseKind,
+      baseSourceUrl: existing.baseSourceUrl ?? null,
+      baseBody: JSON.stringify(nextBaseBodyToSave),
+      overlay: JSON.stringify(nextOverlayToSave),
+      updatedAt: timestamp,
+    },
+    snapshotStmt,
+  );
+  await pruneSnapshotsForObject(env, 'template', existing.id, timestamp);
 
   // Apply slot binding deletions & upserts across all publications of this template
   for (const pub of templatePubs) {

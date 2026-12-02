@@ -2,24 +2,36 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { ALL_STARTER_TEMPLATE_TIERS } from '../../builtin';
 import {
+  checkTemplateUpstream,
   createTemplate,
+  createTemplateFromCommunity,
   deleteTemplate,
   getSimpleTemplateView,
   getTemplateById,
   getTemplateVersion,
   importTemplate,
   lintTemplateById,
+  listCommunityCatalog,
+  listTemplateModifications,
   listTemplates,
   listTemplateVersions,
   patchSimpleTemplateView,
+  previewCommunityTemplate,
   previewSubscription,
   previewTemplateById,
   probeTemplateById,
   quickCreateTemplate,
   rebaseTemplate,
   restoreTemplateVersion,
+  revertTemplateModification,
+  syncTemplateUpstream,
   updateTemplate,
 } from '../../application/templates';
+import {
+  COMMUNITY_CATALOG_IMPORT_FORMATS,
+  COMMUNITY_CATALOG_KINDS,
+  COMMUNITY_CATALOG_SOURCES,
+} from '../../builtin/community-catalog';
 import { requireAuth } from '../../lib/auth';
 import { json } from '../../lib/response';
 import { AppError } from '../../shared/errors';
@@ -183,6 +195,57 @@ const previewTemplateBodySchema = z
   .optional()
   .default({});
 
+const optionalQueryEnum = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.preprocess((val) => (val === '' ? undefined : val), z.enum(values).optional());
+
+const listCommunityCatalogQuerySchema = z.object({
+  source: optionalQueryEnum(COMMUNITY_CATALOG_SOURCES),
+  tier: optionalQueryEnum(['simple', 'advanced', 'pro'] as const),
+  mode: optionalQueryEnum(['select', 'fallback'] as const),
+  kind: optionalQueryEnum(COMMUNITY_CATALOG_KINDS),
+});
+
+const previewCommunityBodySchema = z.object({
+  catalogId: z.string().trim().min(1).optional(),
+  url: z.string().trim().url().optional(),
+  format: z.enum(COMMUNITY_CATALOG_IMPORT_FORMATS).optional(),
+});
+
+const createFromCommunityBodySchema = z.object({
+  catalogId: z.string().trim().min(1).optional(),
+  url: z.string().trim().url().optional(),
+  format: z.enum(COMMUNITY_CATALOG_IMPORT_FORMATS).optional(),
+  name: z.string().trim().min(1).max(120).optional(),
+  slug: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^[a-z0-9][a-z0-9_-]*$/i, '模板标识仅支持字母、数字、连字符和下划线')
+    .optional(),
+  description: z.string().max(1000).optional(),
+  note: z.string().max(500).optional(),
+});
+
+const syncUpstreamBodySchema = z
+  .object({
+    resolutions: z.array(conflictResolutionSchema).optional(),
+    note: z.string().max(500).optional(),
+  })
+  .optional()
+  .default({});
+
+function parseNonNegativeIntParam(raw: string, label: string): number {
+  if (!/^\d+$/.test(raw)) {
+    throw new AppError('VALIDATION_FAILED', `${label}必须为非负整数。`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new AppError('VALIDATION_FAILED', `${label}必须为非负整数。`);
+  }
+  return value;
+}
+
 function parseVersionParam(raw: string): number {
   if (!/^\d+$/.test(raw)) {
     throw new AppError('VALIDATION_FAILED', '模板版本号必须为正整数。');
@@ -207,6 +270,26 @@ async function rejectSubscriptionQueryParams(c: { req: { url: string } }, next: 
 }
 
 export const templateRoutes = new Hono<AppBindings>()
+  .get('/api/community-templates', requireAuth, validate('query', listCommunityCatalogQuerySchema), (c) => {
+    const query = c.req.valid('query');
+    return json(
+      listCommunityCatalog({
+        source: query.source,
+        tier: query.tier,
+        mode: query.mode,
+        kind: query.kind,
+      }),
+    );
+  })
+  .post(
+    '/api/community-templates/preview',
+    requireAuth,
+    rejectTelegramWrite,
+    validate('json', previewCommunityBodySchema),
+    async (c) => {
+      return json(await previewCommunityTemplate(c.env, c.req.valid('json')));
+    },
+  )
   .get('/api/templates', requireAuth, validate('query', listTemplatesQuerySchema), async (c) => {
     const query = c.req.valid('query');
     const requestedLimit = query.limit === undefined ? 100 : Number(query.limit);
@@ -264,6 +347,17 @@ export const templateRoutes = new Hono<AppBindings>()
         return json(result, { status: 201 });
       }
       return json(result);
+    },
+  )
+  .post(
+    '/api/templates/from-community',
+    requireAuth,
+    rejectTelegramWrite,
+    validate('json', createFromCommunityBodySchema),
+    async (c) => {
+      const result = await createTemplateFromCommunity(c.env, c.req.valid('json'));
+      await purgeAllPublicationCaches(c.env);
+      return json(result, { status: 201 });
     },
   )
   .get('/api/templates/:id/simple', requireAuth, async (c) => {
@@ -327,6 +421,33 @@ export const templateRoutes = new Hono<AppBindings>()
       return json(result);
     },
   )
+  .post('/api/templates/:id/check-upstream', requireAuth, rejectTelegramWrite, async (c) => {
+    return json(await checkTemplateUpstream(c.env, c.req.param('id')));
+  })
+  .post(
+    '/api/templates/:id/sync-upstream',
+    requireAuth,
+    rejectTelegramWrite,
+    validate('json', syncUpstreamBodySchema),
+    async (c) => {
+      const templateId = c.req.param('id');
+      const result = await syncTemplateUpstream(c.env, templateId, c.req.valid('json'));
+      if (result.applied) {
+        await purgePublicationCacheForTemplate(c.env, templateId);
+      }
+      return json(result);
+    },
+  )
+  .get('/api/templates/:id/modifications', requireAuth, async (c) => {
+    return json(await listTemplateModifications(c.env, c.req.param('id')));
+  })
+  .delete('/api/templates/:id/modifications/:opIndex', requireAuth, rejectTelegramWrite, async (c) => {
+    const templateId = c.req.param('id');
+    const opIndex = parseNonNegativeIntParam(c.req.param('opIndex'), '操作下标');
+    const result = await revertTemplateModification(c.env, templateId, opIndex);
+    await purgePublicationCacheForTemplate(c.env, templateId);
+    return json(result);
+  })
   .get('/api/templates/:id/versions', requireAuth, async (c) => {
     const versions = await listTemplateVersions(c.env, c.req.param('id'));
     return json({ versions });
