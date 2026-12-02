@@ -20,6 +20,7 @@ import {
   type AppCard,
   type TemplateBody,
 } from '../../../src/domain/templates';
+import { sha256Hex } from '../../../src/domain/templates/planner';
 import type { OutputProfile } from '../../../src/shared/clients';
 import type { TemplateGroupMode } from '../../../src/shared/schemas/template';
 
@@ -333,7 +334,13 @@ describe('compileSurge — capability matrix coverage & compatibility reporting'
     expect(rules).toContain('USER-AGENT,"MyApp, v1 \\"beta\\"",Surge Compat');
     expect(rules).toContain('URL-REGEX,"^https://a\\\\.example/x,y$",Surge Compat');
     expect(rules).toContain('AND,((DOMAIN-SUFFIX,example.com),(DEST-PORT,8443)),Surge Compat');
-    expect(rules).toContain('RULE-SET,https://rules.example/good.list,Surge Compat,no-resolve,update-interval=28800');
+    // Remote text ruleset is re-hosted by the translator: original URL -> /sub/remote/<sha256(original)>/surge
+    const hostedGoodListUrl = `${FIXED_BASE_URL}/sub/remote/${sha256Hex('https://rules.example/good.list')}/surge`;
+    expect(rules).toContain(`RULE-SET,${hostedGoodListUrl},Surge Compat,no-resolve,update-interval=28800`);
+    // Translatable yaml remote is re-hosted as well; the binary .mrs remote is dropped and never emitted
+    const hostedYamlUrl = `${FIXED_BASE_URL}/sub/remote/${sha256Hex('https://rules.example/bad.yaml')}/surge`;
+    expect(rules.some((l) => l.includes(hostedYamlUrl))).toBe(true);
+    expect(rules.some((l) => l.includes('bad.mrs'))).toBe(false);
     expect(rules).toContain('RULE-SET,ruleset-inline-rs-domain,Surge Compat');
     expect(rules).toContain(
       'RULE-SET,https://rules.example.com/rules/geosite-openai-surge.list,Surge Compat,update-interval=28800',
@@ -350,7 +357,8 @@ describe('compileSurge — capability matrix coverage & compatibility reporting'
     const codes = new Set(compiled.report.items.map((i) => i.code));
     expect(codes.has('UNSUPPORTED_RULE_TYPE')).toBe(true);
     expect(codes.has('UNSUPPORTED_LOGICAL_RULE')).toBe(true);
-    expect(codes.has('UNSUPPORTED_REMOTE_FORMAT')).toBe(true);
+    // yaml remotes are translatable now; the binary .mrs remote is the remaining remote-level failure
+    expect(codes.has('UNSUPPORTED_BINARY_RULESET')).toBe(true);
     expect(codes.has('UNSUPPORTED_PROVIDER_OPTION')).toBe(true);
     expect(codes.has('UNSUPPORTED_DNS_OPTION')).toBe(true);
     expect(codes.has('UNSUPPORTED_CLIENT_FEATURE')).toBe(true);
@@ -358,7 +366,10 @@ describe('compileSurge — capability matrix coverage & compatibility reporting'
     expect(codes.has('UNBOUND_NODE_SLOT')).toBe(true);
     expect(codes.has('MODULE_SKIPPED')).toBe(true);
     expect(codes.has('INVALID_CLIENT_PATCH')).toBe(true);
-    expect(compiled.report.stats.skippedRules).toBeGreaterThanOrEqual(5); // DOMAIN-REGEX, GEOSITE, bad AND, bad yaml, bad mrs
+    // Exactly 4: 3 unsupported inline conditions (DOMAIN-REGEX, GEOSITE, AND containing DOMAIN-REGEX)
+    // + 1 binary bad.mrs matcher the planner rejected (no binding). bad.yaml is translatable, so it is
+    // re-hosted and its RULE-SET above is not a skip.
+    expect(compiled.report.stats.skippedRules).toBe(4);
   });
 });
 

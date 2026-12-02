@@ -261,13 +261,15 @@ describe('compileMihomo — NodeSlot, excludeInfo, behavior split, modules, and 
     expect(rules).toContain('IP-CIDR6,2001:db8::/32,Custom Test,no-resolve');
     expect(rules).toContain('SRC-IP-CIDR,192.168.1.0/24,Custom Test');
 
-    // mrs + classical downgraded to yaml
-    const downgradedProvider = Object.values(ruleProviders).find((p) => p.url === 'https://example.com/classic.mrs');
-    expect(downgradedProvider?.format).toBe('yaml');
-    expect(compiled.report.items.some((item) => item.code === 'MRS_CLASSICAL_DOWNGRADED')).toBe(true);
+    // Unknown classical .mrs is a binary ruleset: never faked as a yaml provider, never left as a dead-chain provider
+    const droppedMrsProvider = Object.values(ruleProviders).find((p) => p.url === 'https://example.com/classic.mrs');
+    expect(droppedMrsProvider).toBeUndefined();
+    expect(rules.some((r) => r.includes('classic.mrs'))).toBe(false);
+    expect(compiled.report.items.some((item) => item.code === 'UNSUPPORTED_BINARY_RULESET')).toBe(true);
 
-    // Unsupported USER-AGENT & URL-REGEX skipped and recorded in compatibility report
-    expect(compiled.report.stats.skippedRules).toBe(2);
+    // Unsupported USER-AGENT & URL-REGEX skipped, plus the binary classic.mrs matcher the planner
+    // rejected (no binding) — both kinds are recorded in the compatibility report
+    expect(compiled.report.stats.skippedRules).toBe(3);
     expect(compiled.report.items.filter((item) => item.code === 'UNSUPPORTED_RULE_TYPE')).toHaveLength(2);
   });
 });

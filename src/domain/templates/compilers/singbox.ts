@@ -24,6 +24,8 @@ import { formatAllNodesGroupName, formatPoolDisplayName } from '../naming';
 import { planRulesetReferences, type PlannedMatcherBinding, type PlannedProvider } from '../planner';
 import { getNormalizedBodyPools } from '../pools';
 import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
+import { emitsRulesForCard, isRuleOnlyCard } from './card-policy';
+import { plannerWarningsToItems } from './plan-warnings';
 import {
   evaluatePoolEmptyProtection,
   poolCompatibilityLocation,
@@ -1387,16 +1389,11 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
     rulesetBehaviors: input.rulesetBehaviors,
     rulesetSlugs: legacyCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    access: input.access,
+    token: input.token,
     legacyInlinePriorityCompat: legacyCompat,
   });
-  for (const w of rulesetPlan.warnings) {
-    items.push({
-      code: w.code === 'CATALOG_ENTRY_MISSING' ? 'CATALOG_ENTRY_MISSING' : 'GEOSITE_CONVERTED_TO_SELF_HOSTED',
-      severity: w.code === 'CATALOG_ENTRY_MISSING' ? 'warning' : 'info',
-      message: w.message,
-      location: { cardId: w.cardId },
-    });
-  }
+  items.push(...plannerWarningsToItems(rulesetPlan.warnings));
 
   // 3. Allocate unique outbound tags (groups first so node tags never steal a group name)
   const usedOutboundTags = new Set<string>([DIRECT_TAG, 'block', 'dns-out']);
@@ -1442,6 +1439,7 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
   }
 
   for (const card of activeCards) {
+    if (isRuleOnlyCard(card)) continue;
     const first = card.effective.group.candidates[0];
     if (first && first.kind === 'builtin' && (first.id === 'REJECT' || first.id === 'REJECT-DROP')) {
       const drop = first.id === 'REJECT-DROP';
@@ -1913,7 +1911,13 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
 
   for (const card of activeCards) {
     if (cardEmittedAsReject.has(card.cardId)) continue;
-    const tag = cardTagById.get(card.cardId)!;
+    // A `ruleOnly` segment never owns an outbound: it only contributes rules that target another
+    // card's group. Emitting it here used to produce a tagless selector ({type:'selector'}) and a
+    // duplicated/undefined tag set, i.e. an invalid sing-box document.
+    if (isRuleOnlyCard(card)) continue;
+    const tag = cardTagById.get(card.cardId);
+    // Hard guard: never emit an outbound without a unique tag.
+    if (!tag) continue;
     const resolvedCandidates = resolveCandidatesForCard(card);
 
     // Special safety for dns-leak-guard final card when ZERO proxy nodes exist in any slot
@@ -2081,7 +2085,20 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
 
         const lowerUrl = rawUrl.toLowerCase();
         const metaMatch = rawUrl.match(METACUBEX_GEO_RE);
-        if (lowerUrl.endsWith('.srs')) {
+        if (provider.hostedTranslation) {
+          // The hosted /sub/remote/<hash>/sing-box endpoint always answers with a source-format JSON rule-set.
+          if (!emittedRuleSetTags.has(tag)) {
+            emittedRuleSetTags.add(tag);
+            ruleSets.push({
+              tag,
+              type: 'remote',
+              format: 'source',
+              url: rawUrl,
+              update_interval: formatSingboxDuration(provider.updateIntervalSec),
+            });
+          }
+          providerRuleSetTag.set(provider.id, tag);
+        } else if (lowerUrl.endsWith('.srs')) {
           if (!emittedRuleSetTags.has(tag)) {
             emittedRuleSetTags.add(tag);
             ruleSets.push({
@@ -2164,10 +2181,50 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
     catalogIndex: input.catalogIndex,
   });
 
+  /**
+   * Resolve which card owns the outbound for a `ruleOnly` segment.
+   *
+   * Only an explicit `targetCardId` may redirect a segment's rules. A missing, disabled or still
+   * `ruleOnly` target resolves to `null` and the segment is skipped safely (structured warning),
+   * so no rule is ever guessed onto an unrelated group.
+   */
+  const resolveRuleOnlyOwnerCardId = (card: ResolvedTemplateCard): string | null => {
+    const targetCardId = card.effective.targetCardId?.trim();
+    if (!targetCardId) return null;
+    const owner = activeCards.find((candidate) => candidate.cardId === targetCardId);
+    if (!owner || isRuleOnlyCard(owner)) return null;
+    return owner.cardId;
+  };
+
   for (const { card, matcher, matcherIndex } of orderedEmissions) {
-    if (card.effective.hidden) continue;
-    const target = resolveCardRuleTarget(card.cardId);
-    if (!target) continue;
+    // `hidden` only suppresses a card's own group; `ruleOnly` segments are hidden by design.
+    if (!emitsRulesForCard(card)) continue;
+    const ruleOnly = isRuleOnlyCard(card);
+    // A ruleOnly segment never owns an outbound; its rules target the owner card's group.
+    const ruleTargetCardId = ruleOnly ? resolveRuleOnlyOwnerCardId(card) : card.cardId;
+    if (!ruleTargetCardId) {
+      if (ruleOnly) {
+        items.push({
+          code: 'MISSING_CARD_REFERENCE',
+          severity: 'warning',
+          message: `纯规则分段「${card.effective.name}」的目标策略组不存在或未启用，已跳过其规则。`,
+          location: { cardId: card.cardId },
+        });
+      }
+      continue;
+    }
+    const target = resolveCardRuleTarget(ruleTargetCardId);
+    if (!target) {
+      if (ruleOnly) {
+        items.push({
+          code: 'MISSING_CARD_REFERENCE',
+          severity: 'warning',
+          message: `纯规则分段「${card.effective.name}」的目标策略组「${ruleTargetCardId}」未产出出站，已跳过其规则。`,
+          location: { cardId: card.cardId },
+        });
+      }
+      continue;
+    }
 
     if (matcher.kind === 'inline') {
       for (const cond of matcher.conditions) {

@@ -20,6 +20,8 @@ import {
 } from '../planner';
 import { getNormalizedBodyPools } from '../pools';
 import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
+import { emitsRulesForCard, isRuleOnlyCard, resolveRulePolicyName } from './card-policy';
+import { plannerWarningsToItems } from './plan-warnings';
 import {
   emitPriorityInlinedProviderRules,
   evaluatePoolEmptyProtection,
@@ -623,6 +625,8 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
   const declaredGroupNames: string[] = [];
 
   for (const card of enabledCards) {
+    // `ruleOnly` segmented cards never own a policy group.
+    if (isRuleOnlyCard(card)) continue;
     const original = card.effective.name;
     const sanitized = sanitizeLoonGroupName(original, card.cardId);
     const unique = allocateUniqueName(
@@ -683,6 +687,8 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
     rulesetBehaviors: input.rulesetBehaviors,
     rulesetSlugs: legacyPriorityCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    access: input.access,
+    token: input.token,
     orderedEmissions,
     legacyInlinePriorityCompat: legacyPriorityCompat,
   });
@@ -699,39 +705,18 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
         },
   );
 
-  for (const warning of plan.warnings) {
-    if (warning.code === 'CATALOG_ENTRY_MISSING') {
-      items.push({
-        code: 'CATALOG_ENTRY_MISSING',
-        severity: 'warning',
-        message: warning.message,
-        location: { cardId: warning.cardId },
-      });
-    } else if (warning.code === 'GEOSITE_CONVERTED_TO_SELF_HOSTED') {
-      items.push({
-        code: 'GEOSITE_CONVERTED_TO_SELF_HOSTED',
-        severity: 'info',
-        message: warning.message,
-        location: { cardId: warning.cardId },
-      });
-    } else if (warning.code === 'REMOTE_INLINED_FOR_LOCAL_FIRST_CLIENT') {
-      items.push({
-        code: 'REMOTE_INLINED_FOR_LOCAL_FIRST_CLIENT',
-        severity: 'info',
-        message: warning.message,
-        location: { cardId: warning.cardId },
-      });
-    }
-  }
+  items.push(...plannerWarningsToItems(plan.warnings));
 
   const providerById = new Map<string, PlannedProvider>();
   for (const provider of plan.providers) {
     providerById.set(provider.id, provider);
-    if (!isRemoteFormatSupported('loon', provider.format, provider.behavior)) {
+    // `.srs` is a sing-box-only binary container; every text client treats it as plain text.
+    const declaredFormat = provider.format === 'srs' ? 'text' : provider.format;
+    if (!isRemoteFormatSupported('loon', declaredFormat, provider.behavior)) {
       items.push({
         code: 'UNSUPPORTED_REMOTE_FORMAT',
         severity: 'warning',
-        message: `Loon 远程规则仅支持纯文本格式，规则集 ${provider.id} 的原始格式 ${provider.format} 可能需要转换后使用。`,
+        message: `Loon 远程规则仅支持纯文本格式，规则集 ${provider.id} 的原始格式 ${declaredFormat} 可能需要转换后使用。`,
         location: { providerId: provider.id },
       });
     }
@@ -938,6 +923,8 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
 
     // Card strategy groups
     for (const card of enabledCards) {
+      // `ruleOnly` segmented cards only contribute rules, never their own policy group.
+      if (isRuleOnlyCard(card)) continue;
       const groupName = cardGroupNameById.get(card.cardId)!;
       const members = resolveCandidates(card.effective.group.candidates, groupName, { cardId: card.cardId });
       // Empty DIRECT fallback uses select so DIRECT is never speed-tested.
@@ -1052,8 +1039,11 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
   };
 
   for (const { card, matcher, matcherIndex } of orderedEmissions) {
-    if (card.effective.hidden) continue;
-    const policyName = cardGroupNameById.get(card.cardId)!;
+    // `hidden` only suppresses this card's own policy group; a `ruleOnly` segment owns no group at
+    // all, so its rules must still be emitted (imported segment cards are intentionally hidden).
+    if (!emitsRulesForCard(card)) continue;
+    const policyName = resolveRulePolicyName(card, cardGroupNameById);
+    if (!policyName) continue;
     const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
     if (matcher.kind === 'geoip') {
@@ -1073,7 +1063,13 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
       continue;
     }
 
-    if (!binding) continue;
+    // A missing binding means the planner rejected this matcher outright (e.g. an unknown binary
+    // `.mrs` ruleset that cannot be transliterated): nothing is emitted, so count it as a skipped rule
+    // instead of dropping it silently.
+    if (!binding) {
+      skippedRules += 1;
+      continue;
+    }
 
     for (const providerId of binding.providerIds) {
       const provider = providerById.get(providerId);

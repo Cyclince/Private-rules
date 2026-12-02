@@ -287,14 +287,17 @@ describe('compileStash — capability matrix coverage & compatibility reporting'
     expect(groups[0]?.proxies).toContain('REJECT-DROP');
     expect(groups[0]?.filter).toBe('(?i)^(?!.*(?:过期)).*(?:IPLC)');
 
-    // 4. Inline rule-provider emitted with type: inline; mrs classical downgraded to yaml
+    // 4. Inline rule-provider emitted with type: inline; unknown classical .mrs dropped (no fake yaml provider)
     expect(ruleProviders['ruleset-my-inline-rs-domain']).toEqual({
       type: 'inline',
       behavior: 'domain',
       payload: ['+.inline.example', 'exact.inline.example'],
     });
-    const mrsDowngraded = Object.values(ruleProviders).find((p) => p.url === 'https://rules.example/classical.mrs');
-    expect(mrsDowngraded?.format).toBe('yaml');
+    const droppedMrsProvider = Object.values(ruleProviders).find(
+      (p) => p.url === 'https://rules.example/classical.mrs',
+    );
+    expect(droppedMrsProvider).toBeUndefined();
+    expect(rules.some((r) => r.includes('classical.mrs'))).toBe(false);
 
     // 5. Every single unsupported/partial capability is explicitly reported
     const codes = new Set(compiled.report.items.map((i) => i.code));
@@ -302,7 +305,7 @@ describe('compileStash — capability matrix coverage & compatibility reporting'
     expect(codes.has('PROXY_SERVER_NAMESERVER_INFERRED')).toBe(true);
     expect(codes.has('UNSUPPORTED_PROVIDER_OPTION')).toBe(true);
     expect(codes.has('UNBOUND_NODE_SLOT')).toBe(true);
-    expect(codes.has('MRS_CLASSICAL_DOWNGRADED')).toBe(true);
+    expect(codes.has('UNSUPPORTED_BINARY_RULESET')).toBe(true);
     expect(codes.has('PARTIAL_GEOSITE_SUPPORT')).toBe(true);
     expect(codes.has('MODULE_SKIPPED')).toBe(true);
     expect(codes.has('INVALID_CLIENT_PATCH')).toBe(true);

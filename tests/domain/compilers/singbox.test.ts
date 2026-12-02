@@ -22,6 +22,7 @@ import {
   type AppCard,
   type TemplateBody,
 } from '../../../src/domain/templates';
+import { sha256Hex } from '../../../src/domain/templates/planner';
 import { SUPPORTED_TEMPLATE_CLIENTS, type OutputProfile } from '../../../src/shared/clients';
 import type { TemplateGroupMode } from '../../../src/shared/schemas/template';
 
@@ -710,6 +711,12 @@ describe('compileSingbox — special characters, DNS leak guard, rulesets, compa
         }),
       ]),
     );
+    // Previously UNSUPPORTED_REMOTE_FORMAT: the text remote is now re-hosted as a valid sing-box source ruleset
+    const hostedRemoteUrl = `${FIXED_BASE_URL}/sub/remote/${sha256Hex('https://example.com/custom.list')}/sing-box`;
+    const hostedRemote = (parsed.route.rule_set ?? []).find((rs) => rs.url === hostedRemoteUrl);
+    expect(hostedRemote).toBeDefined();
+    expect(hostedRemote?.type).toBe('remote');
+    expect(hostedRemote?.format).toBe('source');
     // Port range + single port compiled cleanly
     expect(parsed.route.rules).toEqual(
       expect.arrayContaining([
@@ -721,9 +728,10 @@ describe('compileSingbox — special characters, DNS leak guard, rulesets, compa
     expect(codes).toContain('STALE_NODE_SNAPSHOT');
     expect(codes).toContain('SKIPPED_UNSUPPORTED_NODES');
     expect(codes).toContain('UNSUPPORTED_GROUP_TYPE');
-    expect(codes).toContain('UNSUPPORTED_REMOTE_FORMAT');
+    expect(codes).not.toContain('UNSUPPORTED_REMOTE_FORMAT');
     expect(codes).toContain('UNSUPPORTED_RULE_TYPE');
-    expect(res.report.stats.skippedRules).toBe(4); // 3 unsupported inline types + 1 skipped .list remote
+    // only the 3 unsupported inline types remain skipped (USER-AGENT, URL-REGEX, IP-ASN); the text .list remote is usable now
+    expect(res.report.stats.skippedRules).toBe(3);
   });
 
   it('helper sanitizers and duration formatter behave deterministically', () => {

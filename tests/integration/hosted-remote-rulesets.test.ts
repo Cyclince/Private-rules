@@ -10,7 +10,7 @@ import { migrateSqliteDatabase } from '../../src/infrastructure/database/sqlite/
 import { validateRemoteSourceUrl } from '../../src/infrastructure/http/fetch';
 import { addRule, createCategory } from '../../src/lib/db';
 import { createApp } from '../../src/server/app';
-import type { Matcher } from '../../src/shared/schemas/card';
+import type { AppCard, Matcher } from '../../src/shared/schemas/card';
 import type { TemplateBody } from '../../src/shared/schemas/template';
 import type { Env } from '../../src/types';
 
@@ -310,5 +310,348 @@ describe('PI-C2b2 hosted remote rulesets and on-demand GeoSite hosting', () => {
     expect(body).toContain('local-only.example.com');
     expect(body).not.toContain('openai.com');
     expect(fetchCalls).toBe(0);
+  });
+
+  it('serves a pinned snapshot publication from its snapshot and fails closed once the pin is invalidated', async () => {
+    const snapshotUrl = 'https://example.com/rules/pinned-a.yaml';
+    const liveUrl = 'https://example.com/rules/pinned-b.yaml';
+    const pinnedTemplateId = 'tpl-pinned';
+    const pinnedGroup = (): AppCard['group'] => ({ type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] });
+    const makePinnedBody = (matchers: Matcher[]): TemplateBody => ({
+      slots: [],
+      pools: [],
+      complexity: 'advanced',
+      cardLibrary: 'v2',
+      emojiPrefix: false,
+      cards: [{ cardId: 'card-pinned-main', enabled: true }],
+      embeddedCards: [
+        {
+          id: 'card-pinned-main',
+          slug: 'card-pinned-main',
+          name: 'Pinned main',
+          category: 'other',
+          stage: 'app',
+          group: pinnedGroup(),
+          matchers,
+        },
+      ],
+      groupMode: 'select',
+      final: { kind: 'builtin', id: 'DIRECT' },
+      output: 'full',
+      dns: { mode: 'fake-ip' },
+      modules: [],
+    });
+    const snapshotBody = makePinnedBody([
+      { kind: 'remote', url: snapshotUrl, behavior: 'domain', format: 'yaml' },
+      { kind: 'geosite', name: 'openai' },
+    ]);
+    const liveBody = makePinnedBody([
+      { kind: 'remote', url: liveUrl, behavior: 'domain', format: 'yaml' },
+      { kind: 'geosite', name: 'anthropic' },
+    ]);
+
+    const repos = createRepositories(env.DB);
+    const timestamp = nowIso();
+    await repos.templates.create({
+      id: pinnedTemplateId,
+      slug: pinnedTemplateId,
+      name: 'Pinned template',
+      description: '',
+      baseKind: 'blank',
+      baseSourceUrl: null,
+      baseBody: JSON.stringify(snapshotBody),
+      overlay: '[]',
+      currentVersion: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    await repos.snapshots.insert({
+      id: 'snap-pinned-a',
+      kind: 'template',
+      objectId: pinnedTemplateId,
+      createdAt: timestamp,
+      reason: 'save',
+      summary: '',
+      body: JSON.stringify(snapshotBody),
+      pinned: 0,
+    });
+    await repos.publications.create({
+      id: 'pub-pinned-public',
+      slug: 'pub-pinned-public',
+      templateId: pinnedTemplateId,
+      pinnedSnapshotId: 'snap-pinned-a',
+      clients: JSON.stringify(['mihomo']),
+      access: 'public',
+      output: 'full',
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+
+    const geositeUrl = buildMetacubexGeositeListUrl('openai');
+    upstream = (url) => {
+      if (url === geositeUrl) return new Response('openai.com\n+.openai.com\n', { status: 200 });
+      if (url.includes('pinned-a.yaml')) return new Response('payload:\n  - pinned-a.example.com\n', { status: 200 });
+      if (url.includes('pinned-b.yaml')) return new Response('payload:\n  - pinned-b.example.com\n', { status: 200 });
+      return new Response('not found', { status: 404 });
+    };
+
+    const snapshotHash = await hashFor(snapshotUrl);
+    const liveHash = await hashFor(liveUrl);
+
+    const pinned = await app.request('/sub/remote/' + snapshotHash + '/loon', {}, env);
+    expect(pinned.status).toBe(200);
+    expect(fetchCalls).toBe(1);
+    expect(await pinned.text()).toContain('pinned-a.example.com');
+
+    // The live template body moves to a different remote URL + GeoSite afterwards.
+    await database
+      .prepare('UPDATE templates SET base_body = ? WHERE id = ?')
+      .bind(JSON.stringify(liveBody), pinnedTemplateId)
+      .run();
+
+    const pinnedAfterEdit = await app.request('/sub/remote/' + snapshotHash + '/loon', {}, env);
+    expect(pinnedAfterEdit.status).toBe(200);
+    expect(await pinnedAfterEdit.text()).toContain('pinned-a.example.com');
+
+    const liveOnPublicRoute = await app.request('/sub/remote/' + liveHash + '/loon', {}, env);
+    expect(liveOnPublicRoute.status).toBe(404);
+
+    const pinnedGeosite = await app.request('/rules/geosite-openai-loon.list', {}, env);
+    expect(pinnedGeosite.status).toBe(200);
+    expect(await pinnedGeosite.text()).toContain('openai.com');
+
+    const beforeLiveGeosite = fetchCalls;
+    const liveGeosite = await app.request('/rules/geosite-anthropic-loon.list', {}, env);
+    expect(liveGeosite.status).toBe(404);
+    expect(fetchCalls).toBe(beforeLiveGeosite);
+
+    // Same template, different pins: the hosted allowlist must resolve each pin from its own
+    // snapshot body instead of reusing the first publication body cached for the template id.
+    await repos.snapshots.insert({
+      id: 'snap-pinned-b',
+      kind: 'template',
+      objectId: pinnedTemplateId,
+      createdAt: nowIso(),
+      reason: 'save',
+      summary: '',
+      body: JSON.stringify(liveBody),
+      pinned: 0,
+    });
+    await repos.publications.create({
+      id: 'pub-pinned-token',
+      slug: 'pub-pinned-token',
+      templateId: pinnedTemplateId,
+      pinnedSnapshotId: 'snap-pinned-b',
+      clients: JSON.stringify(['mihomo']),
+      access: 'token',
+      output: 'full',
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+
+    const tokenPinnedLive = await app.request('/sub/' + env.RULE_TOKEN + '/remote/' + liveHash + '/loon', {}, env);
+    expect(tokenPinnedLive.status).toBe(200);
+    expect(await tokenPinnedLive.text()).toContain('pinned-b.example.com');
+
+    const tokenPinnedSnapshot = await app.request(
+      '/sub/' + env.RULE_TOKEN + '/remote/' + snapshotHash + '/loon',
+      {},
+      env,
+    );
+    expect(tokenPinnedSnapshot.status).toBe(200);
+    expect(await tokenPinnedSnapshot.text()).toContain('pinned-a.example.com');
+
+    const publicStillSnapshot = await app.request('/sub/remote/' + snapshotHash + '/loon', {}, env);
+    expect(publicStillSnapshot.status).toBe(200);
+    const tokenOnlyUrlOnPublicRoute = await app.request('/sub/remote/' + liveHash + '/loon', {}, env);
+    expect(tokenOnlyUrlOnPublicRoute.status).toBe(404);
+
+    // Simulates a pruned pin: the pinned snapshot no longer resolves as a template snapshot.
+    await database.prepare('UPDATE snapshots SET kind = ? WHERE id = ?').bind('pruned', 'snap-pinned-a').run();
+
+    const beforeInvalidated = fetchCalls;
+    const invalidatedRemote = await app.request('/sub/remote/' + snapshotHash + '/loon', {}, env);
+    expect(invalidatedRemote.status).toBe(404);
+    const invalidatedGeosite = await app.request('/rules/geosite-openai-loon.list', {}, env);
+    expect(invalidatedGeosite.status).toBe(404);
+    expect(fetchCalls).toBe(beforeInvalidated);
+
+    // An invalidated pin contributes nothing at all: it never falls back to the live body.
+    const noLiveFallback = await app.request('/sub/remote/' + liveHash + '/loon', {}, env);
+    expect(noLiveFallback.status).toBe(404);
+    expect(fetchCalls).toBe(beforeInvalidated);
+  });
+
+  it('registers a rule-only fragment source only while its target main card is active', async () => {
+    const enabledFragmentUrl = 'https://example.com/rules/fragment-enabled.list';
+    const disabledFragmentUrl = 'https://example.com/rules/fragment-disabled.list';
+    const orphanFragmentUrl = 'https://example.com/rules/fragment-orphan.list';
+
+    const fragGroup = (): AppCard['group'] => ({ type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] });
+    type FragmentFlags = { hidden?: boolean; ruleOnly?: boolean; targetCardId?: string };
+    const fragCard = (id: string, matchers: Matcher[], flags: FragmentFlags = {}): AppCard => ({
+      id,
+      slug: id,
+      name: id,
+      category: 'other',
+      stage: 'app',
+      group: fragGroup(),
+      matchers,
+      ...(flags.hidden === undefined ? {} : { hidden: flags.hidden }),
+      ...(flags.ruleOnly === undefined ? {} : { ruleOnly: flags.ruleOnly }),
+      ...(flags.targetCardId === undefined ? {} : { targetCardId: flags.targetCardId }),
+    });
+    const makeFragmentBody = (embeddedCards: AppCard[], cards: TemplateBody['cards']): TemplateBody => ({
+      slots: [],
+      pools: [],
+      complexity: 'advanced',
+      cardLibrary: 'v2',
+      emojiPrefix: false,
+      cards,
+      embeddedCards,
+      groupMode: 'select',
+      final: { kind: 'builtin', id: 'DIRECT' },
+      output: 'full',
+      dns: { mode: 'fake-ip' },
+      modules: [],
+    });
+    const seedFragmentPublication = async (key: string, body: TemplateBody): Promise<void> => {
+      const repos = createRepositories(env.DB);
+      const timestamp = nowIso();
+      await repos.templates.create({
+        id: 'tpl-' + key,
+        slug: 'tpl-' + key,
+        name: 'Template ' + key,
+        description: '',
+        baseKind: 'blank',
+        baseSourceUrl: null,
+        baseBody: JSON.stringify(body),
+        overlay: '[]',
+        currentVersion: 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+      await repos.publications.create({
+        id: 'pub-' + key,
+        slug: 'pub-' + key,
+        templateId: 'tpl-' + key,
+        clients: JSON.stringify(['mihomo']),
+        access: 'public',
+        output: 'full',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+    };
+
+    await seedFragmentPublication(
+      'frag-ok',
+      makeFragmentBody(
+        [
+          fragCard('frag-main', []),
+          fragCard(
+            'frag-live',
+            [
+              { kind: 'remote', url: enabledFragmentUrl, behavior: 'domain', format: 'text' },
+              { kind: 'geosite', name: 'fragenabled' },
+            ],
+            { hidden: true, ruleOnly: true, targetCardId: 'frag-main' },
+          ),
+        ],
+        [
+          { cardId: 'frag-main', enabled: true },
+          { cardId: 'frag-live', enabled: true },
+        ],
+      ),
+    );
+    await seedFragmentPublication(
+      'frag-off',
+      makeFragmentBody(
+        [
+          fragCard('frag-main-off', []),
+          fragCard(
+            'frag-off',
+            [
+              { kind: 'remote', url: disabledFragmentUrl, behavior: 'domain', format: 'text' },
+              { kind: 'geosite', name: 'fragdisabled' },
+            ],
+            { hidden: true, ruleOnly: true, targetCardId: 'frag-main-off' },
+          ),
+        ],
+        [
+          { cardId: 'frag-main-off', enabled: false },
+          { cardId: 'frag-off', enabled: true },
+        ],
+      ),
+    );
+    await seedFragmentPublication(
+      'frag-orphan',
+      makeFragmentBody(
+        [
+          fragCard(
+            'frag-orphan',
+            [
+              { kind: 'remote', url: orphanFragmentUrl, behavior: 'domain', format: 'text' },
+              { kind: 'geosite', name: 'fragorphan' },
+            ],
+            { hidden: true, ruleOnly: true, targetCardId: 'frag-absent-main' },
+          ),
+        ],
+        [{ cardId: 'frag-orphan', enabled: true }],
+      ),
+    );
+
+    const enabledGeositeUrl = buildMetacubexGeositeListUrl('fragenabled');
+    upstream = (url) =>
+      url.includes('fragment-enabled.list') || url === enabledGeositeUrl
+        ? new Response('fragenabled.com\n+.fragenabled.com\n', { status: 200 })
+        : new Response('not found', { status: 404 });
+
+    const enabledHash = await hashFor(enabledFragmentUrl);
+    const enabledFragment = await app.request('/sub/remote/' + enabledHash + '/loon', {}, env);
+    expect(enabledFragment.status).toBe(200);
+    expect(fetchCalls).toBe(1);
+    expect(await enabledFragment.text()).toContain('fragenabled.com');
+
+    const enabledGeosite = await app.request('/rules/geosite-fragenabled-loon.list', {}, env);
+    expect(enabledGeosite.status).toBe(200);
+    expect(await enabledGeosite.text()).toContain('fragenabled.com');
+
+    // Disabled target and missing target: the fragment emits no rules, so nothing is registered.
+    const beforeInactiveFragments = fetchCalls;
+    const disabledHash = await hashFor(disabledFragmentUrl);
+    const disabledFragment = await app.request('/sub/remote/' + disabledHash + '/loon', {}, env);
+    expect(disabledFragment.status).toBe(404);
+    const disabledGeosite = await app.request('/rules/geosite-fragdisabled-loon.list', {}, env);
+    expect(disabledGeosite.status).toBe(404);
+
+    const orphanHash = await hashFor(orphanFragmentUrl);
+    const orphanFragment = await app.request('/sub/remote/' + orphanHash + '/loon', {}, env);
+    expect(orphanFragment.status).toBe(404);
+    const orphanGeosite = await app.request('/rules/geosite-fragorphan-loon.list', {}, env);
+    expect(orphanGeosite.status).toBe(404);
+    expect(fetchCalls).toBe(beforeInactiveFragments);
+  });
+
+  it('refuses inherited object members as client formats without making any outbound request', async () => {
+    const sourceUrl = 'https://example.com/rules/format-probe.yaml';
+    const cardId = await seedCard('format-probe', [
+      { kind: 'remote', url: sourceUrl, behavior: 'domain', format: 'yaml' },
+    ]);
+    await seedPublication('format-probe', cardId, 'public');
+
+    upstream = () => new Response('payload:\n  - probe.example.com\n', { status: 200 });
+
+    const hash = await hashFor(sourceUrl);
+    for (const clientFormat of ['__proto__', 'toString', 'constructor', 'hasOwnProperty', 'unknown-format']) {
+      const beforeProbe = fetchCalls;
+      const probed = await app.request('/sub/remote/' + hash + '/' + clientFormat, {}, env);
+      expect(probed.status).toBe(404);
+      expect(fetchCalls).toBe(beforeProbe);
+    }
+
+    const supported = await app.request('/sub/remote/' + hash + '/loon', {}, env);
+    expect(supported.status).toBe(200);
+    expect(fetchCalls).toBe(1);
+    expect(await supported.text()).toContain('probe.example.com');
   });
 });

@@ -172,6 +172,11 @@ export type ResolvedPublicationDelivery =
       resolvedSnapshots?: Map<string, ResolvedSlotNodesResult>;
       /** Slot IDs whose resolved snapshot fell back to stale cached data. */
       staleSlotIds?: string[];
+      /**
+       * Plaintext subscriber token, present only for `token` deliveries. Used to build
+       * token-hosted translation URLs; never logged and never part of the cache identity.
+       */
+      token?: string;
     };
 
 function decodeOffsetCursor(raw?: string): number {
@@ -297,7 +302,14 @@ async function resolvePinnedSnapshotIdForWrite(
   return null;
 }
 
-async function loadResolvedBodyForPublication(
+/**
+ * Resolves the exact template body a publication is compiled from: the pinned
+ * timestamped snapshot when one is set, the legacy pinned version body when
+ * `pinnedVersion` is used, or the live template body otherwise. Pinned lookups fail
+ * closed (never fall back to the live template) so a delivery and the hosted-ruleset
+ * allowlist always agree on the same body.
+ */
+export async function loadResolvedBodyForPublication(
   env: Env,
   template: TemplateRecord,
   publication: Pick<Publication, 'pinnedSnapshotId' | 'pinnedVersion'>,
@@ -893,6 +905,7 @@ export async function resolvePublicationDelivery(
     bindingRows,
     ...(resolvedSnapshots ? { resolvedSnapshots } : {}),
     ...(staleSlotIds ? { staleSlotIds } : {}),
+    ...(params.access === 'token' && params.token ? { token: params.token } : {}),
     cacheIdentity: {
       publicationId: publication.id,
       slug: publication.slug,
@@ -983,6 +996,8 @@ export async function compilePublicationDelivery(
     catalogIndex,
     ...buildRulesetCompileInputs(rulesetCtx),
     baseUrl,
+    access: delivery.cacheIdentity.access,
+    ...(delivery.token ? { token: delivery.token } : {}),
     slotBindings,
     iconPack,
     githubMirrorUrl: settings.githubMirrorUrl || undefined,

@@ -29,6 +29,8 @@ import { formatPoolDisplayName } from '../naming';
 import { planRulesetReferences, type PlannedMatcherBinding, type PlannedProvider } from '../planner';
 import { getNormalizedBodyPools } from '../pools';
 import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
+import { emitsRulesForCard, isRuleOnlyCard, resolveRulePolicyName } from './card-policy';
+import { plannerWarningsToItems } from './plan-warnings';
 import {
   evaluatePoolEmptyProtection,
   poolCompatibilityLocation,
@@ -445,7 +447,7 @@ function buildStashRuleProviderEntry(
     };
   }
 
-  let effectiveFormat: RemoteRuleFormat = provider.format;
+  let effectiveFormat: RemoteRuleFormat = provider.format === 'srs' ? 'text' : provider.format;
   if (effectiveFormat === 'mrs' && !isRemoteFormatSupported('stash', 'mrs', provider.behavior)) {
     effectiveFormat = 'yaml';
     items.push({
@@ -816,6 +818,7 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
   const poolGroupNameById = new Map<string, string>();
 
   for (const card of enabledCards) {
+    if (isRuleOnlyCard(card)) continue;
     const sanitized = sanitizeStashGroupName(card.effective.name, card.cardId);
     const finalName = allocateUniqueName(
       sanitized,
@@ -896,6 +899,7 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
   const proxyGroups: Record<string, unknown>[] = [];
 
   for (const card of enabledCards) {
+    if (isRuleOnlyCard(card)) continue;
     const groupName = cardGroupNameById.get(card.cardId)!;
     const groupSpec = card.effective.group;
     let effectiveGroupType = groupSpec.type;
@@ -1275,18 +1279,13 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
     rulesetBehaviors: input.rulesetBehaviors,
     rulesetSlugs: legacyCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    access: input.access,
+    token: input.token,
     legacyInlinePriorityCompat: legacyCompat,
   });
 
   for (const warning of plan.warnings) {
-    if (warning.code === 'CATALOG_ENTRY_MISSING') {
-      items.push({
-        code: 'CATALOG_ENTRY_MISSING',
-        severity: 'warning',
-        message: warning.message,
-        location: { cardId: warning.cardId },
-      });
-    }
+    items.push(...plannerWarningsToItems([warning]));
   }
 
   const inlinePayloads = toInlinePayloadsMap(input.inlineRulePayloads);
@@ -1340,8 +1339,11 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
   });
 
   for (const { card, matcher, matcherIndex } of orderedEmissions) {
-    if (card.effective.hidden) continue;
-    const policyName = cardGroupNameById.get(card.cardId)!;
+    // `hidden` only suppresses this card's own policy group; a `ruleOnly` segment owns no group at
+    // all, so its rules must still be emitted (imported segment cards are intentionally hidden).
+    if (!emitsRulesForCard(card)) continue;
+    const policyName = resolveRulePolicyName(card, cardGroupNameById);
+    if (!policyName) continue;
     const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
     if (matcher.kind === 'geosite') {
@@ -1377,7 +1379,13 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
     }
 
     // 'ruleset' | 'catalog' | 'remote' -> emit planned RULE-SET lines
-    if (!binding || binding.providerIds.length === 0) continue;
+    // A missing/empty binding means the planner dropped this matcher outright (e.g. an unknown binary
+    // `.mrs` ruleset that cannot be transliterated): nothing is emitted, so count it as a skipped rule
+    // instead of dropping it silently.
+    if (!binding || binding.providerIds.length === 0) {
+      skippedRules += 1;
+      continue;
+    }
     for (const providerId of binding.providerIds) {
       const providerKey = ruleProviderKeyById.get(providerId);
       if (!providerKey) continue;

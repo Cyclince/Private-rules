@@ -9,7 +9,7 @@ import {
   type EquivalentRulesetFormat,
   type TextRulesetFormat,
 } from '../../domain/templates/ruleset-equivalents';
-import { applyOverlay } from '../../domain/templates/overlay';
+import { emitsRulesForCardInTemplate } from '../../domain/templates/compilers/card-policy';
 import { resolveTemplateCards } from '../../domain/templates/model';
 import { validateRemoteSourceUrl, type DnsResolver } from '../../infrastructure/http/fetch';
 import { rewriteGithubUrl } from '../../lib/github-mirror';
@@ -18,6 +18,7 @@ import { isAppError } from '../../shared/errors';
 import type { Env } from '../../types';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
+import { loadResolvedBodyForPublication } from '../publications';
 import { collectReferencedSources } from '../templates';
 import {
   loadRemoteRulesetSource,
@@ -262,8 +263,13 @@ function collectCardSources(
   catalogIndex: Map<string, CatalogEntry>,
 ): { remote: Array<{ url: string; behavior: RemoteRuleBehavior; format?: RemoteRuleFormat }> } {
   const remote: Array<{ url: string; behavior: RemoteRuleBehavior; format?: RemoteRuleFormat }> = [];
-  for (const card of resolveTemplateCards(body, cards).cards) {
-    if (!card.enabled || card.effective.hidden) continue;
+  const resolvedCards = resolveTemplateCards(body, cards).cards;
+  for (const card of resolvedCards) {
+    // `hidden` alone must not drop a source: `ruleOnly` segment cards are hidden by design and may
+    // be the only reference to a URL that other clients need hosted/translated. A fragment whose
+    // target main card is missing or disabled is dropped by the compilers, so it must not keep
+    // this URL allowlisted (and therefore fetchable) either.
+    if (!emitsRulesForCardInTemplate(card, resolvedCards)) continue;
     for (const matcher of card.effective.matchers) {
       if (matcher.kind === 'remote') {
         remote.push({
@@ -286,6 +292,17 @@ function collectCardSources(
     }
   }
   return { remote };
+}
+
+/**
+ * Cache key suffix describing which template body a publication is compiled from.
+ * Two publications of the same template may pin different snapshots, so the body and
+ * card-lookup caches must be keyed by the pin, not only by the template ID.
+ */
+function publicationPinnedKey(publication: { pinnedSnapshotId?: string; pinnedVersion?: number }): string {
+  if (publication.pinnedSnapshotId) return `snap:${publication.pinnedSnapshotId}`;
+  if (publication.pinnedVersion !== undefined) return `v:${publication.pinnedVersion}`;
+  return 'live';
 }
 
 /**
@@ -319,16 +336,25 @@ export async function collectAllowlistedRemoteSources(
     }
     if (!template) continue;
 
-    let body = bodies.get(template.id);
+    // A pinned publication is delivered from its timestamped template snapshot, so the
+    // allowlist must resolve the same body (C2b2). A pin whose snapshot was pruned fails
+    // closed: the publication contributes nothing instead of falling back to the live
+    // template, which would allowlist URLs no subscriber is actually served.
+    const bodyKey = `${template.id}|${publicationPinnedKey(publication)}`;
+    let body = bodies.get(bodyKey);
     if (!body) {
-      body = applyOverlay(template.baseBody, template.overlay).resolved;
-      bodies.set(template.id, body);
+      try {
+        body = (await loadResolvedBodyForPublication(env, template, publication)).resolvedBody;
+      } catch {
+        continue;
+      }
+      bodies.set(bodyKey, body);
     }
 
-    let cards = cardMaps.get(template.id);
+    let cards = cardMaps.get(bodyKey);
     if (!cards) {
       cards = await loadCardLookup(env, body);
-      cardMaps.set(template.id, cards);
+      cardMaps.set(bodyKey, cards);
     }
 
     // Covers catalog entries and enhancement-module synthesized GeoSite cards too.
@@ -486,10 +512,14 @@ export async function serveHostedRemoteRuleset(
   params: { hash: string; clientFormat: string; access: HostedSourceAccess },
   options: HostedTranslationOptions = {},
 ): Promise<HostedRemoteRulesetResult> {
-  const hash = params.hash.trim().toLowerCase();
+  const hash = params.hash.trim();
   if (!HASH_PATTERN.test(hash)) return { status: 'not_found' };
 
-  const targetClient = CLIENT_FORMAT_MAP[params.clientFormat.trim().toLowerCase() as HostedRemoteClientFormat];
+  // `CLIENT_FORMAT_MAP` is a plain object, so a bare index would accept inherited members
+  // (`toString`, `__proto__`, ...) as client formats and start an outbound fetch for them.
+  const clientFormatKey = params.clientFormat.trim().toLowerCase();
+  if (!Object.hasOwn(CLIENT_FORMAT_MAP, clientFormatKey)) return { status: 'not_found' };
+  const targetClient = CLIENT_FORMAT_MAP[clientFormatKey as HostedRemoteClientFormat];
   if (!targetClient) return { status: 'not_found' };
 
   const allowlist = await collectAllowlistedRemoteSources(env, params.access);

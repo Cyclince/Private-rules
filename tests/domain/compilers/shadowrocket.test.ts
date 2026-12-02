@@ -22,6 +22,7 @@ import {
   type AppCard,
   type TemplateBody,
 } from '../../../src/domain/templates';
+import { sha256Hex } from '../../../src/domain/templates/planner';
 import type { OutputProfile } from '../../../src/shared/clients';
 
 const FIXED_GENERATED_AT = '2026-01-01T00:00:00.000Z';
@@ -204,7 +205,7 @@ describe('compileShadowrocket — rules, IPv6 as IP-CIDR, logical rules, and reg
     const sections = parseIniSections(compiled.content);
     const ruleLines = sections.get('Rule') ?? [];
     expect(ruleLines).toEqual([
-      'RULE-SET,https://rules.example.com/early.list,Early Remote',
+      `RULE-SET,https://rules.example.com/sub/remote/${sha256Hex('https://rules.example.com/early.list')}/shadowrocket,Early Remote`,
       'IP-CIDR,2001:db8::/32,Local Rules,no-resolve',
       'AND,((DOMAIN-SUFFIX,corp.example),(GEOIP,US)),Local Rules',
       'DST-PORT,443,Local Rules',

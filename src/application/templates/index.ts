@@ -44,6 +44,7 @@ import {
   type ProbeRuleEntry,
   type RebaseDiff,
 } from '../../domain/templates';
+import { emitsRulesForCardInTemplate } from '../../domain/templates/compilers/card-policy';
 import { migrateTemplateBody, prepareTemplateBodyForStorage } from '../../domain/templates/pools';
 import { safeFetchText } from '../../infrastructure/http/fetch';
 import { rewriteGithubUrl } from '../../lib/github-mirror';
@@ -271,8 +272,12 @@ export function collectReferencedSources(
   const rulesetIds = new Set<string>();
   const geositeNames = new Set<string>();
   const remoteUrls = new Set<string>();
-  for (const card of resolved.cards) {
-    if (!card.enabled || card.effective.hidden) continue;
+  const resolvedCards = resolved.cards;
+  for (const card of resolvedCards) {
+    // `hidden` alone must not drop a reference: `ruleOnly` segment cards are hidden by design and
+    // may be the only reference to a ruleset / GeoSite / remote URL. The fragment's target main
+    // card must still exist and be enabled, otherwise the compilers emit none of those rules.
+    if (!emitsRulesForCardInTemplate(card, resolvedCards)) continue;
     for (const matcher of card.effective.matchers) {
       if (matcher.kind === 'ruleset') {
         rulesetIds.add(matcher.ruleSetId);

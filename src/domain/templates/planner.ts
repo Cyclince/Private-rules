@@ -1,9 +1,12 @@
 import type { TemplateClientId } from '../../shared/clients';
 import type { CatalogEntry, Condition, Matcher, RemoteRuleBehavior, RemoteRuleFormat } from '../../shared/schemas/card';
+import { validateRemoteSourceUrl } from '../../infrastructure/http/fetch';
 import { classifyRuleBehavior } from '../formatters/behavior-split';
 import { CLIENT_CAPABILITIES, isRuleTypeSupported } from './capabilities';
+import { emitsRulesForCard } from './compilers/card-policy';
 import type { RulesetSourceRuleEntry } from './compilers/types';
 import type { ResolvedTemplateCard } from './model';
+import { resolveEquivalentRuleset, type EquivalentRulesetFormat } from './ruleset-equivalents';
 import type { OrderedMatcherEmission } from './rule-order';
 
 /** Default remote ruleset refresh interval (8 hours) when unspecified. */
@@ -17,6 +20,111 @@ const LOCAL_FIRST_CLIENTS = new Set<TemplateClientId>(['loon', 'quantumult-x']);
 
 /** Clients with native GEOSITE support (design §10.6). */
 const NATIVE_GEOSITE_CLIENTS = new Set<TemplateClientId>(['mihomo', 'stash', 'sing-box']);
+
+/** Hosted translation client-format slugs accepted by `hosted-translation.ts`'s `CLIENT_FORMAT_MAP`. */
+const HOSTED_CLIENT_FORMAT: Readonly<Record<TemplateClientId, string>> = {
+  mihomo: 'mihomo',
+  stash: 'stash',
+  'sing-box': 'sing-box',
+  surge: 'surge',
+  loon: 'loon',
+  shadowrocket: 'shadowrocket',
+  'quantumult-x': 'qx',
+};
+
+/** Formats a planned provider can emit without widening the persisted `RemoteRuleFormat` union. */
+export type PlannedRuleFormat = RemoteRuleFormat | 'srs';
+
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
+  0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+  0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8,
+  0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+  0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
+  0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+  0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+  0xc67178f2,
+]);
+
+function rotateRight(value: number, bits: number): number {
+  return (value >>> bits) | (value << (32 - bits));
+}
+
+/**
+ * Pure, synchronous SHA-256 hex digest. Byte-for-byte identical to
+ * `remoteRulesetUrlHash()` / `crypto.subtle.digest('SHA-256', TextEncoder.encode(url))`,
+ * but usable from the synchronous compile path in Workers and Node.
+ */
+export function sha256Hex(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  const paddedLength = ((bytes.length + 9 + 63) >> 6) << 6;
+  const padded = new Uint8Array(paddedLength);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  const bitLength = bytes.length * 8;
+  view.setUint32(paddedLength - 8, Math.floor(bitLength / 0x1_0000_0000), false);
+  view.setUint32(paddedLength - 4, bitLength >>> 0, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+
+  for (let offset = 0; offset < paddedLength; offset += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = view.getUint32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const s0 = rotateRight(w[i - 15]!, 7) ^ rotateRight(w[i - 15]!, 18) ^ (w[i - 15]! >>> 3);
+      const s1 = rotateRight(w[i - 2]!, 17) ^ rotateRight(w[i - 2]!, 19) ^ (w[i - 2]! >>> 10);
+      w[i] = (w[i - 16]! + s0 + w[i - 7]! + s1) >>> 0;
+    }
+
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+
+    for (let i = 0; i < 64; i += 1) {
+      const s1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + s1 + ch + SHA256_K[i]! + w[i]!) >>> 0;
+      const s0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (s0 + maj) >>> 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7].map((word) => word.toString(16).padStart(8, '0')).join('');
+}
 
 export type PlannedProviderSource =
   | { kind: 'remote'; url: string }
@@ -32,7 +140,19 @@ export type PlannedProvider = {
   dedupeKey: string;
   source: PlannedProviderSource;
   behavior: RemoteRuleBehavior;
-  format: RemoteRuleFormat;
+  format: PlannedRuleFormat;
+  /** True when the provider URL points at the hosted translation endpoint rather than an upstream source. */
+  hostedTranslation?: boolean;
+  /**
+   * Original upstream identity of a `remote` / `catalog` source, i.e. the normalized URL that was
+   * actually declared by the matcher before cross-client rewriting (hosted translation endpoint,
+   * sibling format URL, ...).
+   *
+   * Cached rule bodies (`remoteRules`) and publication access denials (`deniedRemoteUrls`) are both
+   * keyed by this identity, so it must never be replaced by the emitted URL: rewriting the output URL
+   * must not lose already-synchronised inline bodies nor bypass the access-denied check.
+   */
+  originalUrl?: string;
   updateIntervalSec: number;
   /** True when the target client must inline this ruleset to preserve rule priority. */
   inlineForPriority: boolean;
@@ -61,7 +181,11 @@ export type PlannedMatcherBinding = {
 };
 
 export type PlannerWarningCode =
-  'CATALOG_ENTRY_MISSING' | 'GEOSITE_CONVERTED_TO_SELF_HOSTED' | 'REMOTE_INLINED_FOR_LOCAL_FIRST_CLIENT';
+  | 'CATALOG_ENTRY_MISSING'
+  | 'GEOSITE_CONVERTED_TO_SELF_HOSTED'
+  | 'REMOTE_INLINED_FOR_LOCAL_FIRST_CLIENT'
+  | 'UNSUPPORTED_BINARY_RULESET'
+  | 'HOSTED_TRANSLATION_UNAVAILABLE';
 
 export type PlannerWarning = {
   code: PlannerWarningCode;
@@ -83,6 +207,10 @@ export type RulesetPlannerInput = {
   rulesetSlugs?: ReadonlyMap<string, string>;
   /** Optional base URL for self-hosted rulesets / converted GeoSite endpoints. */
   baseUrl?: string;
+  /** Publication access mode used to choose public vs token hosted translation URLs. */
+  access?: 'public' | 'token';
+  /** Publication subscriber token, only used when `access === 'token'`. Never emitted into logs. */
+  token?: string;
   /** Optional ordered matcher emissions (shared with compiler rule ordering, for Loon/QX local-first priority). */
   orderedEmissions?: readonly OrderedMatcherEmission[];
   /** Preserve baseline `6b83626` card-index local-first inlining semantics (`cardIdx < lastInlineCardIdx` using `m.kind === 'inline'`). */
@@ -123,11 +251,36 @@ function sanitizeIdPart(raw: string): string {
   );
 }
 
-function inferFormatFromUrl(url: string): RemoteRuleFormat {
+function inferFormatFromUrl(url: string): PlannedRuleFormat {
   const lower = url.toLowerCase();
   if (lower.endsWith('.mrs')) return 'mrs';
+  if (lower.endsWith('.srs')) return 'srs';
   if (lower.endsWith('.yaml') || lower.endsWith('.yml')) return 'yaml';
   return 'text';
+}
+
+function buildHostedTranslationUrl(
+  baseUrl: string | undefined,
+  sourceUrl: string,
+  client: TemplateClientId,
+  access: 'public' | 'token' | undefined,
+  token: string | undefined,
+): string | undefined {
+  if (!baseUrl) return undefined;
+  let normalizedSourceUrl: string;
+  try {
+    normalizedSourceUrl = validateRemoteSourceUrl(sourceUrl);
+  } catch {
+    return undefined;
+  }
+  const trimmedBase = baseUrl.replace(/\/+$/, '');
+  const hash = sha256Hex(normalizedSourceUrl);
+  const clientFormat = HOSTED_CLIENT_FORMAT[client];
+  const tokenValue = access === 'token' ? token?.trim() : undefined;
+  const prefix = tokenValue
+    ? `${trimmedBase}/sub/${encodeURIComponent(tokenValue)}/remote`
+    : `${trimmedBase}/sub/remote`;
+  return `${prefix}/${hash}/${clientFormat}`;
 }
 
 function buildSelfHostedRulesetUrl(
@@ -163,23 +316,24 @@ function buildSelfHostedGeositeUrl(
   baseUrl: string | undefined,
   name: string,
   client: TemplateClientId,
+  access?: 'public' | 'token',
+  token?: string,
 ): string | undefined {
   if (!baseUrl) return undefined;
   const trimmed = baseUrl.replace(/\/+$/, '');
   const encodedName = encodeURIComponent(name.toLowerCase());
-  if (client === 'surge') {
-    return `${trimmed}/rules/geosite-${encodedName}-surge.list`;
-  }
-  if (client === 'loon') {
-    return `${trimmed}/rules/geosite-${encodedName}-loon.list`;
-  }
-  if (client === 'quantumult-x') {
-    return `${trimmed}/rules/geosite-${encodedName}-qx.list`;
-  }
-  if (client === 'shadowrocket') {
-    return `${trimmed}/rules/geosite-${encodedName}-shadowrocket.list`;
-  }
-  return `${trimmed}/sub/geosite-${encodedName}/clash-domain`;
+  const fileName =
+    client === 'sing-box'
+      ? `geosite-${encodedName}-sing-box.json`
+      : client === 'surge'
+        ? `geosite-${encodedName}-surge.list`
+        : client === 'loon'
+          ? `geosite-${encodedName}-loon.list`
+          : client === 'quantumult-x'
+            ? `geosite-${encodedName}-qx.list`
+            : `geosite-${encodedName}-shadowrocket.list`;
+  const tokenValue = access === 'token' ? token?.trim() : undefined;
+  return tokenValue ? `${trimmed}/sub/${encodeURIComponent(tokenValue)}/${fileName}` : `${trimmed}/rules/${fileName}`;
 }
 
 function conditionCompilesLocalRuleForClient(cond: Condition, client: TemplateClientId, depth = 0): boolean {
@@ -231,10 +385,13 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
   const bindings: PlannedMatcherBinding[] = [];
   const warnings: PlannerWarning[] = [];
 
-  const activeCards = input.cards.filter((card) => card.enabled && !card.effective.hidden);
+  // `hidden` only suppresses a card's own policy group. `ruleOnly` segment cards are hidden by
+  // design (they never own a group) and must still be planned, otherwise their unique remote /
+  // GeoSite sources would never be hosted or translated for the other clients.
+  const activeCards = input.cards.filter((card) => card.enabled && emitsRulesForCard(card));
   const emissions: Array<{ card: ResolvedTemplateCard; matcher: Matcher; matcherIndex: number }> =
     input.orderedEmissions
-      ? input.orderedEmissions.filter((entry) => entry.card.enabled && !entry.card.effective.hidden)
+      ? input.orderedEmissions.filter((entry) => entry.card.enabled && emitsRulesForCard(entry.card))
       : activeCards.flatMap((card) =>
           card.effective.matchers.map((matcher, matcherIndex) => ({
             card,
@@ -287,7 +444,11 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
     preferredId: string;
     source: PlannedProviderSource;
     behavior: RemoteRuleBehavior;
-    format: RemoteRuleFormat;
+    format: PlannedRuleFormat;
+    /** True when the provider URL points at the hosted translation endpoint. */
+    hostedTranslation?: boolean;
+    /** Original upstream identity (see `PlannedProvider.originalUrl`). */
+    originalUrl?: string;
     updateIntervalSec?: number;
     inlineForPriority: boolean;
     cardId: string;
@@ -305,6 +466,12 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
       if (params.inlineForPriority) {
         existing.inlineForPriority = true;
       }
+      if (params.hostedTranslation) {
+        existing.hostedTranslation = true;
+      }
+      if (params.originalUrl && !existing.originalUrl) {
+        existing.originalUrl = params.originalUrl;
+      }
       return existing;
     }
 
@@ -314,12 +481,97 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
       source: params.source,
       behavior: params.behavior,
       format: params.format,
+      ...(params.hostedTranslation ? { hostedTranslation: true } : {}),
+      ...(params.originalUrl ? { originalUrl: params.originalUrl } : {}),
       updateIntervalSec: interval,
       inlineForPriority: params.inlineForPriority,
       referencedBy: [params.cardId],
     };
     providersByKey.set(params.dedupeKey, provider);
     return provider;
+  };
+
+  type ResolvedRemoteProvider = {
+    url: string;
+    behavior: RemoteRuleBehavior;
+    format: PlannedRuleFormat;
+    hostedTranslation: boolean;
+  };
+
+  const resolveRemoteProvider = (
+    sourceUrl: string,
+    behavior: RemoteRuleBehavior,
+    format: EquivalentRulesetFormat,
+    cardId: string,
+  ): ResolvedRemoteProvider | null => {
+    let resolution: ReturnType<typeof resolveEquivalentRuleset>;
+    try {
+      resolution = resolveEquivalentRuleset({
+        url: sourceUrl,
+        behavior,
+        format,
+        targetClient: input.client,
+      });
+    } catch {
+      if (format === 'mrs' || format === 'srs') {
+        warnings.push({
+          code: 'UNSUPPORTED_BINARY_RULESET',
+          cardId,
+          message: `规则源 ${sourceUrl} 的二进制格式 .${format} 无法解析为等价规则集，已在 ${input.client} 中跳过。`,
+        });
+        return null;
+      }
+      return { url: sourceUrl, behavior, format, hostedTranslation: false };
+    }
+
+    if (resolution.kind === 'unsupported-binary') {
+      warnings.push({
+        code: 'UNSUPPORTED_BINARY_RULESET',
+        cardId,
+        message: `规则源 ${resolution.url} 为 ${input.client} 不支持的二进制 .${resolution.format}；${resolution.warning}`,
+      });
+      return null;
+    }
+
+    if (resolution.kind === 'direct') {
+      return {
+        url: resolution.url,
+        behavior: resolution.behavior,
+        format: resolution.format,
+        hostedTranslation: false,
+      };
+    }
+
+    if (input.baseUrl) {
+      const hostedUrl = buildHostedTranslationUrl(
+        input.baseUrl,
+        resolution.sourceUrl,
+        input.client,
+        input.access,
+        input.token,
+      );
+      if (hostedUrl) {
+        const usesClassicalYaml = input.client === 'mihomo' || input.client === 'stash';
+        return {
+          url: hostedUrl,
+          behavior: usesClassicalYaml ? 'classical' : resolution.sourceBehavior,
+          format: usesClassicalYaml ? 'yaml' : 'text',
+          hostedTranslation: true,
+        };
+      }
+    }
+
+    warnings.push({
+      code: 'HOSTED_TRANSLATION_UNAVAILABLE',
+      cardId,
+      message: `规则源 ${resolution.sourceUrl} 需要为 ${input.client} 转译，但缺少可用的 baseUrl，已回退为原始 URL（可能无法直接使用）。`,
+    });
+    return {
+      url: normalizeUrl(sourceUrl),
+      behavior,
+      format,
+      hostedTranslation: false,
+    };
   };
 
   const planGeosite = (
@@ -332,10 +584,11 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
     if (NATIVE_GEOSITE_CLIENTS.has(input.client)) {
       if (input.client === 'sing-box') {
         const dedupeKey = `geosite-ruleset:${normalizedName}`;
+        const url = buildSelfHostedGeositeUrl(input.baseUrl, normalizedName, input.client, input.access, input.token);
         const provider = registerProvider({
           dedupeKey,
           preferredId: `geosite-${normalizedName}`,
-          source: { kind: 'geosite-hosted', name: normalizedName },
+          source: { kind: 'geosite-hosted', name: normalizedName, ...(url ? { url } : {}) },
           behavior: 'domain',
           format: 'text',
           updateIntervalSec,
@@ -356,7 +609,7 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
     }
 
     // Clients without native GEOSITE use a deduplicated self-hosted ruleset
-    const url = buildSelfHostedGeositeUrl(input.baseUrl, normalizedName, input.client);
+    const url = buildSelfHostedGeositeUrl(input.baseUrl, normalizedName, input.client, input.access, input.token);
     const dedupeKey = `geosite-hosted:${normalizedName}`;
     const provider = registerProvider({
       dedupeKey,
@@ -435,13 +688,17 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
       case 'remote': {
         const url = normalizeUrl(matcher.url);
         const format = matcher.format ?? inferFormatFromUrl(url);
-        const dedupeKey = `remote:${url}|${matcher.behavior}|${format}`;
+        const resolved = resolveRemoteProvider(url, matcher.behavior, format, card.cardId);
+        if (!resolved) return;
+        const dedupeKey = `remote:${resolved.url}|${resolved.behavior}|${resolved.format}`;
         const provider = registerProvider({
           dedupeKey,
-          preferredId: `remote-${card.effective.slug}-${matcher.behavior}`,
-          source: { kind: 'remote', url },
-          behavior: matcher.behavior,
-          format,
+          preferredId: `remote-${card.effective.slug}-${resolved.behavior}`,
+          source: { kind: 'remote', url: resolved.url },
+          behavior: resolved.behavior,
+          format: resolved.format,
+          hostedTranslation: resolved.hostedTranslation,
+          originalUrl: url,
           updateIntervalSec: matcher.updateIntervalSec,
           inlineForPriority: beforeInlineRule,
           cardId: card.cardId,
@@ -539,14 +796,18 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
         const url = normalizeUrl(entry.sourceUrl);
         const behavior = entry.behavior ?? 'classical';
         const format = entry.format ?? inferFormatFromUrl(url);
+        const resolved = resolveRemoteProvider(url, behavior, format, card.cardId);
+        if (!resolved) return;
         // Share the exact same deduplication namespace as `remote` matchers pointing to the same URL!
-        const dedupeKey = `remote:${url}|${behavior}|${format}`;
+        const dedupeKey = `remote:${resolved.url}|${resolved.behavior}|${resolved.format}`;
         const provider = registerProvider({
           dedupeKey,
           preferredId: `catalog-${entry.id}`,
-          source: { kind: 'catalog', entryId: entry.id, url },
-          behavior,
-          format,
+          source: { kind: 'catalog', entryId: entry.id, url: resolved.url },
+          behavior: resolved.behavior,
+          format: resolved.format,
+          hostedTranslation: resolved.hostedTranslation,
+          originalUrl: url,
           updateIntervalSec: matcher.updateIntervalSec,
           inlineForPriority: beforeInlineRule,
           cardId: card.cardId,
@@ -738,8 +999,12 @@ export function resolveInlinePayloadsForProviders(
       continue;
     }
 
-    if ((provider.source.kind === 'remote' || provider.source.kind === 'catalog') && provider.source.url) {
-      const entries = sourceCaches?.remoteRules?.get(provider.source.url);
+    if (provider.source.kind === 'remote' || provider.source.kind === 'catalog') {
+      // Cached bodies are keyed by the original upstream identity, never by the emitted
+      // (hosted translation / sibling) URL that cross-client rewriting produced.
+      const cacheKey = provider.originalUrl ?? provider.source.url;
+      if (!cacheKey) continue;
+      const entries = sourceCaches?.remoteRules?.get(cacheKey);
       if (entries && entries.length > 0) {
         resolved.set(provider.id, entries.map(formatSourceRuleForInlinePayload));
       }

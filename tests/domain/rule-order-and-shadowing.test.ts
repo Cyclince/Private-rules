@@ -18,6 +18,7 @@ import {
   resolveTemplateCards,
   type RuleOrderStep,
 } from '../../src/domain/templates';
+import { sha256Hex } from '../../src/domain/templates/planner';
 import type { AppCard } from '../../src/shared/schemas/card';
 import type { TemplateBody } from '../../src/shared/schemas/template';
 
@@ -350,7 +351,9 @@ describe('Phase 2: §A.1 rule ordering & L2/L1 shadowing lint', () => {
     expect(loonMulti.content).toContain('# [Inlined Remote Rule Required] ruleset-rs-split-ipcidr');
     expect(loonMulti.content).toContain('DOMAIN,mid.local.test,Multi Matcher');
     expect(loonMulti.content).not.toContain('# [Inlined Remote Rule Required] remote-multi-matcher');
-    expect(loonMulti.content).toContain('https://external.example/after.list');
+    // Remote rulesets are re-hosted: original URL -> /sub/remote/<sha256(original)>/<client>
+    const afterListHash = sha256Hex('https://external.example/after.list');
+    expect(loonMulti.content).toContain(`https://rules.example.com/sub/remote/${afterListHash}/loon`);
 
     const qxMulti = compileQuanx({
       body: multiBody,
@@ -364,7 +367,7 @@ describe('Phase 2: §A.1 rule ordering & L2/L1 shadowing lint', () => {
     expect(qxMulti.content).toContain('# [Inlined Remote Filter Required] ruleset-rs-split-ipcidr');
     expect(qxMulti.content).toContain('host, mid.local.test, Multi Matcher');
     expect(qxMulti.content).not.toContain('# [Inlined Remote Filter Required] remote-multi-matcher');
-    expect(qxMulti.content).toContain('https://external.example/after.list');
+    expect(qxMulti.content).toContain(`https://rules.example.com/sub/remote/${afterListHash}/qx`);
   });
 
   it('aligns compile, probeTemplate, and shadowing lint on overlapping domains across auto-sort, manual order, partial/disjoint, and unverified sources', () => {
@@ -571,9 +574,11 @@ describe('Phase 2: §A.1 rule ordering & L2/L1 shadowing lint', () => {
       baseUrl: 'https://sub.example.com',
       experimentalFullConfig: true,
     }).content;
-    expect(legacyLoon).toContain('https://source.example/legacy-mixed.list');
+    // Legacy compat keeps the rule out of the inline path, but the URL is still re-hosted
+    const legacyMixedHash = sha256Hex('https://source.example/legacy-mixed.list');
+    expect(legacyLoon).toContain(`https://sub.example.com/sub/remote/${legacyMixedHash}/loon`);
     expect(legacyLoon).not.toContain('[Inlined Remote');
-    expect(legacyQx).toContain('https://source.example/legacy-mixed.list');
+    expect(legacyQx).toContain(`https://sub.example.com/sub/remote/${legacyMixedHash}/qx`);
     expect(legacyQx).not.toContain('[Inlined Remote');
 
     // 2. G2 auto-sorted & manual templates resolve local rulesetRules by behavior split, flag unsupported rules & missing rulesets

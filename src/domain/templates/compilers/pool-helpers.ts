@@ -346,7 +346,10 @@ export function emitPriorityInlinedProviderRules(params: {
         return 0;
       }
     } else if (provider.source.kind === 'remote' || provider.source.kind === 'catalog') {
-      if (provider.source.url && deniedRemoteUrls?.has(provider.source.url)) {
+      // Authorisation is keyed by the original upstream identity: rewriting the emitted URL to a
+      // hosted translation / sibling endpoint must never let a deny-listed source through.
+      const denialUrl = provider.originalUrl ?? provider.source.url;
+      if (denialUrl && deniedRemoteUrls?.has(denialUrl)) {
         items.push({
           code: 'RULESET_ACCESS_DENIED',
           severity: 'error',

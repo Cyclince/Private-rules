@@ -14,6 +14,8 @@ import { formatPoolDisplayName } from '../naming';
 import { planRulesetReferences, type PlannedMatcherBinding, type PlannedProvider } from '../planner';
 import { getNormalizedBodyPools } from '../pools';
 import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
+import { emitsRulesForCard, isRuleOnlyCard, resolveRulePolicyName } from './card-policy';
+import { plannerWarningsToItems } from './plan-warnings';
 import {
   evaluatePoolEmptyProtection,
   poolCompatibilityLocation,
@@ -456,6 +458,8 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
   const declaredGroupNames: string[] = [];
 
   for (const card of enabledCards) {
+    // `ruleOnly` segmented cards never own a policy group.
+    if (isRuleOnlyCard(card)) continue;
     const original = card.effective.name;
     const sanitized = sanitizeShadowrocketGroupName(original, card.cardId);
     const unique = allocateUniqueName(
@@ -582,6 +586,7 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
 
   // Card strategy groups
   for (const card of enabledCards) {
+    if (isRuleOnlyCard(card)) continue;
     const groupName = cardGroupNameById.get(card.cardId)!;
     const members: string[] = [];
     let filterInfo: { regexParam?: string; twoStageComment?: string } = {};
@@ -717,35 +722,23 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
     rulesetBehaviors: input.rulesetBehaviors,
     rulesetSlugs: legacyCompat ? undefined : input.rulesetSlugs,
     baseUrl: input.baseUrl,
+    access: input.access,
+    token: input.token,
     legacyInlinePriorityCompat: legacyCompat,
   });
 
-  for (const warning of plan.warnings) {
-    if (warning.code === 'CATALOG_ENTRY_MISSING') {
-      items.push({
-        code: 'CATALOG_ENTRY_MISSING',
-        severity: 'warning',
-        message: warning.message,
-        location: { cardId: warning.cardId },
-      });
-    } else if (warning.code === 'GEOSITE_CONVERTED_TO_SELF_HOSTED') {
-      items.push({
-        code: 'GEOSITE_CONVERTED_TO_SELF_HOSTED',
-        severity: 'info',
-        message: warning.message,
-        location: { cardId: warning.cardId },
-      });
-    }
-  }
+  items.push(...plannerWarningsToItems(plan.warnings));
 
   const providerById = new Map<string, PlannedProvider>();
   for (const provider of plan.providers) {
     providerById.set(provider.id, provider);
-    if (!isRemoteFormatSupported('shadowrocket', provider.format, provider.behavior)) {
+    // `.srs` is a sing-box-only binary container; Shadowrocket treats it as plain text.
+    const declaredFormat = provider.format === 'srs' ? 'text' : provider.format;
+    if (!isRemoteFormatSupported('shadowrocket', declaredFormat, provider.behavior)) {
       items.push({
         code: 'UNSUPPORTED_REMOTE_FORMAT',
         severity: 'warning',
-        message: `Shadowrocket RULE-SET 仅支持纯文本规则列表，规则集 ${provider.id} 的原始格式 ${provider.format} 可能需要转换后使用。`,
+        message: `Shadowrocket RULE-SET 仅支持纯文本规则列表，规则集 ${provider.id} 的原始格式 ${declaredFormat} 可能需要转换后使用。`,
         location: { providerId: provider.id },
       });
     }
@@ -787,8 +780,11 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
   });
 
   for (const { card, matcher, matcherIndex } of orderedEmissions) {
-    if (card.effective.hidden) continue;
-    const policyName = cardGroupNameById.get(card.cardId)!;
+    // `hidden` only suppresses this card's own policy group; a `ruleOnly` segment owns no group at
+    // all, so its rules must still be emitted (imported segment cards are intentionally hidden).
+    if (!emitsRulesForCard(card)) continue;
+    const policyName = resolveRulePolicyName(card, cardGroupNameById);
+    if (!policyName) continue;
     const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
 
     if (matcher.kind === 'geoip') {
@@ -808,7 +804,13 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
       continue;
     }
 
-    if (!binding) continue;
+    // A missing binding means the planner rejected this matcher outright (e.g. an unknown binary
+    // `.mrs` ruleset that cannot be transliterated): nothing is emitted, so count it as a skipped rule
+    // instead of dropping it silently.
+    if (!binding) {
+      skippedRules += 1;
+      continue;
+    }
     for (const providerId of binding.providerIds) {
       const provider = providerById.get(providerId);
       if (!provider) continue;

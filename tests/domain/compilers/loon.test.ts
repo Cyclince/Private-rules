@@ -23,6 +23,7 @@ import {
   type AppCard,
   type TemplateBody,
 } from '../../../src/domain/templates';
+import { sha256Hex } from '../../../src/domain/templates/planner';
 import type { OutputProfile } from '../../../src/shared/clients';
 
 const FIXED_GENERATED_AT = '2026-01-01T00:00:00.000Z';
@@ -301,8 +302,9 @@ describe('compileLoon — local-first priority inlining, rules, and regex degrad
     expect(ruleLines).toContain('DEST-PORT,8443,Local Inline');
     expect(ruleLines).toContain('PROCESS-NAME,curl,Local Inline');
     expect(ruleLines).toContain('AND,((DOMAIN-SUFFIX,corp.example),(DEST-PORT,443)),Local Inline');
-    // Late remote remains in [Remote Rule] (not inlined)
-    expect(remoteRuleLines.some((l) => l.includes('https://rules.example.com/late.list'))).toBe(true);
+    // Late remote stays in [Remote Rule] (not inlined), re-hosted by the translator as /sub/remote/<sha256(url)>/loon
+    const lateRemoteUrl = `${FIXED_BASE_URL}/sub/remote/${sha256Hex('https://rules.example.com/late.list')}/loon`;
+    expect(remoteRuleLines.some((l) => l.includes(lateRemoteUrl))).toBe(true);
     expect(remoteRuleLines.some((l) => l.includes('https://rules.example.com/early.list'))).toBe(false);
 
     // Without inline payload, emits a placeholder comment in [Rule]

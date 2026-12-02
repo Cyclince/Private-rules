@@ -43,6 +43,8 @@ export type CompatibilityItemCode =
   | 'REGEX_DIALECT_WARNING'
   | 'REGEX_DEGRADED_TWO_STAGE'
   | 'REMOTE_INLINED_FOR_LOCAL_FIRST_CLIENT'
+  | 'UNSUPPORTED_BINARY_RULESET'
+  | 'HOSTED_TRANSLATION_UNAVAILABLE'
   | 'RULES_ONLY_SAFE_DEFAULT'
   | 'EXPERIMENTAL_FULL_CONFIG_UNVERIFIED'
   | 'INVALID_CLIENT_PATCH';
@@ -156,6 +158,10 @@ export type CompileTemplateInput = {
   inlineRulePayloads?: ReadonlyMap<string, readonly string[]> | Readonly<Record<string, readonly string[]>>;
   /** Optional base URL for self-hosted rulesets / converted GeoSite endpoints. */
   baseUrl?: string;
+  /** Publication access mode used to choose public vs token hosted translation URLs. */
+  access?: 'public' | 'token';
+  /** Publication subscriber token used only for token-hosted translation URLs. */
+  token?: string;
   /** Optional node slot bindings keyed by `slot.id`. */
   slotBindings?: ReadonlyMap<string, CompiledNodeSlotBinding> | Readonly<Record<string, CompiledNodeSlotBinding>>;
   /** Optional external icon pack entries for resolving `icon` URLs on proxy groups. */

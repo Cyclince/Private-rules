@@ -21,6 +21,7 @@ import {
   type AppCard,
   type TemplateBody,
 } from '../../../src/domain/templates';
+import { sha256Hex } from '../../../src/domain/templates/planner';
 import type { OutputProfile } from '../../../src/shared/clients';
 
 const FIXED_GENERATED_AT = '2026-01-01T00:00:00.000Z';
@@ -286,8 +287,9 @@ describe('compileQuanx — logical rules skip, local-first inlining, and regex t
     expect(localFilters.some((l) => l.includes('no-resolve'))).toBe(false);
     expect(localFilters.at(-1)).toBe('final, reject');
 
-    // Late remote stays in [filter_remote]
-    expect(remoteFilters.some((l) => l.includes('https://rules.example.com/late.list'))).toBe(true);
+    // Late remote stays in [filter_remote], re-hosted by the translator as /sub/remote/<sha256(url)>/qx
+    const lateRemoteUrl = `${FIXED_BASE_URL}/sub/remote/${sha256Hex('https://rules.example.com/late.list')}/qx`;
+    expect(remoteFilters.some((l) => l.includes(lateRemoteUrl))).toBe(true);
     expect(remoteFilters.some((l) => l.includes('https://rules.example.com/early.list'))).toBe(false);
   });
 
