@@ -699,7 +699,7 @@ describe('compileMihomo — beta.3 reference template features (T1)', () => {
       type: 'http',
       behavior: 'classical',
       format: 'yaml',
-      url: 'https://rules.example.com/sub/my-own-rules/clash-classical',
+      url: 'https://rules.example.com/rules/my-own-rules_Classical.yaml',
     });
 
     expect(rules).toContain('RULE-SET,geosite-openai,🧪 规则来源测试');

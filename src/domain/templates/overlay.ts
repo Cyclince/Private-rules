@@ -116,6 +116,17 @@ export function applyOverlay(baseBody: TemplateBody, overlay: readonly TemplateO
   overlay.forEach((op, opIndex) => {
     switch (op.op) {
       case 'addCard': {
+        if (op.embeddedCard && op.embeddedCard.id !== op.cardId) {
+          conflicts.push({
+            opIndex,
+            op,
+            reason: 'INVALID_REFERENCE',
+            targetId: op.cardId,
+            message: `组件 ${op.cardId} 的私有定义 id (${op.embeddedCard.id}) 与 cardId 不一致。`,
+            suggestedActions: ['drop', 'retarget'],
+          });
+          return;
+        }
         if (resolved.cards.some((card) => card.cardId === op.cardId)) {
           conflicts.push({
             opIndex,
@@ -126,6 +137,36 @@ export function applyOverlay(baseBody: TemplateBody, overlay: readonly TemplateO
             suggestedActions: ['drop', 'retarget'],
           });
           return;
+        }
+        if (op.embeddedCard && (resolved.embeddedCards ?? []).some((card) => card.id === op.cardId)) {
+          conflicts.push({
+            opIndex,
+            op,
+            reason: 'DUPLICATE_ADD',
+            targetId: op.cardId,
+            message: `私有组件定义 ${op.cardId} 已存在，不允许覆盖上游或既有定义。`,
+            suggestedActions: ['drop', 'retarget'],
+          });
+          return;
+        }
+        if (op.embeddedCard?.ruleOnly) {
+          const targetCardId = op.embeddedCard.targetCardId?.trim();
+          const targetRefExists = targetCardId ? resolved.cards.some((card) => card.cardId === targetCardId) : false;
+          const targetEmbedded = targetCardId
+            ? (resolved.embeddedCards ?? []).find((card) => card.id === targetCardId)
+            : undefined;
+          if (!targetCardId || !targetRefExists || targetEmbedded?.ruleOnly) {
+            conflicts.push({
+              opIndex,
+              op,
+              reason: 'TARGET_MISSING',
+              targetId: targetCardId || op.cardId,
+              message: targetCardId
+                ? `规则段 ${op.cardId} 指向的目标策略组 ${targetCardId} 在底稿中不存在或已失效。`
+                : `规则段 ${op.cardId} 缺少有效目标策略组。`,
+              suggestedActions: ['retarget', 'drop', 'keep'],
+            });
+          }
         }
         const newEntry = {
           cardId: op.cardId,
@@ -165,6 +206,9 @@ export function applyOverlay(baseBody: TemplateBody, overlay: readonly TemplateO
         } else {
           resolved.cards.push(newEntry);
         }
+        if (op.embeddedCard) {
+          (resolved.embeddedCards ??= []).push(structuredClone(op.embeddedCard));
+        }
         appliedCount += 1;
         return;
       }
@@ -183,6 +227,9 @@ export function applyOverlay(baseBody: TemplateBody, overlay: readonly TemplateO
           return;
         }
         resolved.cards.splice(idx, 1);
+        if (resolved.embeddedCards) {
+          resolved.embeddedCards = resolved.embeddedCards.filter((card) => card.id !== op.cardId);
+        }
         appliedCount += 1;
         return;
       }

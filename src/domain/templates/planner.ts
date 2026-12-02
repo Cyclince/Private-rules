@@ -288,28 +288,33 @@ function buildSelfHostedRulesetUrl(
   ruleSetId: string,
   behavior: RemoteRuleBehavior,
   client: TemplateClientId,
+  access?: 'public' | 'token',
+  token?: string,
 ): string | undefined {
   if (!baseUrl) return undefined;
   const trimmed = baseUrl.replace(/\/+$/, '');
+  const tokenValue = access === 'token' ? token?.trim() : undefined;
+  // Never silently fall back to public `/rules/` when token access is requested without a token.
+  if (access === 'token' && !tokenValue) return undefined;
+
   const encodedId = encodeURIComponent(ruleSetId);
+  let fileName: string;
   if (client === 'surge') {
-    return `${trimmed}/rules/${encodedId}_${behavior}-surge.list`;
+    fileName = `${encodedId}_${behavior}-surge.list`;
+  } else if (client === 'loon') {
+    fileName = `${encodedId}_${behavior}-loon.list`;
+  } else if (client === 'quantumult-x') {
+    fileName = `${encodedId}_${behavior}-qx.list`;
+  } else if (client === 'shadowrocket') {
+    fileName = `${encodedId}_${behavior}-shadowrocket.list`;
+  } else if (client === 'sing-box') {
+    fileName = `${encodedId}-sing-box.json`;
+  } else {
+    const suffix = behavior === 'domain' ? '_Domain.yaml' : behavior === 'ipcidr' ? '_IPCIDR.yaml' : '_Classical.yaml';
+    fileName = `${encodedId}${suffix}`;
   }
-  if (client === 'loon') {
-    return `${trimmed}/rules/${encodedId}_${behavior}-loon.list`;
-  }
-  if (client === 'quantumult-x') {
-    return `${trimmed}/rules/${encodedId}_${behavior}-qx.list`;
-  }
-  if (client === 'shadowrocket') {
-    return `${trimmed}/rules/${encodedId}_${behavior}-shadowrocket.list`;
-  }
-  if (client === 'sing-box') {
-    return `${trimmed}/rules/${encodedId}-sing-box.json`;
-  }
-  const formatSegment =
-    behavior === 'domain' ? 'clash-domain' : behavior === 'ipcidr' ? 'clash-ipcidr' : 'clash-classical';
-  return `${trimmed}/sub/${encodedId}/${formatSegment}`;
+
+  return tokenValue ? `${trimmed}/sub/${encodeURIComponent(tokenValue)}/${fileName}` : `${trimmed}/rules/${fileName}`;
 }
 
 function buildSelfHostedGeositeUrl(
@@ -835,7 +840,14 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
           ? matcher.ruleSetId
           : (input.rulesetSlugs?.get(matcher.ruleSetId) ?? matcher.ruleSetId);
         if (input.client === 'sing-box') {
-          const url = buildSelfHostedRulesetUrl(input.baseUrl, publicIdentifier, 'classical', input.client);
+          const url = buildSelfHostedRulesetUrl(
+            input.baseUrl,
+            publicIdentifier,
+            'classical',
+            input.client,
+            input.access,
+            input.token,
+          );
           const dedupeKey = `ruleset:${matcher.ruleSetId}|sing-box`;
           const provider = registerProvider({
             dedupeKey,
@@ -873,7 +885,14 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
             ? 'text'
             : 'yaml';
         for (const behavior of effectiveBehaviors) {
-          const url = buildSelfHostedRulesetUrl(input.baseUrl, publicIdentifier, behavior, input.client);
+          const url = buildSelfHostedRulesetUrl(
+            input.baseUrl,
+            publicIdentifier,
+            behavior,
+            input.client,
+            input.access,
+            input.token,
+          );
           const dedupeKey = `ruleset:${matcher.ruleSetId}|${behavior}`;
           const provider = registerProvider({
             dedupeKey,

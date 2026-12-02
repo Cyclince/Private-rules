@@ -1,4 +1,6 @@
 import type { TemplateClientId } from '../../../shared/clients';
+import { resolveTemplateCards } from '../model';
+import { emitsRulesForCardInTemplate } from './card-policy';
 import { compileLoon } from './loon';
 import { compileMihomo } from './mihomo';
 import { compileQuanx } from './quanx';
@@ -83,9 +85,40 @@ export type {
 
 /**
  * Dispatches template compilation to the target client's pure compiler.
- * Throws if called for a client without an active compiler implementation.
+ * Ensures any enabled, rule-emitting card referencing a denied ruleset records
+ * a `RULESET_ACCESS_DENIED` error so public publication delivery is blocked.
  */
 export function compileTemplate(client: TemplateClientId, input: CompileTemplateInput): CompiledConfigResult {
+  const result = compileClientConfig(client, input);
+  if (input.deniedRulesetIds && input.deniedRulesetIds.size > 0) {
+    const resolved = resolveTemplateCards(input.body, input.cards);
+    const seenDenied = new Set<string>();
+    for (const card of resolved.cards) {
+      if (!emitsRulesForCardInTemplate(card, resolved.cards)) continue;
+      for (const matcher of card.effective.matchers) {
+        if (matcher.kind !== 'ruleset') continue;
+        if (!input.deniedRulesetIds.has(matcher.ruleSetId)) continue;
+        if (seenDenied.has(matcher.ruleSetId)) continue;
+        seenDenied.add(matcher.ruleSetId);
+        const alreadyReported = result.report.items.some(
+          (item) =>
+            item.code === 'RULESET_ACCESS_DENIED' && item.severity === 'error' && item.location?.cardId === card.cardId,
+        );
+        if (!alreadyReported) {
+          result.report.items.push({
+            code: 'RULESET_ACCESS_DENIED',
+            severity: 'error',
+            message: `规则集 ${matcher.ruleSetId} 未授权在当前访问模式下输出。`,
+            location: { cardId: card.cardId },
+          });
+        }
+      }
+    }
+  }
+  return result;
+}
+
+function compileClientConfig(client: TemplateClientId, input: CompileTemplateInput): CompiledConfigResult {
   switch (client) {
     case 'mihomo':
       return compileMihomo(input);

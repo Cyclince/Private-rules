@@ -254,135 +254,146 @@ const nodeSlotPatchSchema = z.object({
 });
 
 /** Deterministic user modification operations replayed on top of `baseBody` (design §10.3). */
-export const templateOverlayOpSchema = z.discriminatedUnion('op', [
-  z.object({
-    op: z.literal('addCard'),
-    cardId: z.string().trim().min(1),
-    enabled: z.boolean().optional(),
-    afterCardId: z.string().trim().min(1).nullable().optional(),
-    beforeCardId: z.string().trim().min(1).nullable().optional(),
-    overrides: appCardOverrideSchema.optional(),
-  }),
-  z.object({
-    op: z.literal('removeCard'),
-    cardId: z.string().trim().min(1),
-  }),
-  z.object({
-    op: z.literal('moveCard'),
-    cardId: z.string().trim().min(1),
-    toIndex: z.number().int().nonnegative().optional(),
-    afterCardId: z.string().trim().min(1).nullable().optional(),
-    beforeCardId: z.string().trim().min(1).nullable().optional(),
-  }),
-  z.object({
-    op: z.literal('setCardEnabled'),
-    cardId: z.string().trim().min(1),
-    enabled: z.boolean(),
-  }),
-  z.object({
-    op: z.literal('setCardOverride'),
-    cardId: z.string().trim().min(1),
-    overrides: appCardOverrideSchema.nullable(),
-  }),
-  z.object({
-    op: z.literal('addRegionGroup'),
-    regionGroup: regionGroupSchema,
-  }),
-  z.object({
-    op: z.literal('removeRegionGroup'),
-    regionGroupId: z.string().trim().min(1),
-  }),
-  z.object({
-    op: z.literal('updateRegionGroup'),
-    regionGroupId: z.string().trim().min(1),
-    patch: regionGroupPatchSchema,
-  }),
-  z.object({
-    op: z.literal('addPool'),
-    pool: nodePoolSchema,
-  }),
-  z.object({
-    op: z.literal('removePool'),
-    poolId: z.string().trim().min(1),
-  }),
-  z.object({
-    op: z.literal('updatePool'),
-    poolId: z.string().trim().min(1),
-    patch: nodePoolPatchSchema,
-  }),
-  z.object({
-    op: z.literal('setComplexity'),
-    complexity: complexityTierSchema,
-  }),
-  z.object({
-    op: z.literal('addSlot'),
-    slot: nodeSlotSchema,
-  }),
-  z.object({
-    op: z.literal('removeSlot'),
-    slotId: z.string().trim().min(1),
-  }),
-  z.object({
-    op: z.literal('updateSlot'),
-    slotId: z.string().trim().min(1),
-    patch: nodeSlotPatchSchema,
-  }),
-  z.object({
-    op: z.literal('setGroupMode'),
-    groupMode: templateGroupModeSchema,
-  }),
-  z.object({
-    op: z.literal('setFinal'),
-    final: policyRefSchema,
-  }),
-  z.object({
-    op: z.literal('setOutput'),
-    output: outputProfileSchema,
-  }),
-  z.object({
-    op: z.literal('setDns'),
-    dns: dnsProfileSchema,
-  }),
-  z.object({
-    op: z.literal('setGeneral'),
-    general: generalSettingsSchema.nullable(),
-  }),
-  z.object({
-    op: z.literal('setModule'),
-    moduleId: z.string().trim().min(1),
-    enabled: z.boolean(),
-    params: z.record(z.string(), z.unknown()).optional(),
-  }),
-  z.object({
-    op: z.literal('setPatch'),
-    client: templateClientIdSchema,
-    patch: z.string().nullable(),
-  }),
-  z.object({
-    op: z.literal('setLegacyGeodata'),
-    legacyGeodata: z.boolean(),
-  }),
-  z.object({
-    op: z.literal('setCombineMode'),
-    combineMode: nodeCombineModeSchema,
-  }),
-  z.object({
-    op: z.literal('setEmojiPrefix'),
-    emojiPrefix: z.boolean(),
-  }),
-  z.object({
-    op: z.literal('setWizardMeta'),
-    wizardMeta: templateWizardMetaSchema.nullable(),
-  }),
-  z.object({
-    op: z.literal('setManualCardOrder'),
-    manualCardOrder: z.boolean(),
-  }),
-  z.object({
-    op: z.literal('setSubscriptionPreviews'),
-    subscriptionPreviews: z.record(z.string(), quickCreatePreviewSummarySchema).nullable(),
-  }),
-]);
+export const templateOverlayOpSchema = z
+  .discriminatedUnion('op', [
+    z.object({
+      op: z.literal('addCard'),
+      cardId: z.string().trim().min(1),
+      enabled: z.boolean().optional(),
+      afterCardId: z.string().trim().min(1).nullable().optional(),
+      beforeCardId: z.string().trim().min(1).nullable().optional(),
+      overrides: appCardOverrideSchema.optional(),
+      embeddedCard: appCardSchema.optional(),
+    }),
+    z.object({
+      op: z.literal('removeCard'),
+      cardId: z.string().trim().min(1),
+    }),
+    z.object({
+      op: z.literal('moveCard'),
+      cardId: z.string().trim().min(1),
+      toIndex: z.number().int().nonnegative().optional(),
+      afterCardId: z.string().trim().min(1).nullable().optional(),
+      beforeCardId: z.string().trim().min(1).nullable().optional(),
+    }),
+    z.object({
+      op: z.literal('setCardEnabled'),
+      cardId: z.string().trim().min(1),
+      enabled: z.boolean(),
+    }),
+    z.object({
+      op: z.literal('setCardOverride'),
+      cardId: z.string().trim().min(1),
+      overrides: appCardOverrideSchema.nullable(),
+    }),
+    z.object({
+      op: z.literal('addRegionGroup'),
+      regionGroup: regionGroupSchema,
+    }),
+    z.object({
+      op: z.literal('removeRegionGroup'),
+      regionGroupId: z.string().trim().min(1),
+    }),
+    z.object({
+      op: z.literal('updateRegionGroup'),
+      regionGroupId: z.string().trim().min(1),
+      patch: regionGroupPatchSchema,
+    }),
+    z.object({
+      op: z.literal('addPool'),
+      pool: nodePoolSchema,
+    }),
+    z.object({
+      op: z.literal('removePool'),
+      poolId: z.string().trim().min(1),
+    }),
+    z.object({
+      op: z.literal('updatePool'),
+      poolId: z.string().trim().min(1),
+      patch: nodePoolPatchSchema,
+    }),
+    z.object({
+      op: z.literal('setComplexity'),
+      complexity: complexityTierSchema,
+    }),
+    z.object({
+      op: z.literal('addSlot'),
+      slot: nodeSlotSchema,
+    }),
+    z.object({
+      op: z.literal('removeSlot'),
+      slotId: z.string().trim().min(1),
+    }),
+    z.object({
+      op: z.literal('updateSlot'),
+      slotId: z.string().trim().min(1),
+      patch: nodeSlotPatchSchema,
+    }),
+    z.object({
+      op: z.literal('setGroupMode'),
+      groupMode: templateGroupModeSchema,
+    }),
+    z.object({
+      op: z.literal('setFinal'),
+      final: policyRefSchema,
+    }),
+    z.object({
+      op: z.literal('setOutput'),
+      output: outputProfileSchema,
+    }),
+    z.object({
+      op: z.literal('setDns'),
+      dns: dnsProfileSchema,
+    }),
+    z.object({
+      op: z.literal('setGeneral'),
+      general: generalSettingsSchema.nullable(),
+    }),
+    z.object({
+      op: z.literal('setModule'),
+      moduleId: z.string().trim().min(1),
+      enabled: z.boolean(),
+      params: z.record(z.string(), z.unknown()).optional(),
+    }),
+    z.object({
+      op: z.literal('setPatch'),
+      client: templateClientIdSchema,
+      patch: z.string().nullable(),
+    }),
+    z.object({
+      op: z.literal('setLegacyGeodata'),
+      legacyGeodata: z.boolean(),
+    }),
+    z.object({
+      op: z.literal('setCombineMode'),
+      combineMode: nodeCombineModeSchema,
+    }),
+    z.object({
+      op: z.literal('setEmojiPrefix'),
+      emojiPrefix: z.boolean(),
+    }),
+    z.object({
+      op: z.literal('setWizardMeta'),
+      wizardMeta: templateWizardMetaSchema.nullable(),
+    }),
+    z.object({
+      op: z.literal('setManualCardOrder'),
+      manualCardOrder: z.boolean(),
+    }),
+    z.object({
+      op: z.literal('setSubscriptionPreviews'),
+      subscriptionPreviews: z.record(z.string(), quickCreatePreviewSummarySchema).nullable(),
+    }),
+  ])
+  .superRefine((op, ctx) => {
+    if (op.op === 'addCard' && op.embeddedCard && op.embeddedCard.id !== op.cardId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['embeddedCard', 'id'],
+        message: 'embeddedCard.id 必须与 cardId 一致。',
+      });
+    }
+  });
 export type TemplateOverlayOp = z.output<typeof templateOverlayOpSchema>;
 
 export const templateOverlaySchema = z.array(templateOverlayOpSchema);

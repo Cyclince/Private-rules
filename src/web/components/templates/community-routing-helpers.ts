@@ -1,6 +1,6 @@
 import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../../../domain/templates/rule-order';
 import type { ResolvedTemplateCard } from '../../../domain/templates/model';
-import type { Condition, Matcher, PolicyRef } from '../../../shared/schemas/card';
+import type { AppCard, Condition, Matcher, PolicyRef } from '../../../shared/schemas/card';
 import type {
   TemplateBody,
   TemplateOverlay,
@@ -29,7 +29,10 @@ export type WorkbenchFragmentRow = {
   effectivelyDisabled: boolean;
   matcherCount: number;
   modified: boolean;
+  isUserRule: boolean;
 };
+
+export type InsertRulesetPosition = 'top' | 'before' | 'after';
 
 export type WorkbenchRow = WorkbenchMainRow | WorkbenchFragmentRow;
 
@@ -388,6 +391,7 @@ export function buildWorkbenchRows(
         effectivelyDisabled,
         matcherCount,
         modified,
+        isUserRule: isUserRulesetFragment(card),
       };
     }
 
@@ -436,4 +440,201 @@ export function filterWorkbenchRows(rows: readonly WorkbenchRow[], filter: Workb
 
     return true;
   });
+}
+
+/** Identifies user-inserted `ruleOnly` ruleset fragments stored in template-local `embeddedCards`. */
+export function isUserRulesetFragment(card: Pick<ResolvedTemplateCard, 'effective'>): boolean {
+  return Boolean(
+    card.effective.ruleOnly &&
+    card.effective.origin === 'user' &&
+    card.effective.matchers.some((matcher) => matcher.kind === 'ruleset'),
+  );
+}
+
+/** Lists enabled, non-fragment, non-hidden Main cards eligible as rule targets. */
+export function listEligibleMainTargets(resolvedCards: readonly ResolvedTemplateCard[]): ResolvedTemplateCard[] {
+  return resolvedCards.filter((card) => card.enabled && !card.effective.ruleOnly && !card.effective.hidden);
+}
+
+/** Returns true when auto-sorting would otherwise ignore the chosen insertion position. */
+export function needsManualCardOrderForInsert(
+  body: Pick<TemplateBody, 'manualCardOrder' | 'cardLibrary' | 'cards'>,
+  resolvedCards: readonly ResolvedTemplateCard[],
+): boolean {
+  return !body.manualCardOrder && !usesLegacyRuleOrder(body, resolvedCards);
+}
+
+/** Generates a stable ASCII cardId for a template-private user ruleset fragment. */
+export function generateUniqueUserRuleCardId(rulesetSlug: string, existingIds: ReadonlySet<string>): string {
+  const safeSlug =
+    rulesetSlug
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || 'rule';
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  let candidate = `user-rule-${safeSlug}-${rand}`;
+  let counter = 2;
+  while (existingIds.has(candidate)) {
+    candidate = `user-rule-${safeSlug}-${rand}-${counter}`;
+    counter += 1;
+  }
+  return candidate;
+}
+
+/** Builds a template-private `ruleOnly` AppCard pointing to an existing Main policy group. */
+export function buildUserRulesetEmbeddedCard(input: {
+  cardId: string;
+  rulesetId: string;
+  rulesetName: string;
+  targetCard: ResolvedTemplateCard;
+}): AppCard {
+  const normalizedId = input.cardId.trim();
+  const normalizedName = input.rulesetName.trim() || normalizedId;
+  return {
+    id: normalizedId,
+    slug: normalizedId,
+    name: normalizedName,
+    category: 'other',
+    stage: input.targetCard.effective.stage,
+    group: {
+      type: 'select',
+      candidates: [{ kind: 'card', cardId: input.targetCard.cardId }],
+    },
+    matchers: [
+      {
+        kind: 'ruleset',
+        ruleSetId: input.rulesetId,
+      },
+    ],
+    hidden: true,
+    ruleOnly: true,
+    targetCardId: input.targetCard.cardId,
+    origin: 'user',
+  };
+}
+
+/**
+ * Synthesizes minimal anchor-based `moveCard` ops that align `currentCardIds`
+ * to `targetOrderIds` before switching an auto-sorted template to manual order.
+ */
+export function buildAlignOrderMoveOps(
+  currentCardIds: readonly string[],
+  targetOrderIds: readonly string[],
+): TemplateOverlayOp[] {
+  const working = [...currentCardIds];
+  const ops: TemplateOverlayOp[] = [];
+  for (let i = 0; i < targetOrderIds.length; i += 1) {
+    const desiredId = targetOrderIds[i]!;
+    if (working[i] === desiredId) continue;
+    const fromIdx = working.indexOf(desiredId);
+    if (fromIdx === -1) continue;
+    working.splice(fromIdx, 1);
+    working.splice(i, 0, desiredId);
+    if (i === 0) {
+      const nextId = working[1];
+      ops.push(
+        nextId
+          ? { op: 'moveCard', cardId: desiredId, beforeCardId: nextId }
+          : { op: 'moveCard', cardId: desiredId, toIndex: 0 },
+      );
+    } else {
+      ops.push({ op: 'moveCard', cardId: desiredId, afterCardId: targetOrderIds[i - 1]! });
+    }
+  }
+  return ops;
+}
+
+/**
+ * Builds the overlay operations (`addCard` with `embeddedCard`, plus alignment `moveCard`
+ * and `setManualCardOrder` when switching from auto-order) without mutating `baseBody` or global cards.
+ */
+export function buildInsertUserRulesetOverlay(input: {
+  latestOverlay: TemplateOverlay;
+  latestBody: TemplateBody;
+  latestResolvedCards: readonly ResolvedTemplateCard[];
+  cardId: string;
+  rulesetId: string;
+  rulesetName: string;
+  targetCardId: string;
+  position: InsertRulesetPosition;
+  anchorCardId?: string;
+}): {
+  overlay: TemplateOverlay;
+  targetCard: ResolvedTemplateCard;
+  enabledManualOrder: boolean;
+} {
+  const targetCard = input.latestResolvedCards.find(
+    (card) => card.cardId === input.targetCardId && card.enabled && !card.effective.ruleOnly && !card.effective.hidden,
+  );
+  if (!targetCard) {
+    throw new Error('STALE_TARGET');
+  }
+
+  const orderedCards = orderWorkbenchCards(input.latestResolvedCards, input.latestBody);
+  let beforeCardId: string | undefined;
+  let afterCardId: string | undefined;
+
+  if (input.position === 'top') {
+    const firstCardId = orderedCards[0]?.cardId ?? input.latestBody.cards[0]?.cardId;
+    if (firstCardId) {
+      beforeCardId = firstCardId;
+    }
+  } else if (input.position === 'before') {
+    if (!input.anchorCardId || !input.latestBody.cards.some((card) => card.cardId === input.anchorCardId)) {
+      throw new Error('STALE_ANCHOR');
+    }
+    beforeCardId = input.anchorCardId;
+  } else {
+    if (!input.anchorCardId || !input.latestBody.cards.some((card) => card.cardId === input.anchorCardId)) {
+      throw new Error('STALE_ANCHOR');
+    }
+    afterCardId = input.anchorCardId;
+  }
+
+  const embeddedCard = buildUserRulesetEmbeddedCard({
+    cardId: input.cardId,
+    rulesetId: input.rulesetId,
+    rulesetName: input.rulesetName,
+    targetCard,
+  });
+
+  let nextOverlay = [...input.latestOverlay];
+  const enabledManualOrder = needsManualCardOrderForInsert(input.latestBody, input.latestResolvedCards);
+  if (enabledManualOrder) {
+    // Materialize the template's effective compiled order via anchor-based moveCard ops
+    // BEFORE inserting, so switching to manualCardOrder never reverts to stale stored order.
+    const alignOps = buildAlignOrderMoveOps(
+      input.latestBody.cards.map((c) => c.cardId),
+      orderedCards.map((c) => c.cardId),
+    );
+    for (const alignOp of alignOps) {
+      nextOverlay = appendOverlayOp(nextOverlay, alignOp);
+    }
+  }
+
+  nextOverlay = appendOverlayOp(nextOverlay, {
+    op: 'addCard',
+    cardId: input.cardId,
+    enabled: true,
+    ...(beforeCardId ? { beforeCardId } : {}),
+    ...(afterCardId ? { afterCardId } : {}),
+    embeddedCard,
+  });
+
+  if (enabledManualOrder) {
+    nextOverlay = appendOverlayOp(nextOverlay, {
+      op: 'setManualCardOrder',
+      manualCardOrder: true,
+    });
+  }
+
+  return {
+    overlay: nextOverlay,
+    targetCard,
+    enabledManualOrder,
+  };
 }

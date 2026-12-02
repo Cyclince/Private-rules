@@ -88,6 +88,8 @@ export function appendOverlayOp(overlay: TemplateOverlay, op: TemplateOverlayOp)
     }
     case 'setEmojiPrefix':
       return replaceSingleton((item) => item.op === 'setEmojiPrefix');
+    case 'setManualCardOrder':
+      return replaceSingleton((item) => item.op === 'setManualCardOrder');
     default:
       next.push(op);
       return next;

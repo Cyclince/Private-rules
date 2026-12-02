@@ -6,6 +6,7 @@ import {
   Filter,
   Layers,
   Link2Off,
+  Plus,
   Search,
   ShieldAlert,
   Split,
@@ -20,6 +21,7 @@ import {
   cardsListQueryOptions,
   invalidatePublications,
   invalidateTemplates,
+  rulesetsListQueryOptions,
   templateDetailQueryOptions,
 } from '../../lib/query';
 import { isDraftDifferentFromServer, loadTemplateDraft } from '../../lib/template-drafts';
@@ -30,6 +32,7 @@ import { Card, CardContent } from '../ui/card';
 import { Input } from '../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Switch } from '../ui/switch';
+import { InsertRulesetDialog } from './InsertRulesetDialog';
 import {
   buildCardEnabledOverlay,
   buildDefaultCandidateOverlay,
@@ -81,11 +84,18 @@ function formatPolicyRefLabel(
   }
 }
 
-function renderMatcherRow(summary: MatcherSummary, index: number, t: (key: MessageKey) => string) {
+function renderMatcherRow(
+  summary: MatcherSummary,
+  index: number,
+  t: (key: MessageKey) => string,
+  rulesetNameById?: ReadonlyMap<string, string>,
+) {
   const titleText =
     summary.kind === 'inline'
       ? t('communityRouting.matcherInlineCount').replace('{count}', String(summary.inlineCount ?? 0))
-      : summary.title;
+      : summary.kind === 'ruleset'
+        ? (rulesetNameById?.get(summary.title) ?? summary.title)
+        : summary.title;
 
   return (
     <li
@@ -126,6 +136,7 @@ export function CommunityRoutingWorkbench({
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [hasStoredDraft, setHasStoredDraft] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [insertDialogOpen, setInsertDialogOpen] = useState(false);
 
   const serverTemplate = detailQuery.data?.template;
   const resolvedBody = detailQuery.data?.resolvedBody;
@@ -154,6 +165,23 @@ export function CommunityRoutingWorkbench({
     if (!resolvedBody) return null;
     return resolveTemplateCards(resolvedBody, globalCards);
   }, [globalCards, resolvedBody]);
+
+  const hasRulesetMatcher = useMemo(
+    () =>
+      Boolean(resolvedTemplate?.cards.some((c) => c.effective.matchers.some((matcher) => matcher.kind === 'ruleset'))),
+    [resolvedTemplate],
+  );
+  const rulesetsQuery = useQuery({
+    ...rulesetsListQueryOptions(),
+    enabled: hasRulesetMatcher || insertDialogOpen,
+  });
+  const rulesetNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cat of rulesetsQuery.data?.data.categories ?? []) {
+      map.set(cat.id, cat.name);
+    }
+    return map;
+  }, [rulesetsQuery.data?.data.categories]);
 
   const cardNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -449,18 +477,33 @@ export function CommunityRoutingWorkbench({
   };
 
   const renderFragmentRow = (row: WorkbenchFragmentRow) => {
-    const { card, targetCardId, targetCard, targetMissing, disabledByMain, effectivelyDisabled, matcherCount } = row;
+    const {
+      card,
+      targetCardId,
+      targetCard,
+      targetMissing,
+      disabledByMain,
+      effectivelyDisabled,
+      matcherCount,
+      isUserRule,
+    } = row;
     const expanded = expandedIds.has(card.cardId);
 
-    const titleText = targetMissing
-      ? targetCardId
-        ? t('communityRouting.fragmentMissingTargetWithId')
-            .replace('{target}', targetCardId)
-            .replace('{count}', String(matcherCount))
-        : t('communityRouting.fragmentMissingTarget').replace('{count}', String(matcherCount))
-      : t('communityRouting.fragmentTitle')
-          .replace('{target}', targetCard!.effective.name)
-          .replace('{count}', String(matcherCount));
+    const titleText = isUserRule
+      ? targetMissing
+        ? t('communityRouting.userRuleMissingTarget').replace('{name}', card.effective.name)
+        : t('communityRouting.userRuleFragmentTitle')
+            .replace('{name}', card.effective.name)
+            .replace('{target}', targetCard!.effective.name)
+      : targetMissing
+        ? targetCardId
+          ? t('communityRouting.fragmentMissingTargetWithId')
+              .replace('{target}', targetCardId)
+              .replace('{count}', String(matcherCount))
+          : t('communityRouting.fragmentMissingTarget').replace('{count}', String(matcherCount))
+        : t('communityRouting.fragmentTitle')
+            .replace('{target}', targetCard!.effective.name)
+            .replace('{count}', String(matcherCount));
 
     return (
       <div
@@ -504,6 +547,11 @@ export function CommunityRoutingWorkbench({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {isUserRule ? (
+              <Badge variant="default" data-testid={`community-fragment-my-rule-${card.cardId}`}>
+                {t('communityRouting.myRuleBadge')}
+              </Badge>
+            ) : null}
             {targetMissing ? (
               <Badge variant="danger" data-testid={`community-fragment-status-${card.cardId}`}>
                 {t('communityRouting.fragmentStatusMissing')}
@@ -526,7 +574,9 @@ export function CommunityRoutingWorkbench({
             className="border-t border-border/70 bg-bg/60 px-4 py-2"
           >
             <ul className="flex flex-col gap-1.5">
-              {card.effective.matchers.map((matcher, idx) => renderMatcherRow(summarizeMatcher(matcher), idx, t))}
+              {card.effective.matchers.map((matcher, idx) =>
+                renderMatcherRow(summarizeMatcher(matcher), idx, t, rulesetNameById),
+              )}
             </ul>
           </div>
         ) : null}
@@ -606,6 +656,18 @@ export function CommunityRoutingWorkbench({
               .replace('{shown}', String(filteredRows.length))
               .replace('{total}', String(allRows.length))}
           </span>
+
+          <Button
+            type="button"
+            size="sm"
+            variant="primary"
+            disabled={writeBlocked}
+            data-testid="community-insert-ruleset-btn"
+            onClick={() => setInsertDialogOpen(true)}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{t('communityRouting.insertRulesetBtn')}</span>
+          </Button>
         </div>
       </div>
 
@@ -621,6 +683,19 @@ export function CommunityRoutingWorkbench({
           {filteredRows.map((row) => (row.kind === 'fragment' ? renderFragmentRow(row) : renderMainRow(row)))}
         </div>
       )}
+
+      {resolvedTemplate ? (
+        <InsertRulesetDialog
+          open={insertDialogOpen}
+          onOpenChange={setInsertDialogOpen}
+          templateId={templateId}
+          resolvedBody={resolvedBody}
+          resolvedCards={resolvedTemplate.cards}
+          globalCards={globalCards}
+          readOnly={readOnly}
+          dirtyBlocked={dirtyBlocked}
+        />
+      ) : null}
     </div>
   );
 }

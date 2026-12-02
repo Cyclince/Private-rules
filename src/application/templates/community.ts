@@ -856,7 +856,7 @@ function describeOverlayOp(
         i18nKey: 'modifications.cardAdded',
         params: {
           cardId: op.cardId,
-          cardName: cardNameById.get(op.cardId) ?? op.cardId,
+          cardName: op.embeddedCard?.name ?? cardNameById.get(op.cardId) ?? op.cardId,
           enabled: op.enabled ?? true,
           ...(op.afterCardId ? { afterCardId: op.afterCardId } : {}),
           ...(op.beforeCardId ? { beforeCardId: op.beforeCardId } : {}),
@@ -1144,6 +1144,11 @@ export async function listTemplateModifications(
   const cardNameById = new Map<string, string>();
   for (const [cardId, card] of cardMap) {
     cardNameById.set(cardId, card.name);
+  }
+  for (const op of template.overlay) {
+    if (op.op === 'addCard' && op.embeddedCard && !cardNameById.has(op.cardId)) {
+      cardNameById.set(op.cardId, op.embeddedCard.name);
+    }
   }
   const poolNameById = new Map<string, string>();
   for (const pool of template.baseBody.pools ?? []) {
