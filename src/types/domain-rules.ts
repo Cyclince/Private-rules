@@ -55,6 +55,8 @@ export type RuleSource = {
   url: string;
   enabled: boolean;
   lastSyncedAt?: string;
+  /** Last successful sync; failures only advance lastSyncedAt (attempt time). */
+  lastSuccessAt?: string;
   lastStatus?: 'success' | 'error' | 'pending';
   lastCount?: number;
   lastOriginalCount?: number;

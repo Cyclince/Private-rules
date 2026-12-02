@@ -19,6 +19,7 @@ export class IconPacksRepository {
         url,
         payload,
         iconCount,
+        lastSuccessAt: updatedAt,
         lastStatus: 'success',
         lastError: null,
         updatedAt,
@@ -28,6 +29,7 @@ export class IconPacksRepository {
         set: {
           payload,
           iconCount,
+          lastSuccessAt: updatedAt,
           lastStatus: 'success',
           lastError: null,
           updatedAt,

@@ -68,6 +68,7 @@ export const categorySources = sqliteTable(
     url: text('url').notNull(),
     enabled: integer('enabled').default(1),
     lastSyncedAt: text('last_synced_at'),
+    lastSuccessAt: text('last_success_at'),
     lastStatus: text('last_status').default('pending'),
     lastCount: integer('last_count').default(0),
     lastOriginalCount: integer('last_original_count').default(0),
@@ -154,6 +155,7 @@ export const iconPackCache = sqliteTable('icon_pack_cache', {
   url: text('url').primaryKey(),
   payload: text('payload'),
   iconCount: integer('icon_count').notNull().default(0),
+  lastSuccessAt: text('last_success_at'),
   lastStatus: text('last_status').notNull().default('pending'),
   lastError: text('last_error'),
   updatedAt: text('updated_at').notNull(),
@@ -378,6 +380,7 @@ export const templates = sqliteTable('templates', {
   description: text('description').notNull().default(''),
   baseKind: text('base_kind').notNull(),
   baseSourceUrl: text('base_source_url'),
+  upstreamMeta: text('upstream_meta'),
   baseBody: text('base_body').notNull(),
   overlay: text('overlay').notNull().default('[]'),
   currentVersion: integer('current_version').notNull().default(1),
@@ -562,6 +565,26 @@ export const snapshots = sqliteTable(
   (table) => [index('idx_snapshots_object_created').on(table.kind, table.objectId, table.createdAt)],
 );
 
+/** Re-fetchable cache, deliberately excluded from the backup domain model. */
+export const remoteRulesetCache = sqliteTable(
+  'remote_ruleset_cache',
+  {
+    urlHash: text('url_hash').primaryKey(),
+    url: text('url').notNull(),
+    rawContent: text('raw_content'),
+    format: text('format').notNull(),
+    etag: text('etag'),
+    contentHash: text('content_hash'),
+    lastFetchedAt: text('last_fetched_at'),
+    lastSuccessAt: text('last_success_at'),
+    expiresAt: text('expires_at'),
+    lastStatus: text('last_status').notNull().default('pending'),
+    lastErrorCode: text('last_error_code'),
+    byteSize: integer('byte_size').notNull().default(0),
+  },
+  (table) => [index('idx_remote_ruleset_cache_expires').on(table.expiresAt)],
+);
+
 export const schema = {
   categories,
   rules,
@@ -572,6 +595,7 @@ export const schema = {
   sessions,
   apiKeys,
   iconPackCache,
+  remoteRulesetCache,
   rateLimits,
   telegramUsers,
   telegramProcessedUpdates,

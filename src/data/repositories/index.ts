@@ -11,6 +11,7 @@ import { NodeSnapshotsRepository } from './node-snapshots';
 import { PublicationsRepository } from './publications';
 import { PullStatsRepository } from './pull-stats';
 import { RateLimitsRepository } from './rate-limits';
+import { RemoteRulesetCacheRepository } from './remote-ruleset-cache';
 import { RulesRepository } from './rules';
 import { RuleSetsRepository } from './rulesets';
 import { SessionsRepository } from './sessions';
@@ -30,6 +31,7 @@ export type Repositories = {
   apiKeys: ApiKeysRepository;
   rateLimits: RateLimitsRepository;
   iconPacks: IconPacksRepository;
+  remoteRulesetCache: RemoteRulesetCacheRepository;
   catalog: CatalogRepository;
   cards: CardsRepository;
   templates: TemplatesRepository;
@@ -55,6 +57,7 @@ export function createRepositories(database: DatabasePort): Repositories {
     apiKeys: new ApiKeysRepository(db),
     rateLimits: new RateLimitsRepository(db),
     iconPacks: new IconPacksRepository(db),
+    remoteRulesetCache: new RemoteRulesetCacheRepository(db),
     catalog: new CatalogRepository(db, database),
     cards: new CardsRepository(db),
     templates: new TemplatesRepository(db, database),
@@ -80,6 +83,7 @@ export * from './node-snapshots';
 export * from './publications';
 export * from './pull-stats';
 export * from './rate-limits';
+export * from './remote-ruleset-cache';
 export * from './rules';
 export * from './rulesets';
 export * from './sessions';

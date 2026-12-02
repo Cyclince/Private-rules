@@ -21,6 +21,7 @@ export function mapSourceRow(row: SourceRow): RuleSource {
     url: row.url,
     enabled: row.enabled !== 0,
     lastSyncedAt: row.lastSyncedAt ?? undefined,
+    lastSuccessAt: row.lastSuccessAt ?? undefined,
     lastStatus: (row.lastStatus ?? 'pending') as RuleSource['lastStatus'],
     lastCount: row.lastCount ?? 0,
     lastOriginalCount: row.lastOriginalCount ?? row.lastCount ?? 0,
@@ -239,10 +240,18 @@ export class SourcesRepository {
       this.rawDb
         .prepare(
           `UPDATE category_sources
-           SET last_synced_at = ?, last_status = 'success', last_count = ?, last_original_count = ?, last_error = NULL, updated_at = ?
+           SET last_synced_at = ?, last_success_at = ?, last_status = 'success', last_count = ?, last_original_count = ?, last_error = NULL, updated_at = ?
            WHERE id = ? AND category_id = ?`,
         )
-        .bind(input.syncedAt, input.count, input.originalCount, input.syncedAt, input.sourceId, input.categoryId),
+        .bind(
+          input.syncedAt,
+          input.syncedAt,
+          input.count,
+          input.originalCount,
+          input.syncedAt,
+          input.sourceId,
+          input.categoryId,
+        ),
       this.rawDb.prepare('UPDATE categories SET updated_at = ? WHERE id = ?').bind(input.syncedAt, input.categoryId),
     ]);
   }

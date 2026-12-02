@@ -7,7 +7,9 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { Miniflare } from 'miniflare';
 import { describe, expect, it, vi } from 'vitest';
 import { ensureDatabaseMigrated, migrateDatabase } from '../../src/data/migrate';
-import { loadCachedIconPackEntries, updateTemplate } from '../../src/application/templates';
+import { updateTemplate } from '../../src/application/templates';
+import { DEFAULT_SETTINGS } from '../../src/data/repositories/settings';
+import { buildDefaultIconPack, buildIconPackEntries, resolveIconPackOrder } from '../../src/domain/templates';
 import { LEGACY_BETA3_CARDS } from '../../src/builtin/cards';
 import { BUILTIN_CATALOG } from '../../src/builtin/catalog';
 import { compileMihomo } from '../../src/domain/templates/compilers';
@@ -15,6 +17,7 @@ import type { TemplateBody } from '../../src/shared/schemas/template';
 import {
   BASELINE_MIGRATION_NAME,
   BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+  COMMUNITY_TEMPLATES_MIGRATION_NAME,
   INITIAL_1_1_0_MIGRATION_NAME,
   MIGRATIONS,
   PULL_STATS_MIGRATION_NAME,
@@ -247,6 +250,7 @@ describe('1.1.0 schema and migrations', () => {
         BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
         SUBSCRIPTION_USAGE_MIGRATION_NAME,
         PULL_STATS_MIGRATION_NAME,
+        COMMUNITY_TEMPLATES_MIGRATION_NAME,
       ]);
 
       const orm = drizzle(db.native, { schema });
@@ -306,6 +310,7 @@ describe('1.1.0 schema and migrations', () => {
           BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
           SUBSCRIPTION_USAGE_MIGRATION_NAME,
           PULL_STATS_MIGRATION_NAME,
+          COMMUNITY_TEMPLATES_MIGRATION_NAME,
         ]);
         expect(firstRun.backupPath).toBe(`${dbPath}.bak-1.0.x`);
 
@@ -545,6 +550,7 @@ describe('1.1.0 schema and migrations', () => {
           BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
           SUBSCRIPTION_USAGE_MIGRATION_NAME,
           PULL_STATS_MIGRATION_NAME,
+          COMMUNITY_TEMPLATES_MIGRATION_NAME,
         ],
       });
 
@@ -647,7 +653,8 @@ describe('1.1.0 schema and migrations', () => {
           (entry) =>
             entry.name !== BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME &&
             entry.name !== SUBSCRIPTION_USAGE_MIGRATION_NAME &&
-            entry.name !== PULL_STATS_MIGRATION_NAME,
+            entry.name !== PULL_STATS_MIGRATION_NAME &&
+            entry.name !== COMMUNITY_TEMPLATES_MIGRATION_NAME,
         );
         for (const migration of beta3Migrations) {
           for (const stmt of migration.sql
@@ -764,7 +771,15 @@ describe('1.1.0 schema and migrations', () => {
 
         const env = makeEnv(db, runtime === 'sqlite' ? 'node' : 'cloudflare');
         const app = createApp();
-        const iconPack = await loadCachedIconPackEntries(env);
+        // The frozen beta.3 fixture has no cached packs. Build its fallback without
+        // querying new ORM columns against the intentionally pre-migration schema.
+        const iconPack = buildIconPackEntries({
+          order: resolveIconPackOrder(DEFAULT_SETTINGS),
+          cached: new Map(),
+          defaultQureEntries: buildDefaultIconPack(),
+          githubMirrorUrl: DEFAULT_SETTINGS.githubMirrorUrl,
+          indexMatching: DEFAULT_SETTINGS.iconPackIndexMatching,
+        });
         const beforeYaml = compileMihomo({
           body: JSON.parse(v2Body) as TemplateBody,
           cards: LEGACY_BETA3_CARDS,
@@ -791,7 +806,12 @@ describe('1.1.0 schema and migrations', () => {
         const firstRun = await migrateDatabase(db);
         expect(firstRun).toEqual({
           upgradedFromLegacy: false,
-          applied: [BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME, SUBSCRIPTION_USAGE_MIGRATION_NAME, PULL_STATS_MIGRATION_NAME],
+          applied: [
+            BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
+            SUBSCRIPTION_USAGE_MIGRATION_NAME,
+            PULL_STATS_MIGRATION_NAME,
+            COMMUNITY_TEMPLATES_MIGRATION_NAME,
+          ],
         });
 
         // Compiled publication output (unpinned and pinned) is byte-for-byte identical after 0004
@@ -1103,7 +1123,7 @@ describe('1.1.0 schema and migrations', () => {
         await db
           .prepare('CREATE TABLE IF NOT EXISTS _schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
           .run();
-        for (const migration of MIGRATIONS.filter((entry) => entry.name !== PULL_STATS_MIGRATION_NAME)) {
+        for (const migration of MIGRATIONS.filter((entry) => entry.name < PULL_STATS_MIGRATION_NAME)) {
           for (const stmt of migration.sql
             .split(/\r?\n/)
             .filter((line) => !line.trim().startsWith('--'))
@@ -1138,7 +1158,7 @@ describe('1.1.0 schema and migrations', () => {
 
         expect(await migrateDatabase(db)).toEqual({
           upgradedFromLegacy: false,
-          applied: [PULL_STATS_MIGRATION_NAME],
+          applied: [PULL_STATS_MIGRATION_NAME, COMMUNITY_TEMPLATES_MIGRATION_NAME],
         });
 
         const tables = new Set(
