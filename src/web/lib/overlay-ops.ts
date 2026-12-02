@@ -36,6 +36,56 @@ export function appendOverlayOp(overlay: TemplateOverlay, op: TemplateOverlayOp)
       return replaceSingleton((item) => item.op === 'setPatch' && item.client === op.client);
     case 'setCardEnabled':
       return replaceSingleton((item) => item.op === 'setCardEnabled' && item.cardId === op.cardId);
+    case 'setCardOverride': {
+      if (op.overrides === null) {
+        for (let i = next.length - 1; i >= 0; i -= 1) {
+          const item = next[i];
+          if (!item) continue;
+          if ((item.op === 'removeCard' || item.op === 'addCard') && item.cardId === op.cardId) {
+            break;
+          }
+          if (item.op === 'setCardOverride' && item.cardId === op.cardId) {
+            next.splice(i, 1);
+          }
+        }
+        next.push(op);
+        return next;
+      }
+
+      for (let i = next.length - 1; i >= 0; i -= 1) {
+        const item = next[i];
+        if (!item) continue;
+        if ((item.op === 'removeCard' || item.op === 'addCard') && item.cardId === op.cardId) {
+          break;
+        }
+        if (item.op === 'setCardOverride' && item.cardId === op.cardId) {
+          if (item.overrides === null) {
+            // Preserve the null-clear barrier so baseBody overrides are not resurrected.
+            break;
+          }
+          next.splice(i, 1);
+          next.push({
+            op: 'setCardOverride',
+            cardId: op.cardId,
+            overrides: {
+              ...item.overrides,
+              ...op.overrides,
+              ...(item.overrides.group || op.overrides.group
+                ? {
+                    group: {
+                      ...item.overrides.group,
+                      ...op.overrides.group,
+                    },
+                  }
+                : {}),
+            },
+          });
+          return next;
+        }
+      }
+      next.push(op);
+      return next;
+    }
     case 'setEmojiPrefix':
       return replaceSingleton((item) => item.op === 'setEmojiPrefix');
     default:

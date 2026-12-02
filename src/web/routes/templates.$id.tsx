@@ -18,6 +18,7 @@ import type { TemplateRecord } from '../../shared/schemas/template';
 import type { EditorCenterTab } from '../components/templates/TemplateCanvas';
 import type { EditorMobileStep, EditorRightPanelTab } from '../components/templates/TemplateAdvancedEditor';
 import { TemplateDetailTabs } from '../components/templates/detail/TemplateDetailTabs';
+import { isCommunityRoutingTemplate } from '../components/templates/community-routing-helpers';
 import { TemplateTierSwitch } from '../components/templates/TemplateTierSwitch';
 import { TemplateUpstreamBar } from '../components/templates/TemplateUpstreamBar';
 import { ActionMenu } from '../components/ui/action-menu';
@@ -33,6 +34,7 @@ import {
   invalidatePublications,
   invalidateTemplates,
   settingsDetailQueryOptions,
+  templateDetailQueryOptions,
   templateSimpleQueryOptions,
 } from '../lib/query';
 import { sharedElementStyle, SHARED_ELEMENT_NAMES } from '../lib/shared-element';
@@ -42,6 +44,11 @@ import { useToast } from '../lib/toast';
 // the header, tier switch and tab bar, so opening the page fetches one tab.
 const TemplateSimpleRoutingTab = lazy(() =>
   import('../components/templates/TemplateSimpleRoutingTab').then((m) => ({ default: m.TemplateSimpleRoutingTab })),
+);
+const CommunityRoutingWorkbench = lazy(() =>
+  import('../components/templates/CommunityRoutingWorkbench').then((m) => ({
+    default: m.CommunityRoutingWorkbench,
+  })),
 );
 const TemplateSimpleNodesTab = lazy(() =>
   import('../components/templates/TemplateSimpleNodesTab').then((m) => ({ default: m.TemplateSimpleNodesTab })),
@@ -160,6 +167,7 @@ function TemplateDetailPage() {
   const authQuery = useQuery(authMeQueryOptions());
   const inTelegram = isTelegramSession(authQuery.data);
   const simpleQuery = useQuery(templateSimpleQueryOptions(id));
+  const detailQuery = useQuery(templateDetailQueryOptions(id));
   const settingsQuery = useQuery(settingsDetailQueryOptions());
   const experienceMode = settingsQuery.data?.settings.experienceMode;
 
@@ -523,6 +531,13 @@ function TemplateDetailPage() {
                   onUpdateSearch={(patch) => updateSearch(patch)}
                 />
               </Suspense>
+            ) : detailQuery.isLoading && !detailQuery.data ? (
+              <div className="flex flex-col gap-3" data-testid="template-tab-loading">
+                <div className="h-24 animate-pulse rounded-[var(--radius-lg)] bg-surface-muted" />
+                <div className="h-64 animate-pulse rounded-[var(--radius-lg)] bg-surface-muted" />
+              </div>
+            ) : isCommunityRoutingTemplate(detailQuery.data?.template, detailQuery.data?.resolvedBody) ? (
+              <CommunityRoutingWorkbench templateId={id} readOnly={inTelegram} hasUnsavedChanges={hasUnsavedChanges} />
             ) : (
               <TemplateSimpleRoutingTab view={view} readOnly={inTelegram} onDirtyChange={setHasUnsavedChanges} />
             )
