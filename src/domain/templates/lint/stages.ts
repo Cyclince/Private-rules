@@ -1,9 +1,17 @@
+import { buildTemplateCardMap } from '../model';
 import { checkStageOrdering, getStageMetadata } from '../stages';
 import type { LintIssue, LintTemplateInput } from './types';
 
 /** Checks whether enabled non-hidden cards violate the 7-layer stage ordering (design §10.10). */
 export function checkStageOrderViolations(input: Pick<LintTemplateInput, 'body' | 'cards'>): LintIssue[] {
-  const violations = checkStageOrdering(input.body.cards, input.cards);
+  // When automatic rule stratification is active (`manualCardOrder !== true`), the compiler
+  // reorders emitted rules by stage/stratum regardless of the template's card array order.
+  if (input.body.manualCardOrder !== true) {
+    return [];
+  }
+
+  const cardMap = buildTemplateCardMap(input.body, input.cards);
+  const violations = checkStageOrdering(input.body.cards, cardMap);
 
   return violations.map((v): LintIssue => {
     const stageMeta = getStageMetadata(v.stage);

@@ -345,6 +345,7 @@ describe('12 pure-function template linters (positive & negative cases)', () => 
   // 9. stage-order-violation
   it('9) stage-order-violation: flags IP stage placed before app stage (positive) and passes stratified templates (negative)', () => {
     const body = makeBaseBody({
+      manualCardOrder: true,
       cards: [
         { cardId: 'lan-direct', enabled: true },
         { cardId: 'proxy-ip', enabled: true },

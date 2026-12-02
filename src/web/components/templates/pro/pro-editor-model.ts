@@ -285,11 +285,16 @@ function readNamedEntries(node: unknown, lineCounter: LineCounter, mode: 'sequen
   return entries;
 }
 
+const BUILTIN_PRO_POLICIES = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE']);
+
+type GroupProxyRef = { groupName: string; proxyName: string; line: number };
+
 type RawDocumentIndex = {
   lineCounter: LineCounter;
   doc: ReturnType<typeof parseDocument>;
   groupLines: NameLine[];
   groupHasMembers: Map<string, boolean>;
+  groupProxyRefs: GroupProxyRef[];
   providerLines: NameLine[];
   ruleProviderLines: NameLine[];
   ruleProviderMeta: Map<string, { behavior?: string; format?: string; payload?: string[]; remote?: boolean }>;
@@ -370,6 +375,7 @@ function indexRawDocument(text: string): RawDocumentIndex {
   // case that makes mihomo fall back to COMPATIBLE. A `use` entry only counts when the
   // provider is actually declared; `include-all` needs at least one provider to draw from.
   const groupHasMembers = new Map<string, boolean>();
+  const groupProxyRefs: GroupProxyRef[] = [];
   const rawGroups = root?.get('proxy-groups');
   if (isSeq(rawGroups)) {
     for (const item of rawGroups.items) {
@@ -379,6 +385,18 @@ function indexRawDocument(text: string): RawDocumentIndex {
       const proxiesNode = item.get('proxies', true);
       const useNode = item.get('use', true);
       const hasProxies = isSeq(proxiesNode) && proxiesNode.items.length > 0;
+      if (isSeq(proxiesNode)) {
+        for (const proxyItem of proxiesNode.items) {
+          const proxyName = scalarString(proxyItem)?.trim();
+          if (proxyName) {
+            groupProxyRefs.push({
+              groupName: name,
+              proxyName,
+              line: lineOf(lineCounter, nodeStart(proxyItem)),
+            });
+          }
+        }
+      }
       const usedProviders = isSeq(useNode)
         ? useNode.items.map((entry) => scalarString(entry)?.trim() ?? '').filter(Boolean)
         : [];
@@ -418,6 +436,7 @@ function indexRawDocument(text: string): RawDocumentIndex {
     doc,
     groupLines: readNamedEntries(root?.get('proxy-groups'), lineCounter, 'sequence'),
     groupHasMembers,
+    groupProxyRefs,
     providerLines,
     ruleProviderLines: readNamedEntries(root?.get('rule-providers'), lineCounter, 'mapping'),
     ruleProviderMeta,
@@ -910,6 +929,8 @@ export function analyzeProConfig(text: string): ProAnalysis {
     ...(index.proxyNames.length > 0 ? { nodeNames: index.proxyNames } : {}),
   });
 
+  const structure = buildStructure(imported.body, imported.cards, blocks, index, ruleTexts);
+
   const issues: ProIssue[] = report.issues.map((issue, idx) => {
     const { line, blockId } = resolveIssueLine(issue, anchors);
     return {
@@ -922,6 +943,51 @@ export function analyzeProConfig(text: string): ProAnalysis {
       ...(blockId ? { blockId } : {}),
     };
   });
+
+  // C-07: importMihomoYaml synthesizes `declared: false` placeholder cards for undeclared
+  // rule targets, hiding them from `checkMissingGroupRefs`. Surface them explicitly here.
+  const poolNames = new Set(structure.pools.map((pool) => pool.name));
+  const undeclaredGroupNames = new Set(
+    structure.groups
+      .filter((group) => !group.declared && !BUILTIN_PRO_POLICIES.has(group.name) && !poolNames.has(group.name))
+      .map((group) => group.name),
+  );
+  const declaredGroupNames = new Set([
+    ...index.groupLines.map((entry) => entry.name),
+    ...structure.groups.filter((group) => group.declared).map((group) => group.name),
+  ]);
+  const staticProxyNames = new Set(index.proxyNames);
+
+  for (const rule of structure.rules) {
+    if (rule.target && undeclaredGroupNames.has(rule.target)) {
+      issues.push({
+        id: `lint:missing-group-ref:rule:${rule.line}:${rule.target}`,
+        severity: 'error',
+        source: 'lint',
+        code: 'missing-group-ref',
+        message: `规则引用了未定义的策略组「${rule.target}」，mihomo 将拒绝加载此配置。`,
+        line: rule.line,
+      });
+    }
+  }
+
+  for (const ref of index.groupProxyRefs) {
+    if (
+      !BUILTIN_PRO_POLICIES.has(ref.proxyName) &&
+      !declaredGroupNames.has(ref.proxyName) &&
+      !poolNames.has(ref.proxyName) &&
+      !staticProxyNames.has(ref.proxyName)
+    ) {
+      issues.push({
+        id: `lint:missing-group-ref:proxy:${ref.line}:${ref.proxyName}`,
+        severity: 'error',
+        source: 'lint',
+        code: 'missing-group-ref',
+        message: `策略组「${ref.groupName}」引用了未定义的策略组或节点「${ref.proxyName}」，mihomo 将拒绝加载此配置。`,
+        line: ref.line,
+      });
+    }
+  }
 
   const counts: ProCounts = {
     sources: blocks.filter((block) => block.kind === 'source').length,
@@ -940,7 +1006,7 @@ export function analyzeProConfig(text: string): ProAnalysis {
     blocks,
     issues,
     counts,
-    structure: buildStructure(imported.body, imported.cards, blocks, index, ruleTexts),
+    structure,
   };
 }
 

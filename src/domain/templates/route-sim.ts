@@ -941,8 +941,9 @@ export function resolveProTestRoute(structure: ProStructure, targetName: string)
     }
 
     const group = lookup.groupByName.get(name);
-    if (!group) {
-      // A rule pointing at a name that no group / pool / provider declares.
+    if (!group || !group.declared) {
+      // A rule pointing at a name that no group / pool / provider declares (including
+      // synthetic placeholder groups with `declared: false` created by the importer).
       hops.push({
         nodeId: `group:missing:${name}`,
         kind: 'group',

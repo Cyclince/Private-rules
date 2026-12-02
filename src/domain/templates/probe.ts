@@ -83,7 +83,8 @@ export type ProbeUnresolvedSourceReason =
   | 'uncached-ruleset'
   | 'uncached-geosite'
   | 'uncached-geoip'
-  | 'unsupported-asn-lookup';
+  | 'unsupported-asn-lookup'
+  | 'missing-port';
 
 export type ProbeUnresolvedSource = {
   cardId: string;
@@ -409,10 +410,26 @@ function evalSingleRule(
     }
 
     case 'DST-PORT':
+      if (dstPort === undefined) {
+        return {
+          status: 'unresolved',
+          reason: 'missing-port',
+          label: `DST-PORT,${value}`,
+          message: `未指定端口，无法离线判定端口规则（DST-PORT,${value}）。`,
+        };
+      }
       return portMatches(dstPort, value) ? { status: 'matched', rule } : { status: 'not-matched' };
 
     case 'SRC-PORT':
-      return portMatches(meta?.srcPort, value) ? { status: 'matched', rule } : { status: 'not-matched' };
+      if (meta?.srcPort === undefined) {
+        return {
+          status: 'unresolved',
+          reason: 'missing-port',
+          label: `SRC-PORT,${value}`,
+          message: `未指定源端口，无法离线判定端口规则（SRC-PORT,${value}）。`,
+        };
+      }
+      return portMatches(meta.srcPort, value) ? { status: 'matched', rule } : { status: 'not-matched' };
 
     case 'PROCESS-NAME':
       return meta?.processName && meta.processName.toLowerCase() === lowerValue
