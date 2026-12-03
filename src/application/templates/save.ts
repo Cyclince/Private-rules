@@ -73,10 +73,11 @@ export type PersistTemplateSaveStateInput = {
 export async function persistTemplateStateWithAtomicSnapshot(
   env: Env,
   input: PersistTemplateSaveStateInput,
-): Promise<void> {
+): Promise<{ snapshotId: string }> {
   const repos = createRepositories(env.DB);
+  const snapshotId = id('snap');
   const snapshotStmt = repos.snapshots.buildConditionalTemplateInsertStatement({
-    id: id('snap'),
+    id: snapshotId,
     kind: 'template',
     objectId: input.id,
     createdAt: input.updatedAt,
@@ -105,4 +106,5 @@ export async function persistTemplateStateWithAtomicSnapshot(
   );
 
   await pruneSnapshotsForObject(env, 'template', input.id, input.updatedAt);
+  return { snapshotId };
 }

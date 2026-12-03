@@ -24,6 +24,9 @@ export type DomainRule = {
   sourceEnabled?: boolean;
 };
 
+export type RuleConflictReasonCode =
+  'duplicate' | 'keyword_overlap' | 'domain_overlap' | 'network_overlap' | 'src_port_overlap' | 'dst_port_overlap';
+
 export type RuleConflict = {
   id: string;
   categoryId: string;
@@ -32,6 +35,7 @@ export type RuleConflict = {
   type: DomainRuleType;
   kind: 'duplicate' | 'conflict';
   reason: string;
+  reasonCode?: RuleConflictReasonCode;
 };
 
 export type ManualRuleOptimizationRemoval = {

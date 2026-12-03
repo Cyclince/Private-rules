@@ -112,7 +112,10 @@ export function QuickCreateWizard() {
   const rulesetsQuery = useQuery(rulesetsListQueryOptions());
 
   const [state, setState] = useState<WizardState>(() =>
-    createInitialWizardState({ defaultTemplateName: t('wizard.defaultTemplateName') }),
+    createInitialWizardState({
+      defaultTemplateName: t('wizard.defaultTemplateName'),
+      defaultSubNamePattern: t('wizard.subDefaultName'),
+    }),
   );
   const [nameTouched, setNameTouched] = useState(false);
   const [stepError, setStepError] = useState<string | null>(null);
@@ -124,9 +127,25 @@ export function QuickCreateWizard() {
   const nextSubSeq = useRef(2);
 
   useEffect(() => {
-    if (!nameTouched) {
-      setState((prev) => ({ ...prev, templateName: t('wizard.defaultTemplateName') }));
-    }
+    const defaultSubPattern = t('wizard.subDefaultName');
+    setState((prev) => {
+      const nextTemplateName = !nameTouched ? t('wizard.defaultTemplateName') : prev.templateName;
+      let subsChanged = false;
+      const nextSubs = prev.subscriptions.map((row) => {
+        const match = /^(?:机场|機場|Provider)\s+(\d+)$/.exec(row.name.trim());
+        if (!match) return row;
+        const localized = defaultSubPattern.replace('{index}', match[1]!);
+        if (localized === row.name) return row;
+        subsChanged = true;
+        return { ...row, name: localized };
+      });
+      if (nextTemplateName === prev.templateName && !subsChanged) return prev;
+      return {
+        ...prev,
+        templateName: nextTemplateName,
+        ...(subsChanged ? { subscriptions: nextSubs } : {}),
+      };
+    });
   }, [locale, nameTouched, t]);
 
   const categories = useMemo(() => rulesetsQuery.data?.data.categories ?? [], [rulesetsQuery.data]);
@@ -381,14 +400,15 @@ export function QuickCreateWizard() {
               nextSubSeq.current += 1;
               setState((prev) => ({
                 ...prev,
-                subscriptions: [...prev.subscriptions, createSubscriptionRow(idx, newId)],
+                subscriptions: [...prev.subscriptions, createSubscriptionRow(idx, newId, t('wizard.subDefaultName'))],
               }));
             }}
             onRemoveRow={(rowId) => {
               setStepError(null);
               setState((prev) => {
                 const filtered = prev.subscriptions.filter((row) => row.id !== rowId);
-                const nextSubs = filtered.length > 0 ? filtered : [createSubscriptionRow(0)];
+                const nextSubs =
+                  filtered.length > 0 ? filtered : [createSubscriptionRow(0, undefined, t('wizard.subDefaultName'))];
                 const detected = aggregateDetectedRegions(nextSubs, prev.skipSubscription);
                 const nextRegions = prev.regionsTouched
                   ? prev.selectedRegions

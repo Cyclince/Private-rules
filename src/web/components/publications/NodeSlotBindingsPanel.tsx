@@ -15,6 +15,7 @@ import { Input } from '../ui/input';
 type NodeSlotBindingsPanelProps = {
   publication: PublicationWithLinks;
   readOnly: boolean;
+  hideHeader?: boolean;
   onChanged: () => Promise<void>;
 };
 
@@ -338,16 +339,23 @@ function NodeSlotCard({
   );
 }
 
-export function NodeSlotBindingsPanel({ publication, readOnly, onChanged }: NodeSlotBindingsPanelProps) {
+export function NodeSlotBindingsPanel({
+  publication,
+  readOnly,
+  hideHeader = false,
+  onChanged,
+}: NodeSlotBindingsPanelProps) {
   const { t } = useI18n();
   const bindingBySlot = new Map(publication.bindings.map((b) => [b.slotId, b]));
 
   return (
     <div data-testid="node-slots-panel" className="flex flex-col gap-3">
-      <div>
-        <h3 className="text-sm font-semibold text-text">{t('publications.nodesTitle')}</h3>
-        <p className="text-xs text-text-muted">{t('publications.nodesDesc')}</p>
-      </div>
+      {!hideHeader ? (
+        <div>
+          <h3 className="text-sm font-semibold text-text">{t('publications.nodesTitle')}</h3>
+          <p className="text-xs text-text-muted">{t('publications.nodesDesc')}</p>
+        </div>
+      ) : null}
 
       {publication.access === 'public' ? (
         <div

@@ -1,7 +1,7 @@
 import { hc } from 'hono/client';
 import type { AppType } from '../../server/app';
 import { ERROR_CODES, type ErrorBody, type ErrorCode } from '../../shared/errors';
-import { translateErrorCode, type Locale } from '../i18n';
+import { getDictionary, translateErrorCode, type Locale, type MessageKey } from '../i18n';
 
 export type ApiClient = ReturnType<typeof hc<AppType>>;
 
@@ -76,8 +76,46 @@ export async function readApiJson<T>(response: ApiResponseLike): Promise<T> {
   return (await response.json()) as T;
 }
 
+const GENERIC_VALIDATION_MESSAGES = new Set(['请求参数校验失败。', '请求参数校验失败']);
+
+function isSafeUserMessage(message: string): boolean {
+  if (!message || message.length > 200) return false;
+  if (/[\r\n]/.test(message)) return false;
+  if (/^Request failed with status \d+$/i.test(message)) return false;
+  if (GENERIC_VALIDATION_MESSAGES.has(message)) return false;
+  if (/https?:\/\/\S+/i.test(message)) return false;
+  if (/\bat\s+\S+\s*\(/i.test(message)) return false;
+  return true;
+}
+
+export function extractValidationMessage(error: ApiClientError, locale: Locale = 'zh-CN'): string | null {
+  const details = error.details as
+    { reasonCode?: unknown; issues?: Array<{ path?: unknown; message?: unknown }> } | undefined;
+  if (details && typeof details === 'object') {
+    if (typeof details.reasonCode === 'string' && details.reasonCode.startsWith('RULE_')) {
+      const dict = getDictionary(locale);
+      const translated = dict[`rules.validation.${details.reasonCode}` as MessageKey];
+      if (translated) return translated;
+    }
+    if (Array.isArray(details.issues)) {
+      const messages = details.issues
+        .map((issue) => (typeof issue?.message === 'string' ? issue.message.trim() : ''))
+        .filter((msg) => isSafeUserMessage(msg))
+        .slice(0, 2);
+      if (messages.length > 0) {
+        return messages.join(locale === 'en' ? '; ' : '；');
+      }
+    }
+  }
+  const trimmed = error.message.trim();
+  return isSafeUserMessage(trimmed) ? trimmed : null;
+}
+
 export function formatApiError(error: unknown, locale: Locale = 'zh-CN'): string {
   if (error instanceof ApiClientError) {
+    if (error.code === 'VALIDATION_FAILED') {
+      return extractValidationMessage(error, locale) ?? translateErrorCode(error.code, locale);
+    }
     return translateErrorCode(error.code, locale);
   }
   return translateErrorCode('INTERNAL', locale);

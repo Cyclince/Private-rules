@@ -55,7 +55,7 @@ import { CollapsibleDetails, CollapsiblePanel } from '../components/ui/collapsib
 import { EmptyState } from '../components/ui/empty-state';
 import { Input } from '../components/ui/input';
 import { Switch } from '../components/ui/switch';
-import { loadPageTranslations, useI18n } from '../i18n';
+import { loadPageTranslations, useI18n, type MessageKey } from '../i18n';
 import { api, ApiClientError, formatApiError, readApiJson } from '../lib/api';
 import { isTelegramSession, requireAuthBeforeLoad } from '../lib/auth-guard';
 import { sharedElementStyle, SHARED_ELEMENT_NAMES } from '../lib/shared-element';
@@ -109,6 +109,23 @@ function extractConflicts(error: unknown): RuleConflict[] {
   if (!(error instanceof ApiClientError)) return [];
   const details = error.details as { conflicts?: RuleConflict[] } | undefined;
   return Array.isArray(details?.conflicts) ? details.conflicts : [];
+}
+
+const CONFLICT_REASON_TEXT_TO_KEY: Record<string, MessageKey> = {
+  规则类型和值完全相同: 'rules.conflictReason.duplicate',
+  关键词规则会覆盖另一条规则的匹配范围: 'rules.conflictReason.keyword_overlap',
+  域名或后缀的匹配范围互相包含: 'rules.conflictReason.domain_overlap',
+  'IP 网段的匹配范围互相包含或重叠': 'rules.conflictReason.network_overlap',
+  来源端口的匹配范围互相包含或重叠: 'rules.conflictReason.src_port_overlap',
+  目标端口的匹配范围互相包含或重叠: 'rules.conflictReason.dst_port_overlap',
+};
+
+function formatConflictReason(conflict: RuleConflict, t: (key: MessageKey) => string): string {
+  if (conflict.reasonCode) {
+    return t(`rules.conflictReason.${conflict.reasonCode}` as MessageKey);
+  }
+  const mappedKey = CONFLICT_REASON_TEXT_TO_KEY[conflict.reason];
+  return mappedKey ? t(mappedKey) : conflict.reason;
 }
 
 function RuleRowMenu({
@@ -447,7 +464,11 @@ function RuleDetailPage() {
   const [bulkStep, setBulkStep] = useState<1 | 2 | 3>(1);
   const [bulkPreview, setBulkPreview] = useState<ImportPreview | null>(null);
   const [bulkReplaceConflicts, setBulkReplaceConflicts] = useState(false);
-  const [bulkResult, setBulkResult] = useState<{ importedCount: number; replaced: number } | null>(null);
+  const [bulkResult, setBulkResult] = useState<{
+    importedCount: number;
+    replaced: number;
+    skippedConflictCount: number;
+  } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState('');
 
@@ -465,7 +486,8 @@ function RuleDetailPage() {
     open: boolean;
     rule: DomainRule | null;
     conflicts: RuleConflict[];
-  }>({ open: false, rule: null, conflicts: [] });
+    serverError: string | null;
+  }>({ open: false, rule: null, conflicts: [], serverError: null });
   const [deleteRuleTarget, setDeleteRuleTarget] = useState<DomainRule | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
 
@@ -738,7 +760,11 @@ function RuleDetailPage() {
         setSingleConflicts(conflicts);
         return;
       }
-      notify({ title: formatApiError(error, locale), variant: 'danger' });
+      const message = formatApiError(error, locale);
+      if (error instanceof ApiClientError && error.code === 'VALIDATION_FAILED') {
+        setSingleValueError(message);
+      }
+      notify({ title: message, variant: 'danger' });
     },
   });
 
@@ -759,7 +785,7 @@ function RuleDetailPage() {
       );
     },
     onSuccess: async () => {
-      setEditRuleDialog({ open: false, rule: null, conflicts: [] });
+      setEditRuleDialog({ open: false, rule: null, conflicts: [], serverError: null });
       await invalidateRulesets(queryClient, id);
       notify({ title: t('rules.updated'), variant: 'success' });
     },
@@ -769,7 +795,11 @@ function RuleDetailPage() {
         setEditRuleDialog((prev) => ({ ...prev, conflicts }));
         return;
       }
-      notify({ title: formatApiError(error, locale), variant: 'danger' });
+      const message = formatApiError(error, locale);
+      if (error instanceof ApiClientError && error.code === 'VALIDATION_FAILED') {
+        setEditRuleDialog((prev) => ({ ...prev, serverError: message }));
+      }
+      notify({ title: message, variant: 'danger' });
     },
   });
 
@@ -905,20 +935,32 @@ function RuleDetailPage() {
     }
   };
 
-  const handleBulkConfirm = async () => {
+  const handleBulkConfirm = async (options?: { skipConflicts?: boolean }) => {
+    const skipConflicts = Boolean(options?.skipConflicts);
     setBulkBusy(true);
     try {
-      const payload = await readApiJson<{ preview: ImportPreview; replaced: number }>(
+      const payload = await readApiJson<{
+        preview: ImportPreview;
+        replaced: number;
+        importedCount?: number;
+        skippedConflictCount?: number;
+      }>(
         await api.api.rulesets[':id'].rules.import.$post({
           param: { id },
-          json: { text: bulkText, confirm: true, replaceConflicts: bulkReplaceConflicts },
+          json: {
+            text: bulkText,
+            confirm: true,
+            replaceConflicts: skipConflicts ? false : bulkReplaceConflicts,
+            skipConflicts,
+          },
         }),
       );
       highlightNewRowsRef.current = true;
       await invalidateRulesets(queryClient, id);
       setBulkResult({
-        importedCount: payload.preview.rules.length,
+        importedCount: payload.importedCount ?? payload.preview.rules.length,
         replaced: payload.replaced ?? 0,
+        skippedConflictCount: payload.skippedConflictCount ?? 0,
       });
       setBulkStep(3);
       notify({ title: t('import.successTitle'), variant: 'success' });
@@ -1583,7 +1625,7 @@ function RuleDetailPage() {
                             </span>
                           </div>
                           {conflict.reason ? (
-                            <p className="mt-0.5 text-[11px] text-text-muted">{conflict.reason}</p>
+                            <p className="mt-0.5 text-[11px] text-text-muted">{formatConflictReason(conflict, t)}</p>
                           ) : null}
                         </li>
                       );
@@ -1725,7 +1767,7 @@ function RuleDetailPage() {
                           <div className="font-mono font-medium text-text">{entry.rule.value}</div>
                           {entry.matches.map((match) => (
                             <p key={match.id} className="mt-0.5 text-[11px] text-text-muted">
-                              ↔ {match.value} ({match.categoryName}) — {match.reason}
+                              ↔ {match.value} ({match.categoryName}) — {formatConflictReason(match, t)}
                             </p>
                           ))}
                         </li>
@@ -1746,6 +1788,18 @@ function RuleDetailPage() {
                   <Button type="button" size="sm" variant="outline" onClick={() => setBulkStep(1)} disabled={bulkBusy}>
                     {t('import.backAction')}
                   </Button>
+                  {bulkConflictCount > 0 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid="bulk-import-skip-btn"
+                      disabled={bulkBusy || bulkPreview.rules.length === 0 || bulkReplaceConflicts}
+                      onClick={() => void handleBulkConfirm({ skipConflicts: true })}
+                    >
+                      {bulkBusy ? t('import.importing') : t('import.skipConflictsAction')}
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     size="sm"
@@ -1770,6 +1824,9 @@ function RuleDetailPage() {
                     <p className="mt-0.5 text-xs text-text-muted">
                       {t('import.successSummary')}: {bulkResult.importedCount} {t('rules.unitItems')}
                       {bulkResult.replaced > 0 ? ` · ${t('import.replacedLabel')}: ${bulkResult.replaced}` : ''}
+                      {bulkResult.skippedConflictCount > 0
+                        ? ` · ${t('import.skippedConflictsLabel')}: ${bulkResult.skippedConflictCount}`
+                        : ''}
                     </p>
                   </div>
                 </div>
@@ -1929,7 +1986,7 @@ function RuleDetailPage() {
                       typeDescription={t(descriptor.descriptionKey)}
                       isTelegram={isTelegram}
                       rawExpanded={isRawExpanded}
-                      onEdit={() => setEditRuleDialog({ open: true, rule, conflicts: [] })}
+                      onEdit={() => setEditRuleDialog({ open: true, rule, conflicts: [], serverError: null })}
                       onCopy={() => void handleCopyValue(rule.value)}
                       onToggleRaw={() =>
                         setRawExpandedIds((prev) => ({
@@ -2133,12 +2190,18 @@ function RuleDetailPage() {
             mode="edit"
             initial={editRuleDialog.rule}
             conflicts={editRuleDialog.conflicts}
+            serverError={editRuleDialog.serverError}
             submitting={updateRuleMutation.isPending}
             onOpenChange={(open) =>
-              setEditRuleDialog((prev) => ({ ...prev, open, ...(open ? {} : { conflicts: [] }) }))
+              setEditRuleDialog((prev) => ({
+                ...prev,
+                open,
+                ...(open ? {} : { conflicts: [], serverError: null }),
+              }))
             }
             onSubmit={async (values) => {
               if (!editRuleDialog.rule) return;
+              setEditRuleDialog((prev) => ({ ...prev, serverError: null }));
               await updateRuleMutation.mutateAsync({
                 ruleId: editRuleDialog.rule.id,
                 values,

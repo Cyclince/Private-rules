@@ -268,10 +268,10 @@ export function getDefaultSelectedAppIds(options?: {
   return ['clash-verge-rev'];
 }
 
-export function createSubscriptionRow(index: number, id?: string): WizardSubscriptionRow {
+export function createSubscriptionRow(index: number, id?: string, namePattern = '机场 {index}'): WizardSubscriptionRow {
   return {
     id: id ?? `sub-${index + 1}`,
-    name: `机场 ${index + 1}`,
+    name: namePattern.replace('{index}', String(index + 1)),
     url: '',
     preview: null,
     errorCode: null,
@@ -329,6 +329,7 @@ export function buildDefaultModuleStateForTier(complexity: ComplexityTier): Reco
 
 export function createInitialWizardState(options?: {
   defaultTemplateName?: string;
+  defaultSubNamePattern?: string;
   rememberedAppId?: string | null;
   platform?: AppPickerPlatform;
 }): WizardState {
@@ -340,7 +341,7 @@ export function createInitialWizardState(options?: {
       rememberedAppId: options?.rememberedAppId,
       platform: options?.platform,
     }),
-    subscriptions: [createSubscriptionRow(0)],
+    subscriptions: [createSubscriptionRow(0, undefined, options?.defaultSubNamePattern)],
     skipSubscription: false,
     combineMode: 'merge',
     complexity: 'simple',

@@ -45,5 +45,6 @@ export const zhCNCore = {
   'layout.openMenu': '打开导航菜单',
   'layout.closeMenu': '关闭导航菜单',
   'layout.navigation': '主导航',
+  'layout.installPwa': '安装 PWA 应用',
   'dashboard.authenticated': '已登录',
 } as const;

@@ -5,7 +5,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { describeRuleFriendly, isIpCidrRuleType, previewRuleInputFriendly } from '../../../domain/rules/friendly';
 import { manualRuleFormSchema, type ManualRuleFormValues } from '../../../shared/schemas/rule';
 import type { DomainRule, RuleConflict } from '../../../types/domain-rules';
-import { useI18n } from '../../i18n';
+import { useI18n, type MessageKey } from '../../i18n';
 import { Button } from '../ui/button';
 import { CollapsibleDetails } from '../ui/collapsible';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
@@ -14,11 +14,30 @@ import { Switch } from '../ui/switch';
 import { formatFriendlyRuleInline, formatFriendlyRuleType } from './rule-library-helpers';
 import { RuleTypeSelectField } from './RuleTypeSelectField';
 
+const REASON_TEXT_TO_KEY: Record<string, MessageKey> = {
+  规则类型和值完全相同: 'rules.conflictReason.duplicate',
+  关键词规则会覆盖另一条规则的匹配范围: 'rules.conflictReason.keyword_overlap',
+  域名或后缀的匹配范围互相包含: 'rules.conflictReason.domain_overlap',
+  IP网段的匹配范围互相包含或重叠: 'rules.conflictReason.network_overlap',
+  'IP 网段的匹配范围互相包含或重叠': 'rules.conflictReason.network_overlap',
+  来源端口的匹配范围互相包含或重叠: 'rules.conflictReason.src_port_overlap',
+  目标端口的匹配范围互相包含或重叠: 'rules.conflictReason.dst_port_overlap',
+};
+
+function formatConflictReason(conflict: RuleConflict, t: (key: MessageKey) => string): string {
+  if (conflict.reasonCode) {
+    return t(`rules.conflictReason.${conflict.reasonCode}` as MessageKey);
+  }
+  const mappedKey = REASON_TEXT_TO_KEY[conflict.reason];
+  return mappedKey ? t(mappedKey) : conflict.reason;
+}
+
 type RuleFormDialogProps = {
   open: boolean;
   mode: 'create' | 'edit';
   initial?: DomainRule | null;
   conflicts: RuleConflict[];
+  serverError?: string | null;
   submitting: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (values: ManualRuleFormValues, replaceConflicts: boolean) => Promise<void> | void;
@@ -29,6 +48,7 @@ export function RuleFormDialog({
   mode,
   initial,
   conflicts,
+  serverError,
   submitting,
   onOpenChange,
   onSubmit,
@@ -100,9 +120,9 @@ export function RuleFormDialog({
               {...form.register('value')}
               aria-invalid={Boolean(form.formState.errors.value)}
             />
-            {form.formState.errors.value ? (
-              <p className="text-xs text-danger" role="alert">
-                {t('rules.validationValueRequired')}
+            {form.formState.errors.value || serverError ? (
+              <p className="text-xs text-danger" role="alert" data-testid="rule-form-value-error">
+                {form.formState.errors.value ? t('rules.validationValueRequired') : serverError}
               </p>
             ) : preview?.ok ? (
               <div className="rounded-[var(--radius-sm)] bg-surface-muted/80 px-2.5 py-1.5 text-xs text-text-muted">
@@ -213,7 +233,7 @@ export function RuleFormDialog({
                           {formatFriendlyRuleType(desc, t)} · {conflict.categoryName}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-text-muted">{conflict.reason}</p>
+                      <p className="mt-0.5 text-[11px] text-text-muted">{formatConflictReason(conflict, t)}</p>
                     </li>
                   );
                 })}

@@ -7,7 +7,14 @@ import {
   type SnapshotLocale,
   type SnapshotObjectDiff,
 } from '../../domain/snapshots';
-import { applyOverlay, computeRebaseDiff, type RebaseDiff } from '../../domain/templates';
+import {
+  applyOverlay,
+  areTemplateBodiesSemanticallyEqual,
+  computeOverlayFromBodies,
+  computeRebaseDiff,
+  isUpstreamTrackedTemplate,
+  type RebaseDiff,
+} from '../../domain/templates';
 import {
   migrateTemplateBody,
   prepareTemplateBodyForStorage,
@@ -32,6 +39,11 @@ import {
 import { poolSnapshotBody, prepareTemplatePoolsForSave } from '../pools';
 import { syncTemplatesReferencingPool } from '../pools/sync';
 import { now } from '../rulesets';
+import {
+  nextMonotonicTimestamp,
+  persistTemplateStateWithAtomicSnapshot,
+  requirePersistedUpdatedAt,
+} from '../templates/save';
 import { pruneSnapshotsForObject, recordSnapshot, type RecordSnapshotInput } from './record';
 
 export { pruneSnapshotsForObject, recordSnapshot, type RecordSnapshotInput };
@@ -222,6 +234,7 @@ async function restoreSnapshotInternal(env: Env, snapshotId: string): Promise<Re
   if (target.kind === 'template') {
     const existing = await repos.templates.findById(target.objectId);
     if (!existing) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
+    const persistedUpdatedAt = requirePersistedUpdatedAt(existing);
 
     const currentResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
     const preRestoreSnapshot = await recordSnapshot(env, {
@@ -234,16 +247,44 @@ async function restoreSnapshotInternal(env: Env, snapshotId: string): Promise<Re
     });
 
     const normalizedTarget = normalizeTemplateSnapshotBody(target.body, existing.slug);
-    const restoreTimestamp = now();
-    const restoredBody = await prepareTemplatePoolsForSave(env, normalizedTarget, {
-      existingBody: existing.baseBody,
-      hints: { slug: existing.slug },
-      timestamp: restoreTimestamp,
-      preserveSnapshotPoolContent: true,
-    });
-    const storedBodyJson = serializeTemplateBodyForStorage(restoredBody, { slug: existing.slug });
+    const restoreTimestamp = nextMonotonicTimestamp(persistedUpdatedAt);
 
-    await repos.templates.saveSnapshotState({
+    let nextBaseBody: TemplateBody;
+    let nextOverlay = existing.overlay;
+    let finalResolvedBody: TemplateBody;
+
+    if (isUpstreamTrackedTemplate(existing)) {
+      const candidateOverlay = computeOverlayFromBodies(existing.baseBody, normalizedTarget);
+      const replayed = applyOverlay(existing.baseBody, candidateOverlay);
+      if (replayed.conflicts.length === 0 && areTemplateBodiesSemanticallyEqual(replayed.resolved, normalizedTarget)) {
+        nextBaseBody = existing.baseBody;
+        nextOverlay = candidateOverlay;
+        finalResolvedBody = replayed.resolved;
+      } else {
+        const fallbackBody = await prepareTemplatePoolsForSave(env, normalizedTarget, {
+          existingBody: existing.baseBody,
+          hints: { slug: existing.slug },
+          timestamp: restoreTimestamp,
+          preserveSnapshotPoolContent: true,
+        });
+        nextBaseBody = fallbackBody;
+        nextOverlay = [];
+        finalResolvedBody = fallbackBody;
+      }
+    } else {
+      const restoredBody = await prepareTemplatePoolsForSave(env, normalizedTarget, {
+        existingBody: existing.baseBody,
+        hints: { slug: existing.slug },
+        timestamp: restoreTimestamp,
+        preserveSnapshotPoolContent: true,
+      });
+      nextBaseBody = restoredBody;
+      nextOverlay = [];
+      finalResolvedBody = restoredBody;
+    }
+
+    const storedBodyJson = serializeTemplateBodyForStorage(nextBaseBody, { slug: existing.slug });
+    const { snapshotId: restoredSnapshotId } = await persistTemplateStateWithAtomicSnapshot(env, {
       id: existing.id,
       slug: existing.slug,
       name: existing.name,
@@ -251,18 +292,24 @@ async function restoreSnapshotInternal(env: Env, snapshotId: string): Promise<Re
       baseKind: existing.baseKind,
       baseSourceUrl: existing.baseSourceUrl ?? null,
       baseBody: storedBodyJson,
-      overlay: '[]',
+      overlay: JSON.stringify(nextOverlay),
       updatedAt: restoreTimestamp,
+      expectedUpdatedAt: persistedUpdatedAt,
+      snapshotBody: finalResolvedBody,
+      snapshotSummary: { key: 'restoredFrom', timestamp: target.createdAt },
+      snapshotReason: 'restore',
     });
 
-    const restoredSnapshot = await recordSnapshot(env, {
+    const restoredSnapshot = (await repos.snapshots.findById(restoredSnapshotId)) ?? {
+      id: restoredSnapshotId,
       kind: 'template',
       objectId: existing.id,
-      reason: 'restore',
-      body: restoredBody,
-      summary: { key: 'restoredFrom', timestamp: target.createdAt },
       createdAt: restoreTimestamp,
-    });
+      reason: 'restore',
+      summary: `已从 ${target.createdAt} 还原`,
+      body: finalResolvedBody,
+      pinned: false,
+    };
 
     return {
       restored: true,
@@ -270,7 +317,7 @@ async function restoreSnapshotInternal(env: Env, snapshotId: string): Promise<Re
       objectId: existing.id,
       snapshot: restoredSnapshot,
       preRestoreSnapshot,
-      resolvedBody: restoredBody,
+      resolvedBody: finalResolvedBody,
     };
   }
 

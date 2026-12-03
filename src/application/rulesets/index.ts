@@ -1,5 +1,6 @@
 import {
   createRepositories,
+  parseRuleOptions,
   RULE_BATCH_SIZE,
   serializeRuleOptions,
   type PaginatedRulesResult,
@@ -783,11 +784,34 @@ export async function updateRule(
   if (!current) throw new AppError('RULE_NOT_FOUND', '规则不存在。');
   if (current.sourceId) throw new AppError('FORBIDDEN', '上游规则为只读，请修改来源或等待下次同步。');
   const timestamp = now();
+  let nextValue = current.value;
+  let nextType = current.type as DomainRule['type'];
+  let nextDisplayType = current.displayType;
+  let nextOptions = parseRuleOptions(current.options);
+
+  if (input.value !== undefined || input.type !== undefined) {
+    const parsed = parseRuleInput(
+      input.value ?? current.value,
+      (input.type ?? current.type) as DomainRule['type'],
+      input.note === undefined ? (current.note ?? undefined) : (input.note ?? undefined),
+      input.options === undefined ? nextOptions : (input.options ?? undefined),
+    );
+    nextValue = parsed.value;
+    nextType = parsed.type;
+    nextDisplayType = parsed.displayType ?? null;
+    nextOptions = parsed.options;
+  } else if (input.options !== undefined) {
+    nextOptions = input.options ?? undefined;
+  }
+
   await repos.rules.updateOne(categoryId, ruleId, {
-    value: input.value ?? current.value,
-    type: input.type ?? current.type,
-    displayType: input.displayType ?? current.displayType,
-    options: input.options === undefined ? current.options : serializeRuleOptions(input.options),
+    value: nextValue,
+    type: nextType,
+    displayType: input.displayType ?? nextDisplayType,
+    options:
+      input.options === undefined && input.value === undefined && input.type === undefined
+        ? current.options
+        : serializeRuleOptions(nextOptions),
     note: input.note ?? current.note,
     enabled: input.enabled === undefined ? (current.enabled ?? 1) : input.enabled ? 1 : 0,
     sortOrder: input.sortOrder ?? current.sortOrder ?? 0,
@@ -825,7 +849,15 @@ export async function batchUpdateRules(
 export type BulkImportResult =
   | { status: 'preview'; preview: ImportPreview }
   | { status: 'conflict'; preview: ImportPreview }
-  | { status: 'imported'; preview: ImportPreview; replaced: number; data: RulesData };
+  | {
+      status: 'imported';
+      preview: ImportPreview;
+      replaced: number;
+      importedCount: number;
+      skippedConflictCount: number;
+      skippedConflicts: NonNullable<ImportPreview['conflicts']>;
+      data: RulesData;
+    };
 
 /**
  * Bulk import use case (design §9.3): single-read in-memory conflict index
@@ -834,8 +866,11 @@ export type BulkImportResult =
 export async function bulkImportRules(
   env: Env,
   categoryId: string,
-  input: { text?: string; confirm?: boolean; replaceConflicts?: boolean },
+  input: { text?: string; confirm?: boolean; replaceConflicts?: boolean; skipConflicts?: boolean },
 ): Promise<BulkImportResult> {
+  if (input.replaceConflicts && input.skipConflicts) {
+    throw new AppError('VALIDATION_FAILED', '不能同时选择替换冲突和跳过冲突。');
+  }
   const repos = createRepositories(env.DB);
   const category = await repos.rulesets.findById(categoryId);
   if (!category) throw new AppError('RULESET_NOT_FOUND', '分类不存在。');
@@ -847,8 +882,26 @@ export async function bulkImportRules(
     .filter((item) => item.matches.length > 0);
 
   if (!input.confirm) return { status: 'preview', preview };
-  if (preview.conflicts.length > 0 && !input.replaceConflicts) {
+  if (preview.conflicts.length > 0 && !input.replaceConflicts && !input.skipConflicts) {
     return { status: 'conflict', preview };
+  }
+
+  if (input.skipConflicts) {
+    const conflictedRules = new Set(preview.conflicts.map((item) => item.rule));
+    const rulesToImport = preview.rules.filter((rule) => !conflictedRules.has(rule));
+    if (rulesToImport.length > 0) {
+      await repos.rules.insertManyInBatches(categoryId, rulesToImport, Date.now(), RULE_BATCH_SIZE);
+      await repos.rulesets.touch(categoryId, now());
+    }
+    return {
+      status: 'imported',
+      preview,
+      replaced: 0,
+      importedCount: rulesToImport.length,
+      skippedConflictCount: preview.conflicts.length,
+      skippedConflicts: preview.conflicts,
+      data: await getRulesOverview(env),
+    };
   }
 
   const conflictIds = [...new Set(preview.conflicts.flatMap((item) => item.matches.map((match) => match.id)))];
@@ -863,6 +916,9 @@ export async function bulkImportRules(
     status: 'imported',
     preview,
     replaced: conflictIds.length,
+    importedCount: preview.rules.length,
+    skippedConflictCount: 0,
+    skippedConflicts: [],
     data: await getRulesOverview(env),
   };
 }

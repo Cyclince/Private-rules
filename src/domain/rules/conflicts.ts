@@ -1,4 +1,4 @@
-import type { DomainRule, DomainRuleType, RuleConflict } from '../../types/domain-rules';
+import type { DomainRule, DomainRuleType, RuleConflict, RuleConflictReasonCode } from '../../types/domain-rules';
 
 export type ConflictIndexedRule = {
   id: string;
@@ -95,14 +95,29 @@ function portRulesOverlap(left: ComparableRule, right: ComparableRule): boolean 
   return Boolean(leftRange && rightRange && leftRange.start <= rightRange.end && rightRange.start <= leftRange.end);
 }
 
-export function overlapReason(left: ComparableRule, right: ComparableRule): string | null {
-  if (keywordRulesOverlap(left, right)) return '关键词规则会覆盖另一条规则的匹配范围';
-  if (domainRulesOverlap(left, right)) return '域名或后缀的匹配范围互相包含';
-  if (networkRulesOverlap(left, right)) return 'IP 网段的匹配范围互相包含或重叠';
+export function overlapReasonInfo(
+  left: ComparableRule,
+  right: ComparableRule,
+): { reason: string; reasonCode: RuleConflictReasonCode } | null {
+  if (keywordRulesOverlap(left, right)) {
+    return { reason: '关键词规则会覆盖另一条规则的匹配范围', reasonCode: 'keyword_overlap' };
+  }
+  if (domainRulesOverlap(left, right)) {
+    return { reason: '域名或后缀的匹配范围互相包含', reasonCode: 'domain_overlap' };
+  }
+  if (networkRulesOverlap(left, right)) {
+    return { reason: 'IP 网段的匹配范围互相包含或重叠', reasonCode: 'network_overlap' };
+  }
   if (portRulesOverlap(left, right)) {
-    return `${left.type === 'SRC-PORT' ? '来源' : '目标'}端口的匹配范围互相包含或重叠`;
+    return left.type === 'SRC-PORT'
+      ? { reason: '来源端口的匹配范围互相包含或重叠', reasonCode: 'src_port_overlap' }
+      : { reason: '目标端口的匹配范围互相包含或重叠', reasonCode: 'dst_port_overlap' };
   }
   return null;
+}
+
+export function overlapReason(left: ComparableRule, right: ComparableRule): string | null {
+  return overlapReasonInfo(left, right)?.reason ?? null;
 }
 
 /**
@@ -120,8 +135,10 @@ export function findRuleConflictsLinear(
     if (row.id === excludeRuleId) continue;
     const existing = { type: row.type, value: row.value.toLowerCase() };
     const duplicate = existing.type === next.type && existing.value === next.value;
-    const reason = duplicate ? '规则类型和值完全相同' : overlapReason(existing, next);
-    if (!reason) continue;
+    const info = duplicate
+      ? { reason: '规则类型和值完全相同', reasonCode: 'duplicate' as const }
+      : overlapReasonInfo(existing, next);
+    if (!info) continue;
     results.push({
       id: row.id,
       categoryId: row.categoryId,
@@ -129,7 +146,8 @@ export function findRuleConflictsLinear(
       value: row.value,
       type: row.type,
       kind: duplicate ? 'duplicate' : 'conflict',
-      reason,
+      reason: info.reason,
+      reasonCode: info.reasonCode,
     });
   }
   return results;
@@ -463,8 +481,10 @@ export class RuleConflictIndex {
       if (row.id === excludeRuleId) continue;
       const existing = { type: row.type, value: row.lowerValue };
       const duplicate = existing.type === next.type && existing.value === next.value;
-      const reason = duplicate ? '规则类型和值完全相同' : overlapReason(existing, next);
-      if (!reason) continue;
+      const info = duplicate
+        ? { reason: '规则类型和值完全相同', reasonCode: 'duplicate' as const }
+        : overlapReasonInfo(existing, next);
+      if (!info) continue;
       conflicts.push({
         id: row.id,
         categoryId: row.categoryId,
@@ -472,7 +492,8 @@ export class RuleConflictIndex {
         value: row.value,
         type: row.type,
         kind: duplicate ? 'duplicate' : 'conflict',
-        reason,
+        reason: info.reason,
+        reasonCode: info.reasonCode,
       });
     }
     return conflicts;

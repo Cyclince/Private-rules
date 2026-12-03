@@ -76,14 +76,14 @@ function SidebarNavLinks({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 function SidebarFooter() {
-  const { locale } = useI18n();
+  const { t } = useI18n();
   return (
     <div className="border-t border-border p-3">
       <a
         href="/pwa-install"
         className="motion-press flex items-center justify-between rounded-[var(--radius-md)] px-3 py-2 text-xs font-medium text-text-muted hover:bg-surface-muted hover:text-text"
       >
-        <span>{locale === 'en' ? 'Install PWA App' : '安装 PWA 应用'}</span>
+        <span>{t('layout.installPwa')}</span>
         <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
       </a>
     </div>

@@ -89,6 +89,7 @@ export const importRulesBodySchema = z.object({
   text: z.string().optional().default(''),
   confirm: z.boolean().optional().default(false),
   replaceConflicts: z.boolean().optional().default(false),
+  skipConflicts: z.boolean().optional().default(false),
 });
 
 export const sourceInputBodySchema = z.object({

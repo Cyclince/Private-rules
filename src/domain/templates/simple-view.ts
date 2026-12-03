@@ -1789,6 +1789,9 @@ export function computeOverlayFromBodies(baseBody: TemplateBody, targetBody: Tem
     }
   }
 
+  const baseEmbeddedIds = new Set((baseBody.embeddedCards ?? []).map((c) => c.id));
+  const targetEmbeddedMap = new Map((targetBody.embeddedCards ?? []).map((c) => [c.id, c]));
+
   for (let i = 0; i < targetBody.cards.length; i += 1) {
     const targetCard = targetBody.cards[i];
     if (baseCardMap.has(targetCard.cardId)) continue;
@@ -1797,6 +1800,7 @@ export function computeOverlayFromBodies(baseBody: TemplateBody, targetBody: Tem
     const afterCardId = prevTarget && simCardIds.includes(prevTarget.cardId) ? prevTarget.cardId : undefined;
     const beforeCardId =
       !afterCardId && nextTarget && simCardIds.includes(nextTarget.cardId) ? nextTarget.cardId : undefined;
+    const embeddedCard = !baseEmbeddedIds.has(targetCard.cardId) ? targetEmbeddedMap.get(targetCard.cardId) : undefined;
 
     ops.push({
       op: 'addCard',
@@ -1805,6 +1809,7 @@ export function computeOverlayFromBodies(baseBody: TemplateBody, targetBody: Tem
       ...(afterCardId ? { afterCardId } : {}),
       ...(beforeCardId ? { beforeCardId } : {}),
       ...(targetCard.overrides ? { overrides: structuredClone(targetCard.overrides) } : {}),
+      ...(embeddedCard ? { embeddedCard: structuredClone(embeddedCard) } : {}),
     });
 
     if (afterCardId) {

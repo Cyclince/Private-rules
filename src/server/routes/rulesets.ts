@@ -155,7 +155,14 @@ export async function handleImportRules(
   }
   const slug = outcome.data.categories.find((category) => category.id === categoryId)?.slug;
   if (slug) await purgeSubscriptionCacheForSlugs(c.env, [slug]);
-  return json({ preview: outcome.preview, replaced: outcome.replaced, ...withLinks(c, outcome.data) });
+  return json({
+    preview: outcome.preview,
+    replaced: outcome.replaced,
+    importedCount: outcome.importedCount,
+    skippedConflictCount: outcome.skippedConflictCount,
+    skippedConflicts: outcome.skippedConflicts,
+    ...withLinks(c, outcome.data),
+  });
 }
 
 export async function handleSyncRuleset(c: AppContext, categoryId: string) {

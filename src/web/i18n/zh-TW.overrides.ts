@@ -41,5 +41,6 @@ export const ZH_TW_KEY_OVERRIDES: Partial<Record<MessageKey, string>> = {
   'lang.zh-TW': '繁體中文',
   'lang.en': 'English',
   'app.name': 'Private Rules',
+  'layout.installPwa': '安裝 PWA 應用',
   'error.TEMPLATE_CONFLICT': '模板已被其他操作更新，請重新整理後重試（您的修改已保留）。',
 };

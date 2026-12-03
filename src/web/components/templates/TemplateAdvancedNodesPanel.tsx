@@ -157,6 +157,7 @@ export function TemplateAdvancedNodesPanel({ templateId, readOnly, onGoToOutput 
             <NodeSlotBindingsPanel
               publication={selectedPub}
               readOnly={readOnly}
+              hideHeader
               onChanged={async () => {
                 await Promise.all([
                   invalidatePublications(queryClient, selectedPub.id),
