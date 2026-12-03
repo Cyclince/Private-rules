@@ -2907,4 +2907,13 @@ export const en: Messages = {
   'consistency.planTag.unsupported': 'Unsupported (planned)',
   'consistency.plannedTargetLabel': 'Planned target: ',
   'consistency.plannedFallbackCandidates': 'Same-directory candidate text URLs: {count} (HTTP availability not probed)',
+
+  // C4-P1B4-P2A cleanup keys
+  'ruleLibrary.undoDeleteBtn': 'Undo delete',
+  'ruleLibrary.undoDeleteSuccessToast': 'Restored rule set and its rules',
+  'history.moduleEnabled': 'Enabled',
+  'history.moduleDisabled': 'Disabled',
+  'history.moduleAdded': 'Added',
+  'history.moduleRemoved': 'Removed',
+  'history.moduleParamsChanged': 'Params changed',
 } as const;

@@ -521,12 +521,35 @@ function RuleDetailPage() {
 
   const deleteCategoryMutation = useMutation({
     mutationFn: async () =>
-      readApiJson<RulesetSummaryPayload>(await api.api.rulesets[':id'].$delete({ param: { id } })),
-    onSuccess: async () => {
+      readApiJson<RulesetSummaryPayload & { undoSnapshotId?: string }>(
+        await api.api.rulesets[':id'].$delete({ param: { id } }),
+      ),
+    onSuccess: async (payload) => {
       setDeleteCategoryOpen(false);
-      await invalidateRulesets(queryClient);
-      notify({ title: t('ruleLibrary.deletedCategoryToast'), variant: 'success' });
-      void routerNavigate({ to: '/rules', replace: true });
+      await routerNavigate({ to: '/rules', replace: true });
+      void invalidateRulesets(queryClient);
+      const undoSnapshotId = payload.undoSnapshotId;
+      notify({
+        title: t('ruleLibrary.deletedCategoryToast'),
+        variant: 'success',
+        durationMs: undoSnapshotId ? 8000 : 4000,
+        ...(undoSnapshotId
+          ? {
+              action: {
+                label: t('ruleLibrary.undoDeleteBtn'),
+                onClick: async () => {
+                  try {
+                    await readApiJson(await api.api.snapshots[':id'].restore.$post({ param: { id: undoSnapshotId } }));
+                    await invalidateRulesets(queryClient);
+                    notify({ title: t('ruleLibrary.undoDeleteSuccessToast'), variant: 'success' });
+                  } catch (error) {
+                    notify({ title: formatApiError(error, locale), variant: 'danger' });
+                  }
+                },
+              },
+            }
+          : {}),
+      });
     },
     onError: (error) => {
       notify({ title: formatApiError(error, locale), variant: 'danger' });

@@ -74,11 +74,11 @@ export async function handleUpdateRuleset(
 
 export async function handleDeleteRuleset(c: AppContext, id: string) {
   const previousSlug = await findRulesetSlug(c.env, id);
-  const data = await deleteCategory(c.env, id);
+  const { undoSnapshotId, ...data } = await deleteCategory(c.env, id);
   if (previousSlug) {
     await purgeSubscriptionCacheForSlugs(c.env, [previousSlug]);
   }
-  return json(withLinks(c, data));
+  return json({ ...withLinks(c, data), ...(undoSnapshotId ? { undoSnapshotId } : {}) });
 }
 
 export async function handleAddRule(

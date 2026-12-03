@@ -3,11 +3,17 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 
 export type ToastVariant = 'default' | 'success' | 'danger';
 
+export type ToastAction = {
+  label: string;
+  onClick: () => void | Promise<void>;
+};
+
 export type ToastItem = {
   id: number;
   title: string;
   description?: string;
   variant: ToastVariant;
+  action?: ToastAction;
 };
 
 type ToastInput = {
@@ -15,6 +21,7 @@ type ToastInput = {
   description?: string;
   variant?: ToastVariant;
   durationMs?: number;
+  action?: ToastAction;
 };
 
 type ToastContextValue = {
@@ -38,9 +45,9 @@ export function ToastStateProvider({ children }: { children: ReactNode }) {
     setItems((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const notify = useCallback(({ title, description, variant = 'default', durationMs = 4000 }: ToastInput) => {
+  const notify = useCallback(({ title, description, variant = 'default', durationMs = 4000, action }: ToastInput) => {
     const id = nextIdRef.current++;
-    setItems((prev) => [...prev.slice(-3), { id, title, description, variant }]);
+    setItems((prev) => [...prev.slice(-3), { id, title, description, variant, action }]);
     window.setTimeout(() => {
       setItems((prev) => prev.filter((item) => item.id !== id));
     }, durationMs);
@@ -66,6 +73,19 @@ export function ToastStateProvider({ children }: { children: ReactNode }) {
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold leading-snug">{item.title}</div>
               {item.description ? <p className="mt-0.5 text-xs text-text-muted">{item.description}</p> : null}
+              {item.action ? (
+                <button
+                  type="button"
+                  data-testid="toast-action-btn"
+                  onClick={() => {
+                    dismiss(item.id);
+                    void item.action?.onClick();
+                  }}
+                  className="mt-2 inline-flex cursor-pointer items-center rounded-[var(--radius-sm)] border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+                >
+                  {item.action.label}
+                </button>
+              ) : null}
             </div>
             <button
               type="button"

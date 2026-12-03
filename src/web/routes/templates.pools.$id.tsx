@@ -5,7 +5,7 @@ import { lazy, Suspense, useMemo, useState } from 'react';
 import type { PoolApiItem } from '../../application/pools';
 import { RegionBlockIcon } from '../components/blocks/RegionBlockIcon';
 import { SectionSubNav } from '../components/layout/SectionSubNav';
-import { builtinPoolKey, poolHistoryTarget } from '../components/pools/pool-view';
+import { builtinPoolKey, evaluatePoolDeleteGuard, poolHistoryTarget } from '../components/pools/pool-view';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
@@ -258,14 +258,57 @@ function PoolDetailPage() {
 
       {deleteOpen ? (
         <Suspense fallback={null}>
-          <DeleteConfirmDialog
-            open={deleteOpen}
-            title={t('pools.deleteConfirmTitle')}
-            description={`${pool.name} — ${t('pools.deleteConfirmBody')}`}
-            submitting={deleteMutation.isPending}
-            onOpenChange={setDeleteOpen}
-            onConfirm={() => deleteMutation.mutate()}
-          />
+          {(() => {
+            const deleteGuard = evaluatePoolDeleteGuard(pool);
+            const hasReferencingTemplates = deleteGuard.referencingTemplates.length > 0;
+            return (
+              <DeleteConfirmDialog
+                open={deleteOpen}
+                title={hasReferencingTemplates ? t('pools.deleteBlockedTitle') : t('pools.deleteConfirmTitle')}
+                description={
+                  hasReferencingTemplates
+                    ? t('pools.deleteBlockedBody')
+                    : `${pool.name} — ${t('pools.deleteConfirmBody')}`
+                }
+                itemName={hasReferencingTemplates ? pool.name : undefined}
+                confirmDisabled={!deleteGuard.allowed}
+                warningContent={
+                  hasReferencingTemplates ? (
+                    <div
+                      role="alert"
+                      data-testid="pool-delete-in-use-warning"
+                      className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-warning/50 bg-warning/10 px-3 py-2.5 text-xs text-text"
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold text-warning">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        <span>{t('pools.deleteBlockedTitle')}</span>
+                      </div>
+                      <ul className="flex flex-wrap gap-1.5" data-testid="pool-delete-referencing-templates">
+                        {deleteGuard.referencingTemplates.map((usage) => (
+                          <li key={usage.id}>
+                            <Link
+                              to="/templates/$id"
+                              params={{ id: usage.id }}
+                              onClick={() => setDeleteOpen(false)}
+                              className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11px] text-text hover:border-primary/40 hover:text-primary"
+                            >
+                              {usage.name}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null
+                }
+                submitting={deleteMutation.isPending}
+                onOpenChange={setDeleteOpen}
+                onConfirm={() => {
+                  if (!deleteGuard.allowed) return;
+                  deleteMutation.mutate();
+                }}
+              />
+            );
+          })()}
         </Suspense>
       ) : null}
 

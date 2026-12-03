@@ -17,6 +17,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '../ui/sheet';
 import {
   buildDiffRows,
   buildHistoryEntries,
+  buildModuleDiffItems,
   formatDiffValue,
   hasVisibleDiff,
   localizeSnapshotSummary,
@@ -125,6 +126,7 @@ export function HistoryDrawer({
                 : row.kind === 'removed'
                   ? t('history.changeRemoved')
                   : t('history.changeModified');
+            const moduleChanges = row.field === 'modules' ? buildModuleDiffItems(row.before, row.after) : [];
             return (
               <li
                 key={row.field}
@@ -137,21 +139,61 @@ export function HistoryDrawer({
                     {kindLabel}
                   </Badge>
                 </div>
-                <div className="mt-1 flex flex-wrap items-baseline gap-1.5 text-text-muted">
-                  {row.kind !== 'added' ? (
-                    <span>
-                      <span className="text-[11px]">{t('history.before')}</span>{' '}
-                      <span className="break-all text-text">{formatDiffValue(row.before, valueLabels)}</span>
-                    </span>
-                  ) : null}
-                  {row.kind === 'modified' ? <span aria-hidden="true">→</span> : null}
-                  {row.kind !== 'removed' ? (
-                    <span>
-                      <span className="text-[11px]">{t('history.after')}</span>{' '}
-                      <span className="break-all text-text">{formatDiffValue(row.after, valueLabels)}</span>
-                    </span>
-                  ) : null}
-                </div>
+                {moduleChanges.length > 0 ? (
+                  <ul className="mt-1.5 flex flex-col gap-1" data-testid="history-diff-modules-list">
+                    {moduleChanges.map((mod, idx) => {
+                      const modBadgeVariant =
+                        mod.kind === 'enabled' || mod.kind === 'added'
+                          ? 'success'
+                          : mod.kind === 'disabled' || mod.kind === 'removed'
+                            ? 'danger'
+                            : 'outline';
+                      const modLabelKey =
+                        mod.kind === 'enabled'
+                          ? 'history.moduleEnabled'
+                          : mod.kind === 'disabled'
+                            ? 'history.moduleDisabled'
+                            : mod.kind === 'added'
+                              ? 'history.moduleAdded'
+                              : mod.kind === 'removed'
+                                ? 'history.moduleRemoved'
+                                : 'history.moduleParamsChanged';
+                      return (
+                        <li
+                          key={`${mod.id}:${mod.kind}:${idx}`}
+                          data-testid={`history-diff-module-${mod.id}-${mod.kind}`}
+                          className="flex flex-wrap items-center gap-1.5 rounded-[var(--radius-sm)] bg-surface-muted/60 px-2 py-1 text-[11px]"
+                        >
+                          <span className="font-medium text-text">{mod.name}</span>
+                          {mod.name !== mod.id ? <span className="font-mono text-text-muted">({mod.id})</span> : null}
+                          <Badge variant={modBadgeVariant}>{t(modLabelKey)}</Badge>
+                          {mod.kind === 'paramsChanged' ? (
+                            <span className="break-all text-text-muted">
+                              {mod.beforeParamsSummary ?? valueLabels.empty} →{' '}
+                              {mod.afterParamsSummary ?? valueLabels.empty}
+                            </span>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <div className="mt-1 flex flex-wrap items-baseline gap-1.5 text-text-muted">
+                    {row.kind !== 'added' ? (
+                      <span>
+                        <span className="text-[11px]">{t('history.before')}</span>{' '}
+                        <span className="break-all text-text">{formatDiffValue(row.before, valueLabels)}</span>
+                      </span>
+                    ) : null}
+                    {row.kind === 'modified' ? <span aria-hidden="true">→</span> : null}
+                    {row.kind !== 'removed' ? (
+                      <span>
+                        <span className="text-[11px]">{t('history.after')}</span>{' '}
+                        <span className="break-all text-text">{formatDiffValue(row.after, valueLabels)}</span>
+                      </span>
+                    ) : null}
+                  </div>
+                )}
               </li>
             );
           })}

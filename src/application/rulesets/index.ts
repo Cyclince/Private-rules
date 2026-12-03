@@ -692,9 +692,33 @@ export async function updateCategory(env: Env, categoryId: string, input: Catego
   return getRulesOverview(env);
 }
 
-export async function deleteCategory(env: Env, categoryId: string): Promise<RulesData> {
-  await createRepositories(env.DB).rulesets.deleteById(categoryId);
-  return getRulesOverview(env);
+export async function deleteCategory(env: Env, categoryId: string): Promise<RulesData & { undoSnapshotId?: string }> {
+  const repos = createRepositories(env.DB);
+  const existing = await repos.rulesets.findById(categoryId);
+  let undoSnapshotId: string | undefined;
+  if (existing) {
+    const [{ getBackupData }, { recordSnapshot }] = await Promise.all([
+      import('../backup'),
+      import('../snapshots/record'),
+    ]);
+    const backup = await getBackupData(env, { includeSnapshots: false });
+    const snapshot = await recordSnapshot(env, {
+      kind: 'settings',
+      objectId: 'backup',
+      reason: 'save',
+      body: backup,
+      summary: {
+        key: 'i18n',
+        zhCN: `删除规则集「${existing.name}」前自动保存`,
+        zhTW: `刪除規則集「${existing.name}」前自動保存`,
+        en: `Auto-saved before deleting ruleset "${existing.name}"`,
+      },
+    });
+    undoSnapshotId = snapshot.id;
+  }
+  await repos.rulesets.deleteById(categoryId);
+  const overview = await getRulesOverview(env);
+  return undoSnapshotId ? { ...overview, undoSnapshotId } : overview;
 }
 
 export async function createManualRuleConflictIndex(env: Env): Promise<RuleConflictIndex> {

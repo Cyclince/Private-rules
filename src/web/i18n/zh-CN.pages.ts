@@ -2610,4 +2610,13 @@ export const zhCNPages = {
   'consistency.planTag.unsupported': '不支持（预期计划）',
   'consistency.plannedTargetLabel': '计划目标：',
   'consistency.plannedFallbackCandidates': '同目录候选文本路径数：{count}（未探测 HTTP 可用性）',
+
+  // C4-P1B4-P2A cleanup keys
+  'ruleLibrary.undoDeleteBtn': '撤销删除',
+  'ruleLibrary.undoDeleteSuccessToast': '已恢复该规则集及其规则',
+  'history.moduleEnabled': '已启用',
+  'history.moduleDisabled': '已停用',
+  'history.moduleAdded': '已添加',
+  'history.moduleRemoved': '已移除',
+  'history.moduleParamsChanged': '参数变更',
 } as const;

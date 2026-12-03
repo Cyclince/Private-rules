@@ -108,6 +108,7 @@ export function TemplateAdvancedEditor({
   const [recoverableDraft, setRecoverableDraft] = useState<TemplateDraftRecord | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const skipNextAutoSaveRef = useRef(true);
+  const savingRef = useRef(false);
 
   const serverTemplate = detailQuery.data?.template;
   const serverResolvedBody = detailQuery.data?.resolvedBody;
@@ -326,6 +327,16 @@ export function TemplateAdvancedEditor({
     },
   });
 
+  const handleSaveVersion = () => {
+    if (inTelegram || savingRef.current || saveMutation.isPending) return;
+    savingRef.current = true;
+    saveMutation.mutate(undefined, {
+      onSettled: () => {
+        savingRef.current = false;
+      },
+    });
+  };
+
   if (detailQuery.isLoading) {
     return (
       <div className="flex flex-col gap-4">
@@ -397,7 +408,7 @@ export function TemplateAdvancedEditor({
                   size="sm"
                   data-testid="editor-save-version-btn"
                   disabled={saveMutation.isPending}
-                  onClick={() => saveMutation.mutate()}
+                  onClick={handleSaveVersion}
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>{saveMutation.isPending ? t('common.loading') : t('templates.editorSaveVersionBtn')}</span>

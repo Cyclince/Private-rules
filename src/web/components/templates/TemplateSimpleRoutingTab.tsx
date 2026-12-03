@@ -81,6 +81,7 @@ export function TemplateSimpleRoutingTab({ view, readOnly, onDirtyChange }: Temp
   const [baselineUpdatedAt, setBaselineUpdatedAt] = useState<string | null>(null);
   const hydratedKeyRef = useRef<string | null>(null);
   const hydratedTemplateIdRef = useRef<string | null>(null);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -251,6 +252,16 @@ export function TemplateSimpleRoutingTab({ view, readOnly, onDirtyChange }: Temp
       notify({ title: formatApiError(err, locale), variant: 'danger' });
     },
   });
+
+  const handleSaveRouting = () => {
+    if (readOnly || !dirty || savingRef.current || saveMutation.isPending) return;
+    savingRef.current = true;
+    saveMutation.mutate(undefined, {
+      onSettled: () => {
+        savingRef.current = false;
+      },
+    });
+  };
 
   const selectOptionsFor = (route: WizardRouteTarget) =>
     routeOptions.some((opt) => opt.value === route) ? routeOptions : [...routeOptions, { value: route, label: route }];
@@ -609,7 +620,7 @@ export function TemplateSimpleRoutingTab({ view, readOnly, onDirtyChange }: Temp
                 type="button"
                 data-testid="simple-routing-save-btn"
                 disabled={saveMutation.isPending || !dirty}
-                onClick={() => saveMutation.mutate()}
+                onClick={handleSaveRouting}
               >
                 <Save className="h-4 w-4" />
                 <span>{saveMutation.isPending ? t('common.loading') : t('common.save')}</span>

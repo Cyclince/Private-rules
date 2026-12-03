@@ -7,10 +7,13 @@ export {
 } from './prune';
 export {
   diffSnapshotObjects,
+  diffTemplateModules,
   summarizeChangedFields,
   type SnapshotDiffFieldKind,
   type SnapshotFieldChange,
   type SnapshotObjectDiff,
+  type TemplateModuleChange,
+  type TemplateModuleChangeKind,
 } from './diff';
 export {
   encodeStructuredSummary,

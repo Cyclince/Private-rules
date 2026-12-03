@@ -482,10 +482,13 @@ export function TemplateCanvas({
       {activeTab === 'rules' ? (
         <div className="flex flex-col gap-3">
           {/* Core Template Mode / Output / DNS / Final */}
-          <div className="grid grid-cols-1 gap-2.5 rounded-[var(--radius-md)] border border-border bg-bg p-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1">
+          <div
+            data-testid="editor-core-settings-grid"
+            className="grid grid-cols-1 gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-3 xl:grid-cols-2"
+          >
+            <div className="flex min-w-0 flex-col gap-1" data-testid="editor-group-mode-control">
               <span className="text-[11px] font-medium text-text-muted">{t('templates.fieldGroupMode')}</span>
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1.5">
                 {(['select', 'fallback'] as const).map((mode: TemplateGroupMode) => (
                   <Button
                     key={mode}
@@ -494,7 +497,7 @@ export function TemplateCanvas({
                     variant={body.groupMode === mode ? 'primary' : 'outline'}
                     disabled={readOnly}
                     onClick={() => onApplyOp({ op: 'setGroupMode', groupMode: mode })}
-                    className="h-7 flex-1 text-xs"
+                    className="h-auto min-h-7 min-w-[5.5rem] flex-1 whitespace-normal py-1 text-center text-xs leading-tight"
                   >
                     {mode === 'select' ? t('templates.groupModeSelect') : t('templates.groupModeFallback')}
                   </Button>
@@ -502,9 +505,9 @@ export function TemplateCanvas({
               </div>
             </div>
 
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1" data-testid="editor-output-control">
               <span className="text-[11px] font-medium text-text-muted">{t('templates.fieldOutput')}</span>
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1.5">
                 {(['full', 'minimal'] as const).map((out: OutputProfile) => (
                   <Button
                     key={out}
@@ -513,7 +516,7 @@ export function TemplateCanvas({
                     variant={body.output === out ? 'primary' : 'outline'}
                     disabled={readOnly}
                     onClick={() => onApplyOp({ op: 'setOutput', output: out })}
-                    className="h-7 flex-1 text-xs"
+                    className="h-auto min-h-7 min-w-[5.5rem] flex-1 whitespace-normal py-1 text-center text-xs leading-tight"
                   >
                     {out === 'full' ? t('templates.outputFull') : t('templates.outputMinimal')}
                   </Button>
@@ -521,14 +524,14 @@ export function TemplateCanvas({
               </div>
             </div>
 
-            <label className="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
+            <label className="flex min-w-0 flex-col gap-1 text-[11px] font-medium text-text-muted">
               <span>{t('templates.editorDnsMode')}</span>
               <select
                 data-testid="editor-dns-mode"
                 disabled={readOnly}
                 value={body.dns.mode}
                 onChange={(e) => onApplyOp({ op: 'setDns', dns: { ...body.dns, mode: e.target.value as DnsMode } })}
-                className="h-8 rounded-[var(--radius-sm)] border border-border bg-surface px-2 text-xs text-text"
+                className="h-8 w-full min-w-0 rounded-[var(--radius-sm)] border border-border bg-surface px-2 text-xs text-text"
               >
                 <option value="fake-ip">fake-ip</option>
                 <option value="redir-host">redir-host</option>
@@ -536,14 +539,14 @@ export function TemplateCanvas({
               </select>
             </label>
 
-            <label className="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
+            <label className="flex min-w-0 flex-col gap-1 text-[11px] font-medium text-text-muted">
               <span>{t('templates.editorFinalPolicy')}</span>
               <select
                 data-testid="editor-final-policy"
                 disabled={readOnly}
                 value={serializePolicyRef(body.final)}
                 onChange={(e) => onApplyOp({ op: 'setFinal', final: parsePolicyRef(e.target.value) })}
-                className="h-8 rounded-[var(--radius-sm)] border border-border bg-surface px-2 text-xs text-text"
+                className="h-8 w-full min-w-0 rounded-[var(--radius-sm)] border border-border bg-surface px-2 text-xs text-text"
               >
                 {policyOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>

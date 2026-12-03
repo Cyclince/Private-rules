@@ -1,5 +1,6 @@
 import type { SnapshotReason, SnapshotSummary } from '../../../shared/schemas/snapshot';
-import type { SnapshotObjectDiff } from '../../../domain/snapshots';
+import { diffTemplateModules, type SnapshotObjectDiff, type TemplateModuleChangeKind } from '../../../domain/snapshots';
+import { ENHANCEMENT_MODULE_METADATA } from '../../../domain/templates/modules/metadata';
 import type { MessageKey } from '../../i18n/zh-CN';
 
 /** Snapshot bodies only diff their top-level fields, so this stays a small label table. */
@@ -193,4 +194,37 @@ export function buildDiffRows(diff: Pick<SnapshotObjectDiff, 'changes'>): DiffRo
 
 export function hasVisibleDiff(diff: Pick<SnapshotObjectDiff, 'hasChanges'>): boolean {
   return diff.hasChanges;
+}
+
+const MODULE_NAME_BY_ID = new Map<string, string>(ENHANCEMENT_MODULE_METADATA.map((item) => [item.id, item.name]));
+
+export type ModuleDiffItem = {
+  id: string;
+  name: string;
+  kind: TemplateModuleChangeKind;
+  beforeParamsSummary?: string;
+  afterParamsSummary?: string;
+};
+
+function formatModuleParamsSummary(params?: Record<string, unknown>): string | undefined {
+  if (!params) return undefined;
+  const entries = Object.entries(params).filter(([, value]) => value !== undefined);
+  if (entries.length === 0) return undefined;
+  return entries
+    .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
+    .join(', ');
+}
+
+export function buildModuleDiffItems(before: unknown, after: unknown): ModuleDiffItem[] {
+  return diffTemplateModules(before, after).map((change) => ({
+    id: change.id,
+    name: MODULE_NAME_BY_ID.get(change.id) ?? change.id,
+    kind: change.kind,
+    ...(change.kind === 'paramsChanged'
+      ? {
+          beforeParamsSummary: formatModuleParamsSummary(change.beforeParams),
+          afterParamsSummary: formatModuleParamsSummary(change.afterParams),
+        }
+      : {}),
+  }));
 }

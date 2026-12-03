@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
@@ -7,6 +8,8 @@ type DeleteConfirmDialogProps = {
   title: string;
   description: string;
   itemName?: string;
+  warningContent?: ReactNode;
+  confirmDisabled?: boolean;
   submitting: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => Promise<void> | void;
@@ -17,6 +20,8 @@ export function DeleteConfirmDialog({
   title,
   description,
   itemName,
+  warningContent,
+  confirmDisabled = false,
   submitting,
   onOpenChange,
   onConfirm,
@@ -35,6 +40,7 @@ export function DeleteConfirmDialog({
             {itemName}
           </div>
         ) : null}
+        {warningContent}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
             {t('common.cancel')}
@@ -43,7 +49,7 @@ export function DeleteConfirmDialog({
             type="button"
             variant="danger"
             data-testid="delete-confirm-submit"
-            disabled={submitting}
+            disabled={submitting || confirmDisabled}
             onClick={() => void onConfirm()}
           >
             {submitting ? t('common.loading') : t('common.delete')}

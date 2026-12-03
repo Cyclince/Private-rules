@@ -35,6 +35,20 @@ export function poolKindLabelKey(kind: NodePoolKind): MessageKey {
   return POOL_KIND_KEYS[kind] ?? 'pools.kind.trait';
 }
 
+export type PoolDeleteGuard = {
+  allowed: boolean;
+  referencingTemplates: Array<{ id: string; name: string }>;
+};
+
+/** Evaluates whether a custom pool can be deleted or is blocked by referencing templates. */
+export function evaluatePoolDeleteGuard(pool: Pick<PoolApiItem, 'origin' | 'usedBy'>): PoolDeleteGuard {
+  const referencingTemplates = pool.usedBy ?? [];
+  return {
+    allowed: pool.origin === 'user' && referencingTemplates.length === 0,
+    referencingTemplates,
+  };
+}
+
 export type PoolGroups = { builtin: PoolApiItem[]; custom: PoolApiItem[] };
 
 /** Splits the flat `/api/pools` payload into the two list sections, keeping server order. */
