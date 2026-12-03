@@ -8,16 +8,6 @@ const SHOT_DIR = join(process.cwd(), '.baseline', 'b4-w8');
 const DB_PATH = join(process.cwd(), 'data', 'e2e.db');
 const JSON_HEADERS = { origin: E2E_ORIGIN, 'content-type': 'application/json' };
 
-const MINIMAL_MIHOMO = [
-  'proxy-groups:',
-  '  - name: Proxy',
-  '    type: select',
-  '    proxies: [DIRECT]',
-  'rules:',
-  '  - DOMAIN-SUFFIX,openai.com,Proxy',
-  '  - MATCH,DIRECT',
-].join('\n');
-
 async function signInAdmin(page: Page) {
   const res = await page.request.post('/api/auth/login', {
     data: { password: 'e2e-password' },
@@ -64,10 +54,12 @@ async function expectNoHorizontalOverflow(page: Page, label: string) {
   expect(overflow, `${label} horizontal overflow`).toBeLessThanOrEqual(0);
 }
 
-test.describe('B4-W8 first-run beginner/expert choice', () => {
+test.describe('B4-W8 / K3 onboarding removal & experienceMode compatibility', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('asks once on a fresh install, drives both paths, and only changes display density', async ({ page }) => {
+  test('stays on dashboard for fresh install, redirects /admin/welcome to /admin, and preserves experienceMode compatibility', async ({
+    page,
+  }) => {
     test.setTimeout(120_000);
     await mkdir(SHOT_DIR, { recursive: true });
     await signInAdmin(page);
@@ -75,76 +67,31 @@ test.describe('B4-W8 first-run beginner/expert choice', () => {
     clearExperienceMode();
 
     // ------------------------------------------------------------------
-    // 1. Fresh install: dashboard redirects to the choice page
+    // 1. Fresh install: /admin stays on dashboard (no forced /admin/welcome)
     // ------------------------------------------------------------------
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/admin');
-    await expect(page).toHaveURL(/\/admin\/welcome$/);
-    await expect(page.getByTestId('welcome-page')).toBeVisible();
-    await expect(page.getByTestId('welcome-beginner-btn')).toBeVisible();
-    await expect(page.getByTestId('welcome-expert-import-btn')).toBeVisible();
-    await expect(page.getByTestId('welcome-expert-blank-btn')).toBeVisible();
-    await page.screenshot({ path: join(SHOT_DIR, 'welcome-desktop.png'), fullPage: true });
+    await expect(page).toHaveURL(/\/admin\/?$/);
+    await expect(page.getByTestId('dashboard-page')).toBeVisible();
+    await expect(page.getByTestId('welcome-page')).toHaveCount(0);
 
     // Mobile width: no horizontal scrolling
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
-    await expect(page.getByTestId('welcome-page')).toBeVisible();
-    await expectNoHorizontalOverflow(page, 'welcome-mobile');
-    await page.screenshot({ path: join(SHOT_DIR, 'welcome-mobile.png'), fullPage: true });
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.reload();
-
-    // ------------------------------------------------------------------
-    // 2. Beginner: existing guided wizard
-    // ------------------------------------------------------------------
-    await page.getByTestId('welcome-beginner-btn').click();
-    await expect(page).toHaveURL(/\/admin\/templates\/new$/);
-    await expect(page.getByTestId('wizard-step-1')).toBeVisible();
-
-    // Reset to the "never asked" state to exercise the expert import path.
-    clearExperienceMode();
-    await page.goto('/admin');
-    await expect(page.getByTestId('welcome-page')).toBeVisible();
-
-    // ------------------------------------------------------------------
-    // 3. Expert: import a pasted mihomo config through the existing API
-    // ------------------------------------------------------------------
-    await page.getByTestId('welcome-expert-import-btn').click();
-    await expect(page.getByTestId('import-template-dialog')).toBeVisible();
-    await page.getByTestId('import-format-yaml').click();
-    await page.getByTestId('import-content-textarea').fill(MINIMAL_MIHOMO);
-    await page.getByTestId('import-preview-btn').click();
-    await expect(page.getByTestId('import-compatibility-report')).toBeVisible();
-    await page.screenshot({ path: join(SHOT_DIR, 'expert-import-report.png'), fullPage: true });
-    await page.getByTestId('import-confirm-save-btn').click();
-    await expect(page).toHaveURL(/\/admin\/templates\/[^/]+$/);
-    await expect(page.getByTestId('template-detail-page')).toBeVisible();
-
-    // ------------------------------------------------------------------
-    // 4. Existing library (templates but no stored choice) is not interrupted
-    // ------------------------------------------------------------------
-    clearExperienceMode();
-    await page.goto('/admin');
     await expect(page.getByTestId('dashboard-page')).toBeVisible();
-    await expect(page.getByTestId('welcome-page')).toHaveCount(0);
+    await expectNoHorizontalOverflow(page, 'dashboard-mobile');
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     // ------------------------------------------------------------------
-    // 5. "Later" saves beginner; refreshing never shows the choice again
+    // 2. Legacy /admin/welcome redirects back to /admin
     // ------------------------------------------------------------------
-    await deleteAllTemplates(page);
-    clearExperienceMode();
-    await page.goto('/admin');
-    await expect(page.getByTestId('welcome-page')).toBeVisible();
-    await page.getByTestId('welcome-skip-btn').click();
+    await page.goto('/admin/welcome');
     await expect(page).toHaveURL(/\/admin\/?$/);
     await expect(page.getByTestId('dashboard-page')).toBeVisible();
-    await page.reload();
-    await expect(page.getByTestId('dashboard-page')).toBeVisible();
     await expect(page.getByTestId('welcome-page')).toHaveCount(0);
 
     // ------------------------------------------------------------------
-    // 6. Switching the preference in Settings changes only the defaults
+    // 3. Legacy experienceMode setting remains readable/writable without breaking pages
     // ------------------------------------------------------------------
     const createdRes = await page.request.post('/api/templates', {
       data: { name: 'B4-W8 密度检查', starterTier: 'light' },

@@ -140,7 +140,7 @@ test.describe('B4-W6a node pools, my changes and shared history', () => {
       expect((await poolSnapshots(page, poolId)).length).toBe(2);
 
       // ---------------------------------------------------------------
-      // 3. Reference it from a template, then try to delete -> 409 list.
+      // 3. Reference it from a template, then try to delete -> pre-check warning & disabled confirm.
       // ---------------------------------------------------------------
       const template = await createTemplateReferencingPool(page, poolId, templateName);
       templateId = template.id;
@@ -150,12 +150,12 @@ test.describe('B4-W6a node pools, my changes and shared history', () => {
       await page.screenshot({ path: `${SHOT_DIR}/pool-detail-desktop.png`, fullPage: true });
 
       await page.getByTestId('pool-delete-btn').click();
-      await page.getByTestId('delete-confirm-submit').click();
-      const blocked = page.getByTestId('pool-delete-blocked');
-      await expect(blocked).toBeVisible();
-      await expect(blocked).toContainText(templateName);
-      await page.getByTestId('pool-delete-blocked-close').click();
-      await expect(blocked).toHaveCount(0);
+      const warning = page.getByTestId('pool-delete-in-use-warning');
+      await expect(warning).toBeVisible();
+      await expect(warning).toContainText(templateName);
+      await expect(page.getByTestId('delete-confirm-submit')).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('delete-confirm-dialog')).toHaveCount(0);
 
       // ---------------------------------------------------------------
       // 4. History: two saves -> two new entries -> compare -> restore.

@@ -112,6 +112,12 @@ export function TemplateAdvancedEditor({
 
   const serverTemplate = detailQuery.data?.template;
   const serverResolvedBody = detailQuery.data?.resolvedBody;
+  const serverTemplateRef = useRef(serverTemplate);
+  serverTemplateRef.current = serverTemplate;
+
+  const serverTemplateId = serverTemplate?.id;
+  const serverTemplateVersion = serverTemplate?.currentVersion;
+  const serverTemplateUpdatedAt = serverTemplate?.updatedAt;
 
   useEffect(() => {
     if (!serverTemplate || !serverResolvedBody) return;
@@ -129,11 +135,16 @@ export function TemplateAdvancedEditor({
     setBaselineUpdatedAt(normalizeUpdatedAt(serverTemplate.updatedAt));
     setVersionNote('');
     setDraftSavedAt(null);
+  }, [serverResolvedBody, serverTemplate]);
+
+  useEffect(() => {
+    if (!serverTemplateId) return;
 
     let cancelled = false;
-    void loadTemplateDraft(serverTemplate.id).then((savedDraft) => {
+    void loadTemplateDraft(serverTemplateId).then((savedDraft) => {
       if (cancelled) return;
-      if (savedDraft && isDraftDifferentFromServer(savedDraft, serverTemplate)) {
+      const latestTemplate = serverTemplateRef.current;
+      if (savedDraft && latestTemplate && isDraftDifferentFromServer(savedDraft, latestTemplate)) {
         setRecoverableDraft(savedDraft);
       } else {
         setRecoverableDraft(null);
@@ -143,7 +154,7 @@ export function TemplateAdvancedEditor({
     return () => {
       cancelled = true;
     };
-  }, [serverResolvedBody, serverTemplate]);
+  }, [serverTemplateId, serverTemplateVersion, serverTemplateUpdatedAt]);
 
   const resolvedBody = useMemo(() => {
     if (!baseBody) return null;

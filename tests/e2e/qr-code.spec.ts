@@ -138,6 +138,7 @@ test.describe('Q1 QR Code Dialog on Subscription Detail, Wizard Done, and Reduce
     let createdTemplateId: string | null = null;
     try {
       await page.goto('/admin/templates/new');
+      await page.getByTestId('official-starter-toggle').click();
       await expect(page.getByTestId('wizard-step-1')).toBeVisible();
       await page.getByTestId('app-picker-platform-mac').click();
       const vergeOption = page.getByTestId('app-option-clash-verge-rev');

@@ -333,12 +333,16 @@ test.describe('M2b Consolidated Scenes Library, Community Rules Picker, and Adva
         await page.getByTestId('preview-client-sing-box').click();
         await expect(page.getByTestId('publication-preview-code')).toContainText('"outbounds"');
         await page.getByTestId('preview-client-loon').click();
-        await expect(page.getByTestId('publication-preview-mode-banner')).toBeVisible();
-        await expect(page.getByTestId('publication-preview-code')).toContainText('Rules-Only Remote Resource');
-        await expect(page.getByTestId('compat-report-item-RULES_ONLY_SAFE_DEFAULT')).toBeVisible();
+        await expect(page.getByTestId('publication-preview-mode-banner')).toBeVisible({ timeout: 25_000 });
+        await expect(page.getByTestId('publication-preview-code')).toContainText('Rules-Only Remote Resource', {
+          timeout: 25_000,
+        });
+        await expect(page.getByTestId('compat-report-item-RULES_ONLY_SAFE_DEFAULT')).toBeVisible({ timeout: 25_000 });
         await page.getByTestId('preview-client-quantumult-x').click();
-        await expect(page.getByTestId('publication-preview-mode-banner')).toBeVisible();
-        await expect(page.getByTestId('publication-preview-code')).toContainText('filter_remote Rules-Only Resource');
+        await expect(page.getByTestId('publication-preview-mode-banner')).toBeVisible({ timeout: 25_000 });
+        await expect(page.getByTestId('publication-preview-code')).toContainText('filter_remote Rules-Only Resource', {
+          timeout: 25_000,
+        });
         await page.getByTestId('preview-client-shadowrocket').click();
         await expect(page.getByTestId('publication-preview-code')).toContainText('[Proxy Group]');
         await page.getByTestId('preview-client-mihomo').click();

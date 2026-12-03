@@ -144,6 +144,7 @@ test.describe('M3.5 reduced-motion accessibility across key routes and overlays'
 
       // 5. Templates wizard step transitions, tier cards, presets & node pool mode cards
       await page.goto('/admin/templates/new');
+      await page.getByTestId('official-starter-toggle').click();
       await expect(page.getByTestId('wizard-step-1')).toBeVisible();
       await expectNearZeroMotion(page.getByTestId('wizard-step-panel'));
       await page.getByTestId('app-picker-platform-mac').click();
