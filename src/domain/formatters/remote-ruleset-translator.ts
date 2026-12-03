@@ -58,6 +58,12 @@ const INPUT_TYPE_ALIASES: Readonly<Record<string, RuleType | 'terminal' | 'rules
   'DOMAIN-SET': 'ruleset',
 };
 
+export function normalizeRemoteRulesetRuleType(type: string): RuleType | undefined {
+  const key = type.toUpperCase();
+  const normalized = Object.hasOwn(INPUT_TYPE_ALIASES, key) ? INPUT_TYPE_ALIASES[key] : undefined;
+  return normalized === 'terminal' || normalized === 'ruleset' ? undefined : normalized;
+}
+
 export type RemoteRulesetSourceFormat = 'yaml' | 'text';
 export type RemoteRulesetOutputFormat = 'yaml' | 'text' | 'json';
 /**

@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { previewTemplateById } from '../../src/application/templates';
 import { buildMetacubexGeositeListUrl } from '../../src/builtin/catalog-migration';
 import { createRepositories, serializeCardBody } from '../../src/data/repositories';
 import { remoteRulesetUrlHash } from '../../src/data/repositories/remote-ruleset-cache';
@@ -10,6 +11,7 @@ import { migrateSqliteDatabase } from '../../src/infrastructure/database/sqlite/
 import { validateRemoteSourceUrl } from '../../src/infrastructure/http/fetch';
 import { addRule, createCategory } from '../../src/lib/db';
 import { createApp } from '../../src/server/app';
+import { TEMPLATE_CLIENTS, type TemplateClientId } from '../../src/shared/clients';
 import type { AppCard, Matcher } from '../../src/shared/schemas/card';
 import type { TemplateBody } from '../../src/shared/schemas/template';
 import type { Env } from '../../src/types';
@@ -87,7 +89,12 @@ describe('PI-C2b2 hosted remote rulesets and on-demand GeoSite hosting', () => {
     return cardId;
   };
 
-  const seedPublication = async (key: string, cardId: string, access: 'public' | 'token'): Promise<void> => {
+  const seedPublication = async (
+    key: string,
+    cardId: string,
+    access: 'public' | 'token',
+    clients: TemplateClientId[] = ['mihomo'],
+  ): Promise<void> => {
     const timestamp = nowIso();
     const templateId = `tpl-${key}`;
     const body: TemplateBody = {
@@ -121,7 +128,7 @@ describe('PI-C2b2 hosted remote rulesets and on-demand GeoSite hosting', () => {
       id: `pub-${key}`,
       slug: `pub-${key}`,
       templateId,
-      clients: JSON.stringify(['mihomo']),
+      clients: JSON.stringify(clients),
       access,
       output: 'full',
       createdAt: timestamp,
@@ -222,6 +229,126 @@ describe('PI-C2b2 hosted remote rulesets and on-demand GeoSite hosting', () => {
     const notModified = await app.request(`/sub/remote/${hash}/loon`, { headers: { 'if-none-match': etag! } }, env);
     expect(notModified.status).toBe(304);
     expect(notModified.headers.get('etag')).toBe(etag);
+  });
+
+  const priorityUrl = 'https://example.com/rules/priority.yaml';
+  const priorityMatcher: Matcher = { kind: 'remote', url: priorityUrl, behavior: 'classical', format: 'yaml' };
+  const localMatcher: Matcher = {
+    kind: 'inline',
+    conditions: [{ op: 'rule', rule: { type: 'DOMAIN', value: 'later.example.com' } }],
+  };
+  const localFirstClients = ['loon', 'quantumult-x'] as const;
+  const pull = (key: string, client: (typeof localFirstClients)[number]) =>
+    app.request(`/p/pub-${key}/${TEMPLATE_CLIENTS[client].fileName}`, {}, env);
+
+  it('inlines YAML before the later local rule in both client subscriptions and shares the source cache', async () => {
+    const cardId = await seedCard('priority', [priorityMatcher, localMatcher]);
+    await seedPublication('priority', cardId, 'public', [...localFirstClients]);
+    upstream = (url) => {
+      expect(url).toBe(priorityUrl);
+      return new Response(
+        'payload:\n  - DOMAIN-SUFFIX,inline.example.com,UpstreamPolicy\n  - IP-CIDR6,2001:db8::/32,no-resolve\n  - DST-PORT,8443\n',
+      );
+    };
+
+    const loon = await pull('priority', 'loon');
+    expect(loon.status).toBe(200);
+    const loonBody = await loon.text();
+    expect(loonBody).toMatch(
+      /^DOMAIN-SUFFIX,inline\.example\.com,Card priority[\s\S]*^DOMAIN,later\.example\.com,Card priority/m,
+    );
+    expect(loonBody).toContain('IP-CIDR6,2001:db8::/32,Card priority,no-resolve');
+    expect(loonBody).toContain('DEST-PORT,8443,Card priority');
+    expect(loonBody).not.toContain('UpstreamPolicy');
+    expect(fetchCalls).toBe(1);
+
+    const qx = await pull('priority', 'quantumult-x');
+    expect(qx.status).toBe(200);
+    const qxBody = await qx.text();
+    expect(qxBody).toMatch(
+      /^host-suffix, inline\.example\.com, Card priority[\s\S]*^host, later\.example\.com, Card priority/m,
+    );
+    expect(qxBody).toContain('ip6-cidr, 2001:db8::/32, Card priority');
+    expect(qxBody).not.toContain('UpstreamPolicy');
+    expect(fetchCalls).toBe(1);
+  });
+
+  it('prepares a cold remote source for the saved-template preview', async () => {
+    const cardId = await seedCard('preview-priority', [priorityMatcher, localMatcher]);
+    await seedPublication('preview-priority', cardId, 'public', [...localFirstClients]);
+    upstream = () => new Response('payload:\n  - DOMAIN,inline-preview.example.com\n');
+
+    const preview = await previewTemplateById(env, 'tpl-preview-priority', {
+      client: 'quantumult-x',
+      baseUrl: env.BASE_URL,
+    });
+    expect(preview.content).toMatch(/^host, inline-preview\.example\.com,[\s\S]*^host, later\.example\.com,/m);
+    expect(fetchCalls).toBe(1);
+  });
+
+  it('keeps a later remote provider on a hosted link without fetching during compilation', async () => {
+    const cardId = await seedCard('deferred', [localMatcher, priorityMatcher]);
+    await seedPublication('deferred', cardId, 'public', [...localFirstClients]);
+    const hash = await hashFor(priorityUrl);
+
+    for (const [client, format] of [
+      ['loon', 'loon'],
+      ['quantumult-x', 'qx'],
+    ] as const) {
+      const response = await pull('deferred', client);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain(`/sub/remote/${hash}/${format}`);
+    }
+    expect(fetchCalls).toBe(0);
+  });
+
+  it('blocks upstream fallback for an unsynced private local source', async () => {
+    const cardId = await seedCard('denied', [priorityMatcher, localMatcher]);
+    await seedPublication('denied', cardId, 'public', [...localFirstClients]);
+    const created = await createCategory(env, { name: 'Private matching source', publicLinksEnabled: false });
+    const category = created.categories.find((item) => item.name === 'Private matching source')!;
+    await createRepositories(env.DB).sources.create({
+      id: 'unsynced-private-remote',
+      categoryId: category.id,
+      name: 'Private remote',
+      url: priorityUrl,
+      sourceType: 'url',
+      enabled: 1,
+      lastSyncedAt: null,
+      lastStatus: null,
+      lastCount: null,
+      lastOriginalCount: null,
+      lastError: null,
+      geositeName: null,
+      geoipName: null,
+      syncIntervalMinutes: 60,
+      userAgent: '',
+      ruleOptimization: 'none',
+      coverageDedup: 1,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    });
+
+    for (const client of localFirstClients) {
+      const response = await pull('denied', client);
+      expect(response.status).toBe(403);
+    }
+    expect(fetchCalls).toBe(0);
+  });
+
+  it('skips an unsupported binary without an outbound request', async () => {
+    const cardId = await seedCard('binary', [
+      { kind: 'remote', url: 'https://example.com/rules/unknown.mrs', behavior: 'domain', format: 'mrs' },
+      localMatcher,
+    ]);
+    await seedPublication('binary', cardId, 'public', [...localFirstClients]);
+
+    for (const client of localFirstClients) {
+      const response = await pull('binary', client);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('later.example.com');
+    }
+    expect(fetchCalls).toBe(0);
   });
 
   it('falls back to stale cached content when the upstream later fails', async () => {

@@ -143,6 +143,8 @@ export type PlannedProvider = {
   format: PlannedRuleFormat;
   /** True when the provider URL points at the hosted translation endpoint rather than an upstream source. */
   hostedTranslation?: boolean;
+  /** Input to the translation, whose format may differ from the emitted provider format. */
+  translationSource?: { url: string; format: 'text' | 'yaml'; behavior: RemoteRuleBehavior };
   /**
    * Original upstream identity of a `remote` / `catalog` source, i.e. the normalized URL that was
    * actually declared by the matcher before cross-client rewriting (hosted translation endpoint,
@@ -452,6 +454,7 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
     format: PlannedRuleFormat;
     /** True when the provider URL points at the hosted translation endpoint. */
     hostedTranslation?: boolean;
+    translationSource?: PlannedProvider['translationSource'];
     /** Original upstream identity (see `PlannedProvider.originalUrl`). */
     originalUrl?: string;
     updateIntervalSec?: number;
@@ -487,6 +490,7 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
       behavior: params.behavior,
       format: params.format,
       ...(params.hostedTranslation ? { hostedTranslation: true } : {}),
+      ...(params.translationSource ? { translationSource: params.translationSource } : {}),
       ...(params.originalUrl ? { originalUrl: params.originalUrl } : {}),
       updateIntervalSec: interval,
       inlineForPriority: params.inlineForPriority,
@@ -501,6 +505,7 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
     behavior: RemoteRuleBehavior;
     format: PlannedRuleFormat;
     hostedTranslation: boolean;
+    translationSource?: PlannedProvider['translationSource'];
   };
 
   const resolveRemoteProvider = (
@@ -547,6 +552,11 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
       };
     }
 
+    const translationSource = {
+      url: resolution.sourceUrl,
+      behavior: resolution.sourceBehavior,
+      format: resolution.sourceFormat,
+    };
     if (input.baseUrl) {
       const hostedUrl = buildHostedTranslationUrl(
         input.baseUrl,
@@ -562,6 +572,7 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
           behavior: usesClassicalYaml ? 'classical' : resolution.sourceBehavior,
           format: usesClassicalYaml ? 'yaml' : 'text',
           hostedTranslation: true,
+          translationSource,
         };
       }
     }
@@ -576,6 +587,7 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
       behavior,
       format,
       hostedTranslation: false,
+      translationSource,
     };
   };
 
@@ -703,6 +715,7 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
           behavior: resolved.behavior,
           format: resolved.format,
           hostedTranslation: resolved.hostedTranslation,
+          translationSource: resolved.translationSource,
           originalUrl: url,
           updateIntervalSec: matcher.updateIntervalSec,
           inlineForPriority: beforeInlineRule,
@@ -812,6 +825,7 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
           behavior: resolved.behavior,
           format: resolved.format,
           hostedTranslation: resolved.hostedTranslation,
+          translationSource: resolved.translationSource,
           originalUrl: url,
           updateIntervalSec: matcher.updateIntervalSec,
           inlineForPriority: beforeInlineRule,

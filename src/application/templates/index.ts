@@ -72,7 +72,9 @@ import { prepareTemplatePoolsForSave } from '../pools';
 import {
   loadMissingGeositeInlineRules,
   mergeGeositeInlineReportItems,
+  mergeRemoteInlineReportItems,
   needsInlineGeositeBody,
+  prepareRemoteInlineRules,
   type GeositeInlineDiagnostic,
 } from '../remote-rulesets';
 import {
@@ -449,9 +451,8 @@ export async function loadTemplateRulesetContext(
 
     const resolveAuthorizedSourceEntries = async (
       matchingSources: typeof allSources,
-    ): Promise<{ entries?: ProbeRuleEntry[]; hasDeniedWithRules: boolean; hasDeniedSource: boolean }> => {
+    ): Promise<{ entries?: ProbeRuleEntry[]; hasDeniedSource: boolean }> => {
       const ordered = [...matchingSources].sort((a, b) => (b.lastSyncedAt ?? '').localeCompare(a.lastSyncedAt ?? ''));
-      let hasDeniedWithRules = false;
       let hasDeniedSource = false;
       for (const source of ordered) {
         if (!source.enabled) continue;
@@ -461,19 +462,15 @@ export async function loadTemplateRulesetContext(
           // An unauthorized source blocks the name even when it currently carries zero rules: the
           // public upstream body must never be used to work around a private/denied local source.
           hasDeniedSource = true;
-          const rulesInCat = await loadCategoryRules(catRow.id);
-          if (rulesInCat.some((rule) => rule.enabled && rule.sourceId === source.id) || (source.lastCount ?? 0) > 0) {
-            hasDeniedWithRules = true;
-          }
           continue;
         }
         const rulesInCat = await loadCategoryRules(catRow.id);
         const active = rulesInCat.filter((rule) => rule.enabled && rule.sourceId === source.id);
         if (active.length > 0) {
-          return { entries: toProbeRuleEntries(active), hasDeniedWithRules, hasDeniedSource };
+          return { entries: toProbeRuleEntries(active), hasDeniedSource };
         }
       }
-      return { hasDeniedWithRules, hasDeniedSource };
+      return { hasDeniedSource };
     };
 
     /**
@@ -536,7 +533,7 @@ export async function loadTemplateRulesetContext(
         }
       }
 
-      if (fromSources.hasDeniedWithRules || fromSources.hasDeniedSource) {
+      if (fromSources.hasDeniedSource) {
         deniedGeositeNames.add(geoName);
         continue;
       }
@@ -562,7 +559,7 @@ export async function loadTemplateRulesetContext(
       const fromSources = await resolveAuthorizedSourceEntries(matchingSources);
       if (fromSources.entries) {
         remoteRules.set(remoteUrl, fromSources.entries);
-      } else if (fromSources.hasDeniedWithRules) {
+      } else if (fromSources.hasDeniedSource) {
         deniedRemoteUrls.add(remoteUrl);
       }
     }
@@ -1390,6 +1387,21 @@ export async function previewTemplateById(
     client: options.client,
     githubMirrorUrl: settings.githubMirrorUrl || '',
   });
+  // Non-GeoSite remote rulesets follow the same rule: on the local-first clients a remote ruleset
+  // that is ordered *before* the local rules has to be inlined, and the synchronous compile can only
+  // inline a body that already exists. The selection replays the planner, so a remote ruleset sorted
+  // after every local rule is never fetched.
+  const remoteDiagnostics = await prepareRemoteInlineRules(env, rulesetCtx, {
+    client: options.client,
+    body: effectiveBody,
+    cards,
+    catalogIndex,
+    rulesetBehaviors: rulesetCtx.rulesetBehaviors,
+    rulesetSlugs: rulesetCtx.rulesetSlugs,
+    baseUrl: options.baseUrl,
+    moduleRegistry: effectiveModules,
+    githubMirrorUrl: settings.githubMirrorUrl || '',
+  });
 
   const compiled = compileTemplate(options.client, {
     body: effectiveBody,
@@ -1407,6 +1419,7 @@ export async function previewTemplateById(
     moduleRegistry: effectiveModules,
   });
   mergeGeositeInlineReportItems(compiled.report.items, geositeDiagnostics);
+  mergeRemoteInlineReportItems(compiled.report.items, remoteDiagnostics);
   return compiled;
 }
 

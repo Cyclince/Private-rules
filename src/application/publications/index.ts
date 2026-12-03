@@ -26,7 +26,11 @@ import type { Env } from '../../types';
 import { loadEffectiveBuiltinModules } from '../builtin-edits';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
-import { mergeGeositeInlineReportItems } from '../remote-rulesets';
+import {
+  mergeGeositeInlineReportItems,
+  mergeRemoteInlineReportItems,
+  prepareRemoteInlineRules,
+} from '../remote-rulesets';
 import { isRulesetAuthorizedForAccess, now } from '../rulesets';
 import { normalizeTemplateSnapshotBody } from '../snapshots';
 import {
@@ -1015,6 +1019,21 @@ export async function compilePublicationDelivery(
     client: delivery.client,
     githubMirrorUrl: settings.githubMirrorUrl || '',
   });
+  // A publication must never depend on a manual "规则" page sync to inline a remote ruleset that the
+  // planner ordered before the local rules (Loon / Quantumult X local-first priority).
+  const remoteDiagnostics = await prepareRemoteInlineRules(env, rulesetCtx, {
+    client: delivery.client,
+    body: delivery.resolvedBody,
+    cards,
+    catalogIndex,
+    rulesetBehaviors: rulesetCtx.rulesetBehaviors,
+    rulesetSlugs: rulesetCtx.rulesetSlugs,
+    baseUrl,
+    access: delivery.cacheIdentity.access,
+    ...(delivery.token ? { token: delivery.token } : {}),
+    moduleRegistry: effectiveModules,
+    githubMirrorUrl: settings.githubMirrorUrl || '',
+  });
 
   const compiled = compileTemplate(delivery.client, {
     body: delivery.resolvedBody,
@@ -1035,5 +1054,6 @@ export async function compilePublicationDelivery(
     moduleRegistry: effectiveModules,
   });
   mergeGeositeInlineReportItems(compiled.report.items, geositeDiagnostics);
+  mergeRemoteInlineReportItems(compiled.report.items, remoteDiagnostics);
   return compiled;
 }

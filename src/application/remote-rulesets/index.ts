@@ -26,3 +26,19 @@ export {
   type GeositeInlineReportItem,
   type GeositeInlineSourceLoader,
 } from './geosite-inline';
+export {
+  mergeRemoteInlineReportItems,
+  needsInlineRemoteBody,
+  prepareRemoteInlineRules,
+  remoteInlineReportItems,
+  selectRemoteInlineCandidates,
+  type RemoteInlineCandidate,
+  type RemoteInlineContext,
+  type RemoteInlineDiagnostic,
+  type RemoteInlineDiagnosticCode,
+  type RemoteInlinePlanInput,
+  type RemoteInlinePrepOptions,
+  type RemoteInlinePrepareInput,
+  type RemoteInlineReportItem,
+  type RemoteInlineSourceLoader,
+} from './remote-inline';
