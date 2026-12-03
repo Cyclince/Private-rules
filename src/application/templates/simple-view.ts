@@ -864,10 +864,16 @@ export async function patchSimpleTemplateView(
       const replayed = applyOverlay(existing.baseBody, nextOverlayToSave);
       if (replayed.conflicts.length > 0 || !areTemplateBodiesSemanticallyEqual(replayed.resolved, dualWrittenBody)) {
         const replayDiffFields = diffSnapshotObjects(replayed.resolved, dualWrittenBody).changedFields;
+        const replayConflicts = replayed.conflicts.slice(0, 20).map((conflict) => ({
+          opIndex: conflict.opIndex,
+          op: conflict.op.op,
+          reason: conflict.reason,
+          targetId: conflict.targetId,
+        }));
         throw new AppError(
           'VALIDATION_FAILED',
           '当前修改无法无损表示为可重放的二改操作，请检查模板结构或改用专业编辑器。',
-          { replayDiffFields, conflictCount: replayed.conflicts.length },
+          { replayDiffFields, conflictCount: replayed.conflicts.length, replayConflicts },
         );
       }
       snapshotBodyToSave = replayed.resolved;

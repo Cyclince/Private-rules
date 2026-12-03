@@ -38,6 +38,7 @@ import {
   extractBuiltinPoolPresets,
   inferTemplateComplexity,
   nodePoolToRegionGroup,
+  normalizeNodePool,
   regionGroupToNodePool,
 } from './pools';
 import { buildProviderPools } from './provider-pools';
@@ -1544,13 +1545,14 @@ export function applySimpleTemplatePatch(input: ApplySimpleTemplatePatchInput): 
     }
   }
 
+  const normalizedNextPools = nextPools?.map((pool) => normalizeNodePool(pool));
   const nextBody: TemplateBody = {
     ...currentBody,
     slots: nextSlots,
-    ...(nextRegionGroups.length > 0 || currentBody.regionGroups !== undefined
+    ...((normalizedNextPools === undefined && nextRegionGroups.length > 0) || currentBody.regionGroups !== undefined
       ? { regionGroups: nextRegionGroups }
       : {}),
-    ...(nextPools !== undefined ? { pools: nextPools } : {}),
+    ...(normalizedNextPools !== undefined ? { pools: normalizedNextPools } : {}),
     complexity: nextComplexity,
     cards: finalCards,
     final: nextFinal,
@@ -1606,6 +1608,8 @@ function normalizeBodyForSemanticComparison(body: TemplateBody): Record<string, 
   const normalized: Record<string, unknown> = { ...body };
   if (!body.pools || body.pools.length === 0) {
     delete normalized.pools;
+  } else {
+    normalized.pools = body.pools.map((pool) => normalizeNodePool(pool)).sort((a, b) => a.id.localeCompare(b.id));
   }
   if (!body.regionGroups || body.regionGroups.length === 0 || (body.pools && body.pools.length > 0)) {
     delete normalized.regionGroups;
@@ -1664,13 +1668,19 @@ export function isUpstreamTrackedTemplate(
  */
 export function computeOverlayFromBodies(baseBody: TemplateBody, targetBody: TemplateBody): TemplateOverlayOp[] {
   const ops: TemplateOverlayOp[] = [];
+  // Defer all deletions until after new targets are created and references (`setCardOverride`, `setFinal`) are updated
+  // so `applyOverlay` never sees transient `INVALID_REFERENCE` conflicts during tier downgrades or migrations.
+  const removeSlotOps: TemplateOverlayOp[] = [];
+  const removePoolOps: TemplateOverlayOp[] = [];
+  const removeRegionGroupOps: TemplateOverlayOp[] = [];
+  const removeCardOps: TemplateOverlayOp[] = [];
 
   // 1. Slots
   const baseSlots = new Map(baseBody.slots.map((s) => [s.id, s]));
   const targetSlots = new Map(targetBody.slots.map((s) => [s.id, s]));
   for (const slot of baseBody.slots) {
     if (!targetSlots.has(slot.id)) {
-      ops.push({ op: 'removeSlot', slotId: slot.id });
+      removeSlotOps.push({ op: 'removeSlot', slotId: slot.id });
     }
   }
   for (const slot of targetBody.slots) {
@@ -1700,31 +1710,35 @@ export function computeOverlayFromBodies(baseBody: TemplateBody, targetBody: Tem
   const targetPools = new Map(targetPoolsList.map((p) => [p.id, p]));
   for (const pool of basePoolsList) {
     if (!targetPools.has(pool.id)) {
-      ops.push({ op: 'removePool', poolId: pool.id });
+      removePoolOps.push({ op: 'removePool', poolId: pool.id });
     }
   }
   for (const pool of targetPoolsList) {
     const prev = basePools.get(pool.id);
     if (!prev) {
-      ops.push({ op: 'addPool', pool: structuredClone(pool) });
-    } else if (!overlayDeepEqual(prev, pool)) {
+      ops.push({ op: 'addPool', pool: normalizeNodePool(structuredClone(pool)) });
+    } else if (!overlayDeepEqual(normalizeNodePool(prev), normalizeNodePool(pool))) {
+      const prevNorm = normalizeNodePool(prev);
+      const nextNorm = normalizeNodePool(pool);
       ops.push({
         op: 'updatePool',
         poolId: pool.id,
         patch: {
-          ...(pool.name !== prev.name ? { name: pool.name } : {}),
-          ...(pool.icon !== prev.icon ? { icon: pool.icon ?? null } : {}),
-          ...(!overlayDeepEqual(pool.sources, prev.sources) ? { sources: pool.sources } : {}),
-          ...(pool.include !== prev.include ? { include: pool.include ?? null } : {}),
-          ...(pool.exclude !== prev.exclude ? { exclude: pool.exclude ?? null } : {}),
-          ...(pool.region !== prev.region ? { region: pool.region ?? null } : {}),
-          ...(pool.kind !== prev.kind ? { kind: pool.kind } : {}),
-          ...(pool.type !== prev.type ? { type: pool.type } : {}),
-          ...(!overlayDeepEqual(pool.members, prev.members)
-            ? { members: pool.members ? [...pool.members] : null }
+          ...(nextNorm.name !== prevNorm.name ? { name: nextNorm.name } : {}),
+          ...(nextNorm.icon !== prevNorm.icon ? { icon: nextNorm.icon ?? null } : {}),
+          ...(!overlayDeepEqual(nextNorm.sources, prevNorm.sources) ? { sources: nextNorm.sources } : {}),
+          ...(nextNorm.include !== prevNorm.include ? { include: nextNorm.include ?? null } : {}),
+          ...(nextNorm.exclude !== prevNorm.exclude ? { exclude: nextNorm.exclude ?? null } : {}),
+          ...(nextNorm.region !== prevNorm.region ? { region: nextNorm.region ?? null } : {}),
+          ...(nextNorm.kind !== prevNorm.kind ? { kind: nextNorm.kind } : {}),
+          ...(nextNorm.type !== prevNorm.type ? { type: nextNorm.type } : {}),
+          ...(!overlayDeepEqual(nextNorm.members, prevNorm.members)
+            ? { members: nextNorm.members ? [...nextNorm.members] : null }
             : {}),
-          ...(!overlayDeepEqual(pool.test, prev.test) ? { test: pool.test ? structuredClone(pool.test) : null } : {}),
-          ...(pool.hidden !== prev.hidden ? { hidden: pool.hidden } : {}),
+          ...(!overlayDeepEqual(nextNorm.test, prevNorm.test)
+            ? { test: nextNorm.test ? structuredClone(nextNorm.test) : null }
+            : {}),
+          ...(nextNorm.hidden !== prevNorm.hidden ? { hidden: nextNorm.hidden ?? true } : {}),
         },
       });
     }
@@ -1737,8 +1751,8 @@ export function computeOverlayFromBodies(baseBody: TemplateBody, targetBody: Tem
     const baseRegions = new Map(baseRegionsList.map((r) => [r.id, r]));
     const targetRegions = new Map(targetRegionsList.map((r) => [r.id, r]));
     for (const rg of baseRegionsList) {
-      if (!targetRegions.has(rg.id) && basePools.has(rg.id) === false) {
-        ops.push({ op: 'removeRegionGroup', regionGroupId: rg.id });
+      if (!targetRegions.has(rg.id) && !basePools.has(rg.id) && !targetPools.has(rg.id)) {
+        removeRegionGroupOps.push({ op: 'removeRegionGroup', regionGroupId: rg.id });
       }
     }
     for (const rg of targetRegionsList) {
@@ -1771,9 +1785,7 @@ export function computeOverlayFromBodies(baseBody: TemplateBody, targetBody: Tem
   const simCardIds = baseBody.cards.map((c) => c.cardId);
   for (const card of baseBody.cards) {
     if (!targetCardMap.has(card.cardId)) {
-      ops.push({ op: 'removeCard', cardId: card.cardId });
-      const idx = simCardIds.indexOf(card.cardId);
-      if (idx !== -1) simCardIds.splice(idx, 1);
+      removeCardOps.push({ op: 'removeCard', cardId: card.cardId });
     }
   }
 
@@ -1934,6 +1946,9 @@ export function computeOverlayFromBodies(baseBody: TemplateBody, targetBody: Tem
       subscriptionPreviews: targetBody.subscriptionPreviews ? structuredClone(targetBody.subscriptionPreviews) : null,
     });
   }
+
+  // 10. Remove unused objects last (cards -> regionGroups -> pools -> slots)
+  ops.push(...removeCardOps, ...removeRegionGroupOps, ...removePoolOps, ...removeSlotOps);
 
   return ops;
 }

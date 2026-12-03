@@ -601,4 +601,134 @@ describe('B3 domain simple-view mapping and patching', () => {
     expect(replayed.resolved.wizardMeta?.subscriptionPreviews?.['slot-main']?.nodeCount).toBe(3);
     expect(areTemplateBodiesSemanticallyEqual(replayed.resolved, targetBody)).toBe(true);
   });
+
+  it('replays advanced -> pro upgrade after enabling SG pool via overlay without pool/regionGroup diffs', () => {
+    const standardStarter = buildStarterTemplate('recommended');
+    const cardMap = buildCardMap();
+    const built = buildQuickCreateTemplateBody({
+      standardBaseBody: standardStarter.baseBody,
+      builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
+      complexity: 'advanced',
+      scenarios: getDefaultWizardScenarios(),
+      rulesets: [],
+      groupMode: 'region',
+      hasSubscription: true,
+      detectedRegions: ['HK', 'JP', 'US'],
+      previewSummary: {
+        nodeCount: 6,
+        regions: { JP: 3, HK: 2, US: 1 },
+        status: 'ok',
+        checkedAt: '2026-12-03T00:00:00.000Z',
+        sampleNames: ['🇯🇵 日本 01', '🇯🇵 东京 IEPL', '🇯🇵 大阪 家宽', '🇭🇰 香港 01', '🇭🇰 香港 02', '🇺🇸 美国 01'],
+      },
+    });
+
+    // Simulate prepareTemplatePoolsForSave stripping legacy regionGroups on baseBody
+    const baseBody: TemplateBody = structuredClone(built.body);
+    delete baseBody.regionGroups;
+
+    // Simulate enabling SG region pool via overlay (keeping baseBody pure)
+    const initialOverlay = [
+      {
+        op: 'addPool' as const,
+        pool: {
+          id: 'region-sg',
+          name: '🇸🇬 新加坡节点',
+          icon: '🇸🇬',
+          sources: ['slot-main'],
+          region: 'SG',
+          kind: 'region' as const,
+          type: 'url-test' as const,
+          test: { url: 'https://www.gstatic.com/generate_204', interval: 300, tolerance: 50 },
+          hidden: false,
+        },
+      },
+    ];
+    const previousResolved = applyOverlay(baseBody, initialOverlay).resolved;
+    expect(previousResolved.pools?.some((p) => p.id === 'region-sg')).toBe(true);
+
+    // Upgrade to pro
+    const patched = applySimpleTemplatePatch({
+      currentBody: previousResolved,
+      cardMap,
+      builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
+      rulesetMap: new Map(),
+      patch: { complexity: 'pro' },
+      hasSubscription: true,
+      detectedRegions: ['JP', 'HK', 'US'],
+    });
+
+    expect(patched.body.regionGroups).toBeUndefined();
+    const deltaOps = computeOverlayFromBodies(previousResolved, patched.body);
+    const nextOverlay = [...initialOverlay, ...deltaOps];
+    const replayed = applyOverlay(baseBody, nextOverlay);
+
+    expect(replayed.conflicts).toEqual([]);
+    expect(areTemplateBodiesSemanticallyEqual(replayed.resolved, patched.body)).toBe(true);
+    expect(replayed.resolved.complexity).toBe('pro');
+    expect(replayed.resolved.regionGroups).toBeUndefined();
+    expect(replayed.resolved.pools?.map((p) => p.id)).toEqual(
+      expect.arrayContaining([
+        'pool-all-auto',
+        'region-hk',
+        'region-jp',
+        'region-us',
+        'pool-provider-slot-main',
+        'pool-trait-low-rate',
+        'pool-trait-residential',
+        'pool-trait-dedicated',
+        'pool-trait-gaming',
+        'pool-stability-fallback',
+      ]),
+    );
+    expect(replayed.resolved.pools?.some((p) => p.id === 'region-sg')).toBe(false);
+
+    // Pro -> add custom pool & disable sniffer -> downgrade to simple without INVALID_REFERENCE conflicts
+    const proWithCustom = structuredClone(replayed.resolved);
+    proWithCustom.pools = [
+      ...(proWithCustom.pools ?? []),
+      {
+        id: 'pool-custom-jp-opt',
+        name: '🏷 日本优选',
+        icon: '🏷',
+        sources: ['slot-main'],
+        include: '日本|东京|大阪',
+        kind: 'trait' as const,
+        type: 'url-test' as const,
+        hidden: false,
+      },
+    ];
+    proWithCustom.modules = proWithCustom.modules.map((m) => (m.id === 'sniffer' ? { ...m, enabled: false } : m));
+    const proOverlay = [...nextOverlay, ...computeOverlayFromBodies(replayed.resolved, proWithCustom)];
+
+    const downgraded = applySimpleTemplatePatch({
+      currentBody: proWithCustom,
+      cardMap,
+      builtinCards: BUILTIN_CARDS,
+      builtinPools: BUILTIN_STATIC_POOLS,
+      rulesetMap: new Map(),
+      patch: { complexity: 'simple' },
+      hasSubscription: true,
+      detectedRegions: ['JP', 'HK', 'US'],
+    });
+
+    const downgradeDelta = computeOverlayFromBodies(proWithCustom, downgraded.body);
+    const firstRemovePoolIdx = downgradeDelta.findIndex((op) => op.op === 'removePool');
+    const lastSetCardOverrideIdx = downgradeDelta.reduce(
+      (last, op, idx) => (op.op === 'setCardOverride' ? idx : last),
+      -1,
+    );
+    if (firstRemovePoolIdx !== -1 && lastSetCardOverrideIdx !== -1) {
+      expect(lastSetCardOverrideIdx).toBeLessThan(firstRemovePoolIdx);
+    }
+
+    const downgradedReplay = applyOverlay(baseBody, [...proOverlay, ...downgradeDelta]);
+    expect(downgradedReplay.conflicts).toEqual([]);
+    expect(areTemplateBodiesSemanticallyEqual(downgradedReplay.resolved, downgraded.body)).toBe(true);
+    expect(downgradedReplay.resolved.complexity).toBe('simple');
+    expect(downgradedReplay.resolved.pools?.find((p) => p.id === 'pool-custom-jp-opt')?.hidden).toBe(true);
+    expect(downgradedReplay.resolved.modules.find((m) => m.id === 'sniffer')?.enabled).toBe(false);
+  });
 });
