@@ -28,15 +28,60 @@ import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
 import { ProYamlEditor } from './ProYamlEditor';
-import {
-  analyzeProConfig,
-  findBlockAtLine,
-  type ProAnalysis,
-  type ProBlockItem,
-  type ProBlockKind,
-  type ProIssue,
-} from './pro-editor-model';
+import type * as ProEditorModelModule from './pro-editor-model';
+import type { ProAnalysis, ProBlockItem, ProBlockKind, ProIssue, ProSection } from './pro-editor-model';
 import type { ProTestHighlight } from '../../../../domain/templates/route-sim';
+
+const EMPTY_PRO_ANALYSIS: ProAnalysis = {
+  ok: true,
+  empty: true,
+  syntaxErrors: [],
+  sections: [],
+  blocks: [],
+  issues: [],
+  counts: { sources: 0, pools: 0, groups: 0, modules: 0, rulesets: 0, preserved: 0 },
+  structure: {
+    rules: [],
+    groups: [],
+    pools: [],
+    slots: [],
+    ruleProviders: [],
+    staticProxyCount: 0,
+    dns: {
+      present: false,
+      enabled: true,
+      enhancedMode: null,
+      nameserver: [],
+      nameserverPolicy: [],
+      fakeIpFilter: [],
+      proxyServerNameserver: [],
+      respectRules: false,
+    },
+  },
+};
+
+function findBlockAtLine(analysis: Pick<ProAnalysis, 'sections' | 'blocks'>, line: number): ProBlockItem | null {
+  let section: ProSection | null = null;
+  for (const s of analysis.sections) {
+    if (s.line <= line && line <= s.endLine && (!section || s.line > section.line)) {
+      section = s;
+    }
+  }
+  if (!section) return null;
+  let active: ProBlockItem | null = null;
+  for (const block of analysis.blocks) {
+    if (block.line < section.line || block.line > section.endLine) continue;
+    if (block.line > line) continue;
+    if (!active || block.line >= active.line) active = block;
+  }
+  return active;
+}
+
+let proModelPromise: Promise<typeof ProEditorModelModule> | null = null;
+function loadProModel() {
+  proModelPromise ??= import('./pro-editor-model');
+  return proModelPromise;
+}
 
 /**
  * B4-W9a two-pane professional editor (design §5.0, first step).
@@ -115,7 +160,7 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
   const [text, setText] = useState('');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
-  const [analysis, setAnalysis] = useState<ProAnalysis>(() => analyzeProConfig(''));
+  const [analysis, setAnalysis] = useState<ProAnalysis>(EMPTY_PRO_ANALYSIS);
   const [lastGood, setLastGood] = useState<ProAnalysis | null>(null);
   // B4-W9d: while the YAML is broken the drawer still shows the last parseable text, read-only.
   const [lastGoodText, setLastGoodText] = useState('');
@@ -132,17 +177,33 @@ export function TemplateProEditor({ initialTemplateId }: TemplateProEditorProps)
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
 
+  // Preload the YAML/lint analysis chunk in the background once the editor mounts.
+  useEffect(() => {
+    void loadProModel();
+  }, []);
+
   // Debounced parse: 300 ms after the last keystroke (design §5.0).
   useEffect(() => {
+    let cancelled = false;
     const timer = window.setTimeout(() => {
-      const next = analyzeProConfig(text);
-      setAnalysis(next);
-      if (next.ok && !next.empty) {
-        setLastGood(next);
-        setLastGoodText(text);
+      if (!text.trim()) {
+        setAnalysis(EMPTY_PRO_ANALYSIS);
+        return;
       }
+      void loadProModel().then(({ analyzeProConfig }) => {
+        if (cancelled) return;
+        const next = analyzeProConfig(text);
+        setAnalysis(next);
+        if (next.ok && !next.empty) {
+          setLastGood(next);
+          setLastGoodText(text);
+        }
+      });
     }, ANALYZE_DELAY_MS);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [text]);
 
   const stale = !analysis.ok && lastGood !== null;

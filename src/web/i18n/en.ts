@@ -1135,6 +1135,15 @@ export const en: Messages = {
   'publications.slotRemovedToast': 'Node slot binding removed',
   'publications.slotFetchedNodes': 'Fetched nodes',
   'publications.slotUrlRequired': 'Enter a valid HTTP(S) subscription URL',
+  'publications.slotProbeBtn': 'Test Fetch',
+  'publications.slotProbing': 'Testing…',
+  'publications.slotProbeSuccess': 'Probe passed: {count} nodes found',
+  'publications.slotProbeRegions': 'Regions: {regions}',
+  'publications.slotProbeHtmlError':
+    'This URL returned an HTML web page instead of proxy nodes. Please provide a valid subscription URL.',
+  'publications.slotProbeNoNodesError':
+    'No valid proxy nodes were found at this URL. Please provide a valid Clash / V2Ray subscription URL.',
+  'publications.slotVerifyBeforeSave': 'Verify subscription online before saving',
   'publications.linksTitle': 'Valid Subscription Links',
   'publications.linksDesc': 'Only links active under the current access policy are shown',
   'publications.linksDisabledHint': 'This publication is disabled; no subscription links are active.',

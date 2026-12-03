@@ -1,7 +1,8 @@
 import { useMutation } from '@tanstack/react-query';
-import { KeyRound, Lock, RefreshCw, Server, ShieldAlert, Trash2 } from 'lucide-react';
+import { CheckCircle2, KeyRound, Lock, RefreshCw, Server, ShieldAlert, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { MaskedNodeBinding } from '../../../application/publications';
+import type { ProbeSubscriptionUrlResult } from '../../../application/publications/nodes';
 import type { PublicationWithLinks } from '../../../server/routes/publications';
 import type { NodeSlot } from '../../../shared/schemas/template';
 import { formatByteSize, remainingDays, usagePercent, usedBytes } from '../../../domain/nodes/subscription-usage';
@@ -39,13 +40,40 @@ function NodeSlotCard({
   const [urlInput, setUrlInput] = useState('');
   const [uaInput, setUaInput] = useState(binding?.userAgent ?? '');
   const [urlError, setUrlError] = useState<string | null>(null);
+  const [verifyBeforeSave, setVerifyBeforeSave] = useState(false);
+  const [probeSummary, setProbeSummary] = useState<{
+    nodeCount: number;
+    regions: Array<[string, number]>;
+    format: string;
+  } | null>(null);
+  const [probeError, setProbeError] = useState<string | null>(null);
   const [fetchedNames, setFetchedNames] = useState<string[] | null>(null);
 
   const isPublic = publication.access === 'public';
   const bindDisabled = readOnly || isPublic;
 
+  const validateUrlInput = (): string | null => {
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      setUrlError(t('publications.slotUrlRequired'));
+      return null;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        setUrlError(t('publications.slotUrlRequired'));
+        return null;
+      }
+    } catch {
+      setUrlError(t('publications.slotUrlRequired'));
+      return null;
+    }
+    setUrlError(null);
+    return trimmed;
+  };
+
   const upsertMutation = useMutation({
-    mutationFn: async (payload: { subscriptionUrl: string; userAgent?: string | null }) =>
+    mutationFn: async (payload: { subscriptionUrl: string; userAgent?: string | null; verify?: boolean }) =>
       readApiJson<{ binding: MaskedNodeBinding }>(
         await api.api.publications[':id'].slots[':slotId'].$put({
           param: { id: publication.id, slotId: slot.id },
@@ -56,12 +84,47 @@ function NodeSlotCard({
       // Immediately scrub plaintext subscription URL from client state / DOM
       setUrlInput('');
       setUrlError(null);
+      setProbeSummary(null);
+      setProbeError(null);
       setReplacing(false);
       await onChanged();
       notify({ title: t('publications.slotBoundToast'), variant: 'success' });
     },
     onError: (error) => {
-      notify({ title: formatApiError(error, locale), variant: 'danger' });
+      const message = formatApiError(error, locale);
+      setUrlError(message);
+      notify({ title: message, variant: 'danger' });
+    },
+  });
+
+  const probeMutation = useMutation({
+    mutationFn: async (payload: { subscriptionUrl: string; userAgent?: string | null }) =>
+      readApiJson<ProbeSubscriptionUrlResult>(
+        await api.api.publications['probe-subscription'].$post({
+          json: payload,
+        }),
+      ),
+    onSuccess: (data) => {
+      if (!data.ok) {
+        setProbeSummary(null);
+        const fallback =
+          data.reason === 'html_page' ? t('publications.slotProbeHtmlError') : t('publications.slotProbeNoNodesError');
+        setProbeError(locale === 'en' ? fallback : data.message || fallback);
+        return;
+      }
+      setProbeError(null);
+      const regions = Object.entries(data.regions)
+        .filter(([, names]) => Array.isArray(names) && names.length > 0)
+        .map(([region, names]): [string, number] => [region, names.length]);
+      setProbeSummary({
+        nodeCount: data.nodeCount,
+        regions,
+        format: data.format,
+      });
+    },
+    onError: (error) => {
+      setProbeSummary(null);
+      setProbeError(formatApiError(error, locale));
     },
   });
 
@@ -103,23 +166,21 @@ function NodeSlotCard({
 
   const handleSave = (event: React.FormEvent) => {
     event.preventDefault();
-    const trimmed = urlInput.trim();
-    if (!trimmed) {
-      setUrlError(t('publications.slotUrlRequired'));
-      return;
-    }
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        setUrlError(t('publications.slotUrlRequired'));
-        return;
-      }
-    } catch {
-      setUrlError(t('publications.slotUrlRequired'));
-      return;
-    }
-    setUrlError(null);
+    const trimmed = validateUrlInput();
+    if (!trimmed) return;
     upsertMutation.mutate({
+      subscriptionUrl: trimmed,
+      userAgent: uaInput.trim() || null,
+      verify: verifyBeforeSave,
+    });
+  };
+
+  const handleProbe = () => {
+    setProbeSummary(null);
+    setProbeError(null);
+    const trimmed = validateUrlInput();
+    if (!trimmed) return;
+    probeMutation.mutate({
       subscriptionUrl: trimmed,
       userAgent: uaInput.trim() || null,
     });
@@ -279,11 +340,13 @@ function NodeSlotCard({
               type="password"
               autoComplete="new-password"
               data-testid={`node-slot-url-${slot.id}`}
-              disabled={bindDisabled || upsertMutation.isPending}
+              disabled={bindDisabled || upsertMutation.isPending || probeMutation.isPending}
               value={urlInput}
               onChange={(event) => {
                 setUrlInput(event.target.value);
                 if (urlError) setUrlError(null);
+                if (probeSummary) setProbeSummary(null);
+                if (probeError) setProbeError(null);
               }}
               placeholder={t('publications.slotUrlPlaceholder')}
             />
@@ -301,18 +364,45 @@ function NodeSlotCard({
             <Input
               id={`slot-ua-${slot.id}`}
               data-testid={`node-slot-ua-${slot.id}`}
-              disabled={bindDisabled || upsertMutation.isPending}
+              disabled={bindDisabled || upsertMutation.isPending || probeMutation.isPending}
               value={uaInput}
-              onChange={(event) => setUaInput(event.target.value)}
+              onChange={(event) => {
+                setUaInput(event.target.value);
+                if (probeSummary) setProbeSummary(null);
+                if (probeError) setProbeError(null);
+              }}
               placeholder={t('publications.slotUaPlaceholder')}
             />
           </div>
 
+          <label className="flex items-center gap-2 text-xs text-text-muted">
+            <input
+              type="checkbox"
+              checked={verifyBeforeSave}
+              disabled={bindDisabled || upsertMutation.isPending || probeMutation.isPending}
+              data-testid={`node-slot-verify-${slot.id}`}
+              onChange={(event) => setVerifyBeforeSave(event.target.checked)}
+              className="h-3.5 w-3.5 rounded border-border accent-primary"
+            />
+            <span>{t('publications.slotVerifyBeforeSave')}</span>
+          </label>
+
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={bindDisabled || probeMutation.isPending || upsertMutation.isPending}
+              data-testid="slot-probe-btn"
+              onClick={handleProbe}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${probeMutation.isPending ? 'animate-spin' : ''}`} />
+              <span>{probeMutation.isPending ? t('publications.slotProbing') : t('publications.slotProbeBtn')}</span>
+            </Button>
             <Button
               type="submit"
               size="sm"
-              disabled={bindDisabled || upsertMutation.isPending}
+              disabled={bindDisabled || upsertMutation.isPending || probeMutation.isPending}
               data-testid={`node-slot-save-${slot.id}`}
             >
               <Lock className="h-3.5 w-3.5" />
@@ -326,6 +416,8 @@ function NodeSlotCard({
                 onClick={() => {
                   setUrlInput('');
                   setUrlError(null);
+                  setProbeSummary(null);
+                  setProbeError(null);
                   setReplacing(false);
                 }}
               >
@@ -333,6 +425,37 @@ function NodeSlotCard({
               </Button>
             ) : null}
           </div>
+
+          {probeSummary ? (
+            <div
+              data-testid="slot-probe-success"
+              className="flex flex-col gap-1 rounded-[var(--radius-sm)] border border-success/40 bg-success/10 p-2.5 text-xs text-text"
+            >
+              <div className="flex items-center gap-1.5 font-medium text-success">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>{t('publications.slotProbeSuccess').replace('{count}', String(probeSummary.nodeCount))}</span>
+              </div>
+              {probeSummary.regions.length > 0 ? (
+                <div className="text-[11px] text-text-muted">
+                  {t('publications.slotProbeRegions').replace(
+                    '{regions}',
+                    probeSummary.regions.map(([region, count]) => `${region} (${count})`).join(' · '),
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {probeError ? (
+            <div
+              data-testid="slot-probe-error"
+              role="alert"
+              className="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-danger/40 bg-danger/10 p-2.5 text-xs text-danger"
+            >
+              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{probeError}</span>
+            </div>
+          ) : null}
         </form>
       ) : null}
     </div>

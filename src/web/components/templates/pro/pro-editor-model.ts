@@ -1,5 +1,5 @@
 import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
-import { importMihomoYaml } from '../../../../domain/templates/importers';
+import { importMihomoYaml } from '../../../../domain/templates/importers/mihomo-yaml';
 import { lintTemplate, type LintCode, type LintIssue, type LintSeverity } from '../../../../domain/templates/lint';
 import { ENHANCEMENT_MODULE_METADATA } from '../../../../domain/templates/modules/metadata';
 import type { AppCard } from '../../../../shared/schemas/card';
