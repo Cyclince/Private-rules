@@ -26,6 +26,7 @@ import type { Env } from '../../types';
 import { loadEffectiveBuiltinModules } from '../builtin-edits';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
+import { mergeGeositeInlineReportItems } from '../remote-rulesets';
 import { isRulesetAuthorizedForAccess, now } from '../rulesets';
 import { normalizeTemplateSnapshotBody } from '../snapshots';
 import {
@@ -34,6 +35,7 @@ import {
   doesRemoteSourceMatchUrl,
   loadCachedIconPackEntries,
   loadTemplateRulesetContext,
+  prepareGeositeInlineRules,
   SUPPORTED_COMPILER_CLIENTS,
 } from '../templates';
 import {
@@ -986,8 +988,14 @@ export async function compilePublicationDelivery(
     client: delivery.client,
     moduleRegistry: effectiveModules,
   });
+  // Identical prep path as the admin preview, so a publication never depends on a manual
+  // "规则" page sync to produce the inline GeoSite body for local-first clients.
+  const geositeDiagnostics = await prepareGeositeInlineRules(env, rulesetCtx, {
+    client: delivery.client,
+    githubMirrorUrl: settings.githubMirrorUrl || '',
+  });
 
-  return compileTemplate(delivery.client, {
+  const compiled = compileTemplate(delivery.client, {
     body: delivery.resolvedBody,
     cards,
     templateName: delivery.template.name,
@@ -1005,4 +1013,6 @@ export async function compilePublicationDelivery(
     experimentalFullConfig: delivery.publication.experimentalFullConfig,
     moduleRegistry: effectiveModules,
   });
+  mergeGeositeInlineReportItems(compiled.report.items, geositeDiagnostics);
+  return compiled;
 }

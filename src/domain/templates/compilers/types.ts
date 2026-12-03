@@ -152,6 +152,14 @@ export type CompileTemplateInput = {
   deniedRulesetIds?: ReadonlySet<string>;
   /** Optional set of referenced GeoSite names whose cached source is denied by publication access policy. */
   deniedGeositeNames?: ReadonlySet<string>;
+  /**
+   * Optional set of referenced GeoSite names whose local body is *authoritatively* empty: the local
+   * ruleset / source is disabled, every rule of it was disabled by the user, or the local sync
+   * produced a zero-rule body. Compilers must not emit any remote reference (nor an inline
+   * placeholder pointing at the upstream body) for these names — the client would otherwise
+   * re-introduce rules the local library deliberately dropped (C2b4a-E).
+   */
+  authoritativeEmptyGeositeNames?: ReadonlySet<string>;
   /** Optional set of referenced remote/catalog URLs whose cached source is denied by publication access policy. */
   deniedRemoteUrls?: ReadonlySet<string>;
   /** Optional inline rule payloads keyed by planned provider ID (e.g. for `type: inline` rule-providers). */

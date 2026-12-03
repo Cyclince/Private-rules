@@ -7,6 +7,7 @@ import {
 import {
   createRepositories,
   TEMPLATE_VERSION_RETENTION,
+  type RuleSetRow,
   type TemplateVersionRecord,
   type TemplateVersionSummary,
 } from '../../data/repositories';
@@ -64,11 +65,23 @@ import type {
   TemplateRecord,
 } from '../../shared/schemas/template';
 import type { Env } from '../../types';
-import type { DomainRule } from '../../types/domain-rules';
+import type { DomainRule, RuleSource } from '../../types/domain-rules';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
 import { prepareTemplatePoolsForSave } from '../pools';
-import { isRulesetAuthorizedForAccess, loadAuthorizedRulesetRules, now, type RulesetContentAccess } from '../rulesets';
+import {
+  loadMissingGeositeInlineRules,
+  mergeGeositeInlineReportItems,
+  needsInlineGeositeBody,
+  type GeositeInlineDiagnostic,
+} from '../remote-rulesets';
+import {
+  isRulesetAuthorizedForAccess,
+  loadAuthorizedRulesetRules,
+  now,
+  type AuthorizedRulesetLoadResult,
+  type RulesetContentAccess,
+} from '../rulesets';
 import { recordSnapshot } from '../snapshots';
 import {
   assertTemplateExpectedUpdatedAt,
@@ -150,6 +163,17 @@ export type TemplateRulesetRuntimeContext = {
   remoteRules: Map<string, ProbeRuleEntry[]>;
   deniedGeositeNames: Set<string>;
   deniedRemoteUrls: Set<string>;
+  /** Every GeoSite name the resolved body references, lowercased and sorted. */
+  referencedGeositeNames?: string[];
+  /** Referenced names that have a local source record but no usable local rules. */
+  localEmptyGeositeNames?: Set<string>;
+  /**
+   * Referenced names whose local body is *authoritatively* empty: the local ruleset or GeoSite
+   * source is disabled, the user disabled every rule of it, or a finished local sync already
+   * produced a zero-rule body. These names are terminal for the inline prep — the public upstream
+   * body must never resurrect rules the local library deliberately dropped (C2b4a-E).
+   */
+  localAuthoritativeEmptyGeositeNames?: Set<string>;
 };
 
 export function buildRulesetCompileInputs(ctx: TemplateRulesetRuntimeContext) {
@@ -163,6 +187,7 @@ export function buildRulesetCompileInputs(ctx: TemplateRulesetRuntimeContext) {
     deniedRulesetIds: ctx.deniedRulesetIds,
     deniedGeositeNames: ctx.deniedGeositeNames,
     deniedRemoteUrls: ctx.deniedRemoteUrls,
+    authoritativeEmptyGeositeNames: ctx.localAuthoritativeEmptyGeositeNames,
   };
 }
 
@@ -378,6 +403,8 @@ export async function loadTemplateRulesetContext(
   const remoteRules = new Map<string, ProbeRuleEntry[]>();
   const deniedGeositeNames = new Set<string>();
   const deniedRemoteUrls = new Set<string>();
+  const localEmptyGeositeNames = new Set<string>();
+  const localAuthoritativeEmptyGeositeNames = new Set<string>();
 
   for (const ruleSetId of refs.rulesetIds) {
     const row = (await repos.rulesets.findById(ruleSetId)) ?? (await repos.rulesets.findBySlug(ruleSetId));
@@ -422,14 +449,18 @@ export async function loadTemplateRulesetContext(
 
     const resolveAuthorizedSourceEntries = async (
       matchingSources: typeof allSources,
-    ): Promise<{ entries?: ProbeRuleEntry[]; hasDeniedWithRules: boolean }> => {
+    ): Promise<{ entries?: ProbeRuleEntry[]; hasDeniedWithRules: boolean; hasDeniedSource: boolean }> => {
       const ordered = [...matchingSources].sort((a, b) => (b.lastSyncedAt ?? '').localeCompare(a.lastSyncedAt ?? ''));
       let hasDeniedWithRules = false;
+      let hasDeniedSource = false;
       for (const source of ordered) {
         if (!source.enabled) continue;
         const catRow = rulesetById.get(source.categoryId);
         if (!catRow || catRow.enabled === 0) continue;
         if (!isRulesetAuthorizedForAccess(catRow, access)) {
+          // An unauthorized source blocks the name even when it currently carries zero rules: the
+          // public upstream body must never be used to work around a private/denied local source.
+          hasDeniedSource = true;
           const rulesInCat = await loadCategoryRules(catRow.id);
           if (rulesInCat.some((rule) => rule.enabled && rule.sourceId === source.id) || (source.lastCount ?? 0) > 0) {
             hasDeniedWithRules = true;
@@ -439,10 +470,45 @@ export async function loadTemplateRulesetContext(
         const rulesInCat = await loadCategoryRules(catRow.id);
         const active = rulesInCat.filter((rule) => rule.enabled && rule.sourceId === source.id);
         if (active.length > 0) {
-          return { entries: toProbeRuleEntries(active), hasDeniedWithRules };
+          return { entries: toProbeRuleEntries(active), hasDeniedWithRules, hasDeniedSource };
         }
       }
-      return { hasDeniedWithRules };
+      return { hasDeniedWithRules, hasDeniedSource };
+    };
+
+    /**
+     * Whether the local library already holds an *authoritative* verdict for a GeoSite name: rows
+     * exist and were disabled by the user (ruleset or source disabled, or every rule of the source
+     * disabled), or a finished local sync stored a zero-rule body. A name that was never synced is
+     * not authoritative and keeps the upstream fallback for the local-first clients.
+     */
+    const isLocallyAuthoritativeEmpty = async (
+      matchingSources: readonly RuleSource[],
+      fallbackRow: RuleSetRow | undefined,
+      fallbackLoad: AuthorizedRulesetLoadResult | undefined,
+    ): Promise<boolean> => {
+      for (const source of matchingSources) {
+        const catRow = rulesetById.get(source.categoryId);
+        if (!catRow) continue;
+        // Disabled by the operator: the local library owns the name and must not be bypassed.
+        if (!source.enabled || catRow.enabled === 0) return true;
+        // Denied rows are reported separately as an access denial, never as "empty".
+        if (!isRulesetAuthorizedForAccess(catRow, access)) continue;
+        const rulesInCat = await loadCategoryRules(catRow.id);
+        // Rule rows for this source exist but none of them is usable (all disabled).
+        if (rulesInCat.some((rule) => rule.sourceId === source.id)) return true;
+        // A finished sync that produced no rules is the local authoritative body.
+        if (source.lastStatus === 'success') return true;
+      }
+
+      if (!fallbackRow) return false;
+      if (fallbackRow.enabled === 0) return true;
+      if (!isRulesetAuthorizedForAccess(fallbackRow, access)) return false;
+      if (fallbackLoad?.status !== 'ok') return false;
+      // The same-name local ruleset exists but carries no active body: either its rule rows were
+      // all disabled/removed, or every source it owns is disabled or empty.
+      if (fallbackLoad.categoryRules.length > 0) return true;
+      return fallbackLoad.sources.length > 0;
     };
 
     for (const geoName of refs.geositeNames) {
@@ -456,8 +522,10 @@ export async function loadTemplateRulesetContext(
       }
 
       const fallbackRow = rulesetBySlugLower.get(`geosite-${geoName}`);
+      let fallbackLoad: AuthorizedRulesetLoadResult | undefined;
       if (fallbackRow) {
         const loaded = await loadAuthorizedRulesetRules(repos, fallbackRow, access);
+        fallbackLoad = loaded;
         if (loaded.status === 'ok' && loaded.activeRules.length > 0) {
           geositeRules.set(geoName, toProbeRuleEntries(loaded.activeRules));
           continue;
@@ -468,9 +536,23 @@ export async function loadTemplateRulesetContext(
         }
       }
 
-      if (fromSources.hasDeniedWithRules) {
+      if (fromSources.hasDeniedWithRules || fromSources.hasDeniedSource) {
         deniedGeositeNames.add(geoName);
+        continue;
       }
+
+      // A local record the operator disabled, or one the local sync already resolved to zero
+      // rules, is authoritative: the public upstream body must not re-enable it (C2b4a-E). Only a
+      // name the local library never synced may fall back to the upstream MetaCubeX body.
+      const authoritativeEmpty = await isLocallyAuthoritativeEmpty(matchingSources, fallbackRow, fallbackLoad);
+      if (authoritativeEmpty) {
+        localAuthoritativeEmptyGeositeNames.add(geoName);
+        continue;
+      }
+
+      // No usable local body and no local verdict either. Remember it so the inline preparation
+      // can state why it had to fall back to the upstream MetaCubeX body.
+      if (matchingSources.length > 0 || fallbackRow) localEmptyGeositeNames.add(geoName);
     }
 
     for (const remoteUrl of refs.remoteUrls) {
@@ -497,7 +579,71 @@ export async function loadTemplateRulesetContext(
     remoteRules,
     deniedGeositeNames,
     deniedRemoteUrls,
+    referencedGeositeNames: [...refs.geositeNames],
+    localEmptyGeositeNames,
+    localAuthoritativeEmptyGeositeNames,
   };
+}
+
+/**
+ * Lazily materialises the GeoSite bodies that a resolved template references but the local rule
+ * library has not synced yet, so the synchronous compilers can inline real domain rules for the two
+ * local-first rule engines that cannot express `GEOSITE`: Loon and Quantumult X.
+ *
+ * Contract:
+ * - Only names referenced by the resolved body are considered; nothing scans the ruleset list.
+ * - Existing local bodies always win and are never overwritten.
+ * - Denied names never reach the upstream fallback: a denied local source must not be silently
+ *   replaced with the public body, even when it currently carries zero rules. A denied name is still
+ *   reported as an `error` so the delivery gate answers 403 instead of a 200 that lost the rules.
+ * - Locally authoritative empty/disabled names never reach the upstream fallback either: when the
+ *   ruleset or source is disabled, every rule of it was disabled, or the local sync already
+ *   produced a zero-rule body, the local verdict wins and nothing is fetched (C2b4a-E).
+ * - Extra fetching is scoped to Loon / Quantumult X. Clients with native `GEOSITE` (mihomo / Stash /
+ *   sing-box) and clients that do not consume an inline block (Surge / Shadowrocket) never trigger a
+ *   fetch, and an unknown client never does either.
+ * - Diagnostics are returned for the compiled report; a body that cannot be produced stays absent so
+ *   the compilers keep emitting their explicit unavailability diagnosis instead of a bare comment.
+ */
+export async function prepareGeositeInlineRules(
+  env: Env,
+  ctx: TemplateRulesetRuntimeContext,
+  options: { client?: TemplateClientId; githubMirrorUrl?: string } = {},
+): Promise<GeositeInlineDiagnostic[]> {
+  if (!needsInlineGeositeBody(options.client)) return [];
+
+  // A denied local source is a permission verdict, not an empty source: it is kept out of the
+  // upstream fetch list (a denial must never be turned back into public rules) but it still has to
+  // be reported as `error`, otherwise the delivery gate cannot tell a forbidden body from a normal
+  // 200 that silently lost the rules (C2b4a-P).
+  const denied: string[] = [];
+  const missing = (ctx.referencedGeositeNames ?? []).filter((name) => {
+    if (ctx.deniedGeositeNames.has(name)) {
+      denied.push(name);
+      return false;
+    }
+    const cached = ctx.geositeRules.get(name);
+    return !cached || cached.length === 0;
+  });
+  const diagnostics: GeositeInlineDiagnostic[] = denied.map((name) => ({
+    name,
+    code: 'GEOSITE_INLINE_ACCESS_DENIED',
+    severity: 'error',
+    message: 'GeoSite ' + name + ' 的本地来源未授权在当前发布访问模式下输出，已跳过该条目，不回退上游 MetaCubeX 正文。',
+  }));
+  if (missing.length === 0) return diagnostics;
+
+  const prepared = await loadMissingGeositeInlineRules(env, missing, {
+    ...(ctx.localEmptyGeositeNames ? { localEmptyNames: ctx.localEmptyGeositeNames } : {}),
+    ...(ctx.localAuthoritativeEmptyGeositeNames
+      ? { authoritativeEmptyNames: ctx.localAuthoritativeEmptyGeositeNames }
+      : {}),
+    ...(options.githubMirrorUrl === undefined ? {} : { githubMirrorUrl: options.githubMirrorUrl }),
+  });
+  for (const [name, entries] of prepared.rules) {
+    if (entries.length > 0) ctx.geositeRules.set(name, entries);
+  }
+  return [...diagnostics, ...prepared.diagnostics];
 }
 
 /**
@@ -1238,8 +1384,14 @@ export async function previewTemplateById(
     client: options.client,
     moduleRegistry: effectiveModules,
   });
+  // Same prep path as publication delivery: the inline GeoSite bodies are resolved before the
+  // synchronous compile so they land in front of the following cards' rules.
+  const geositeDiagnostics = await prepareGeositeInlineRules(env, rulesetCtx, {
+    client: options.client,
+    githubMirrorUrl: settings.githubMirrorUrl || '',
+  });
 
-  return compileTemplate(options.client, {
+  const compiled = compileTemplate(options.client, {
     body: effectiveBody,
     cards,
     templateName: template.name,
@@ -1254,6 +1406,8 @@ export async function previewTemplateById(
     experimentalFullConfig: options.experimentalFullConfig,
     moduleRegistry: effectiveModules,
   });
+  mergeGeositeInlineReportItems(compiled.report.items, geositeDiagnostics);
+  return compiled;
 }
 
 export {

@@ -2094,14 +2094,40 @@ describe('M4.3b publication backend, Class-A node bindings, delivery cache, and 
       }),
     });
 
-    // Safe default & native mihomo keep 200; full Loon/QX fail 409 & preview reports unavailability errors when uncached
-    expect((await app.request('/p/starter-geo-safe/loon.conf', {}, env)).status).toBe(200);
-    expect((await app.request('/p/starter-geo-full/mihomo.yaml', {}, env)).status).toBe(200);
-    expect((await app.request('/p/starter-geo-full/loon.conf', {}, env)).status).toBe(409);
-    expect((await app.request('/p/starter-geo-full/qx.conf', {}, env)).status).toBe(409);
+    // A missing body on the first upstream failure is a real failure: the safe default must not
+    // compress it into a warning (C2b4a-P), so Loon/QX answer 409 with INLINE_PAYLOAD_UNAVAILABLE
+    // instead of a 200 that silently drops the rules. Native mihomo never fetches and keeps 200.
+    // The failing upstream is simulated through the in-process HOSTED_REMOTE_RULESET_OPTIONS seam,
+    // so the request can never be steered onto a real network route.
+    const offlineEnv = {
+      ...env,
+      HOSTED_REMOTE_RULESET_OPTIONS: {
+        fetchImpl: async () => new Response('upstream unavailable', { status: 502 }),
+        resolveDns: async () => ['93.184.216.34'],
+      },
+    } as Env;
+
+    const safeLoon = await app.request('/p/starter-geo-safe/loon.conf', {}, offlineEnv);
+    expect(safeLoon.status).toBe(409);
+    const safeLoonJson = (await safeLoon.json()) as {
+      ok: boolean;
+      code: string;
+      details?: { items?: Array<{ code: string; severity: string }> };
+    };
+    expect(safeLoonJson.ok).toBe(false);
+    expect(safeLoonJson.code).toBe('CONFLICT');
+    const safeLoonItems = safeLoonJson.details?.items ?? [];
+    expect(safeLoonItems.length).toBeGreaterThan(0);
+    expect(safeLoonItems.every((item) => item.severity === 'error')).toBe(true);
+    expect(safeLoonItems.some((item) => item.code === 'INLINE_PAYLOAD_UNAVAILABLE')).toBe(true);
+
+    expect((await app.request('/p/starter-geo-full/mihomo.yaml', {}, offlineEnv)).status).toBe(200);
+    expect((await app.request('/p/starter-geo-full/loon.conf', {}, offlineEnv)).status).toBe(409);
+    expect((await app.request('/p/starter-geo-full/qx.conf', {}, offlineEnv)).status).toBe(409);
     const starterErrPrev = await adminRequest(
       `/api/templates/${starterTpl.id}/preview?client=loon&experimentalFullConfig=true`,
       { method: 'POST', body: JSON.stringify({}) },
+      offlineEnv,
     );
     const starterErrJson = (await starterErrPrev.json()) as {
       preview: { report: { items: Array<{ code: string; severity: string }> } };

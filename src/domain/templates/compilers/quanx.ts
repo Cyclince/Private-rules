@@ -590,12 +590,14 @@ export function compileQuanx(input: CompileTemplateInput): CompiledConfigResult 
     legacyPriorityCompat ? undefined : input.rulesetRules,
     input.rulesetBehaviors,
     input.inlineRulePayloads,
-    legacyPriorityCompat
-      ? undefined
-      : {
-          geositeRules: input.geositeRules,
-          remoteRules: input.remoteRules,
-        },
+    // A GeoSite matcher has no legacy inline form of its own: the body is always prepared by the
+    // application prep layer, so dropping the cache here can only blank out a body that exists.
+    // The remote/ruleset caches stay gated on the G2 order model, keeping legacy non-GeoSite
+    // priority output byte-identical.
+    {
+      geositeRules: input.geositeRules,
+      remoteRules: legacyPriorityCompat ? undefined : input.remoteRules,
+    },
   );
 
   items.push(...plannerWarningsToItems(plan.warnings));
@@ -936,10 +938,40 @@ export function compileQuanx(input: CompileTemplateInput): CompiledConfigResult 
       const provider = providerById.get(providerId);
       if (!provider) continue;
 
+      // Locally authoritative empty GeoSite (C2b4a-E): the operator disabled the ruleset/source, or
+      // the local sync already produced a zero-rule body. Emitting a remote entry (or an inline
+      // placeholder that points at the hosted GeoSite file) would let the client pull the upstream
+      // MetaCubeX rules back in, so the provider is dropped entirely and the local verdict stands.
+      if (
+        provider.source.kind === 'geosite-hosted' &&
+        input.authoritativeEmptyGeositeNames?.has(provider.source.name) === true
+      ) {
+        items.push({
+          code: 'PARTIAL_GEOSITE_SUPPORT',
+          severity: 'info',
+          message:
+            'GeoSite ' +
+            provider.source.name +
+            ' 的本地来源已被停用或同步为空，已跳过该 filter_remote 条目，不回退上游 MetaCubeX 正文。',
+          location: { cardId: card.cardId, providerId: provider.id },
+        });
+        skippedRules += 1;
+        continue;
+      }
+
       const remoteUrl = getProviderRemoteUrl(provider);
       const payload = inlinePayloads.get(providerId);
 
-      if (binding.inlinedForPriority || provider.inlineForPriority) {
+      // A GeoSite matcher carries no legacy inline form of its own: its body is always prepared by the
+      // application prep layer, so an already-prepared body must be consumed right here, at the matcher's
+      // real position. A legacy same-card GeoSite provider keeps `inlineForPriority === false` (local-first
+      // order model), which used to leave only a remote-URL comment and silently drop every domain rule.
+      // Only a non-empty prepared body takes this branch; the two priority branches above still decide the
+      // priority path first, and everything else (including a GeoSite provider without a body) keeps the
+      // non-GeoSite remote/ruleset legacy behavior below byte-identical.
+      const hasPreparedGeositeBody =
+        provider.source.kind === 'geosite-hosted' && payload !== undefined && payload.length > 0;
+      if (binding.inlinedForPriority || provider.inlineForPriority || hasPreparedGeositeBody) {
         skippedRules += emitPriorityInlinedProviderRules({
           clientLabel: 'Quantumult X',
           cardId: card.cardId,

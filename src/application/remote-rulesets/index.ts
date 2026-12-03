@@ -13,3 +13,16 @@ export {
   type HostedTranslationOptions,
   type IndexedHostedSource,
 } from './hosted-translation';
+export {
+  geositeInlineReportItems,
+  loadMissingGeositeInlineRules,
+  mergeGeositeInlineReportItems,
+  needsInlineGeositeBody,
+  type GeositeInlineDiagnostic,
+  type GeositeInlineDiagnosticCode,
+  type GeositeInlinePrepOptions,
+  type GeositeInlinePrepResult,
+  type GeositeInlineReportCode,
+  type GeositeInlineReportItem,
+  type GeositeInlineSourceLoader,
+} from './geosite-inline';
