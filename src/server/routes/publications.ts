@@ -7,6 +7,7 @@ import {
   fetchNodeSlotNames,
   getPublicationById,
   listPublications,
+  probeSubscriptionUrl,
   updatePublication,
   upsertNodeSlotBinding,
   type PublicationDetail,
@@ -62,6 +63,13 @@ const updatePublicationBodySchema = z.object({
 });
 
 const upsertSlotBindingBodySchema = z.object({
+  subscriptionUrl: z.string().trim().min(1, '请输入订阅地址。').max(4096),
+  userAgent: z.string().max(256).nullish(),
+  /** Opt-in D-02 pre-bind probe: fetch + parse before the URL is encrypted and stored. */
+  verify: z.boolean().optional(),
+});
+
+const probeSubscriptionBodySchema = z.object({
   subscriptionUrl: z.string().trim().min(1, '请输入订阅地址。').max(4096),
   userAgent: z.string().max(256).nullish(),
 });
@@ -164,6 +172,30 @@ export const publicationRoutes = new Hono<AppBindings>()
     ]);
     return json({ deleted: true, publicationId: result.publicationId, slotId: result.slotId });
   })
+  .post(
+    '/api/publications/probe-subscription',
+    requireAuth,
+    rejectTelegramWrite,
+    async (c, next) => {
+      // Subscription URLs are secrets: refuse them on the query string (design §14).
+      const url = new URL(c.req.url);
+      if (url.searchParams.has('subscriptionUrl') || url.searchParams.has('url')) {
+        throw new AppError('VALIDATION_FAILED', '订阅地址禁止通过 URL 参数传递，请使用 JSON 请求体提交。');
+      }
+      await next();
+    },
+    persistentRateLimit('node-probe-subscription', 10),
+    validate('json', probeSubscriptionBodySchema),
+    async (c) => {
+      const body = c.req.valid('json');
+      // Test-fetch only: nothing is persisted and no cache entry is invalidated.
+      const result = await probeSubscriptionUrl(c.env, {
+        subscriptionUrl: body.subscriptionUrl,
+        userAgent: body.userAgent ?? null,
+      });
+      return json(result);
+    },
+  )
   .post(
     '/api/publications/:id/slots/:slotId/fetch-names',
     requireAuth,

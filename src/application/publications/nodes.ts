@@ -31,6 +31,11 @@ import { resolveSessionSecret } from '../../lib/runtime-secrets';
 import { TEMPLATE_CLIENTS } from '../../shared/clients';
 import { AppError } from '../../shared/errors';
 import type { Env } from '../../types';
+import {
+  describeSubscriptionUrlRejection,
+  validateSubscriptionUrl,
+  validateSubscriptionUserAgent,
+} from './subscription-url';
 
 const nodeLogger = createLogger({ component: 'publications:nodes' });
 
@@ -839,4 +844,185 @@ export async function fetchNodeSlotNames(
 
   inFlightFetches.set(previewKey, { kind: 'preview', promise });
   return promise;
+}
+
+/**
+ * Safe, credential-free summary of a subscription URL probe (D-02).
+ * Carries node names / protocol / region tallies only — never a node server,
+ * port, password, UUID, TLS key, or the probed subscription URL itself.
+ */
+export type ProbeSubscriptionUrlSuccess = {
+  ok: true;
+  nodeCount: number;
+  regions: Record<string, string[]>;
+  sampleNames: string[];
+  format: NodeParseReport['format'];
+  fetchedAt: string;
+};
+
+export type ProbeSubscriptionUrlFailure = {
+  ok: false;
+  code: 'NO_VALID_NODES';
+  nodeCount: 0;
+  regions: Record<string, string[]>;
+  sampleNames: string[];
+  reason: 'html_page' | 'no_nodes';
+  message: string;
+};
+
+export type ProbeSubscriptionUrlResult = ProbeSubscriptionUrlSuccess | ProbeSubscriptionUrlFailure;
+
+export type ProbeSubscriptionUrlInput = {
+  subscriptionUrl: string;
+  userAgent?: string | null;
+};
+
+export type ProbeSubscriptionUrlOptions = {
+  /** Fetch timeout in ms (defaults to 15s). */
+  timeoutMs?: number;
+  /** Fetch response byte cap (defaults to 20MB). */
+  maxBytes?: number;
+  /** Maximum subscription entries to parse (defaults to parser default 1000). */
+  maxEntries?: number;
+  /** Injectable clock for deterministic tests (defaults to `Date.now`). */
+  now?: () => number;
+  /** Test seam: injected fetch implementation. Never derived from HTTP request parameters. */
+  fetchImpl?: typeof fetch;
+  /** Test seam: injected DNS resolver. Never derived from HTTP request parameters. */
+  resolveDns?: DnsResolver;
+};
+
+const PROBE_SAMPLE_NAME_LIMIT = 5;
+const PROBE_HTML_DOCUMENT_PATTERN = /<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]/i;
+const NO_VALID_NODES_MESSAGE =
+  '该链接不是有效的代理节点订阅（未解析到可用节点），请填写机场提供的 Clash / V2Ray 订阅地址。';
+const HTML_PAGE_MESSAGE = '该链接返回的是网页 HTML 页面而不是节点订阅内容，请填写机场提供的订阅地址。';
+
+/**
+ * In-process fetch / DNS override for the probe path only (integration-test seam).
+ *
+ * Keyed by the `Env` object and deliberately NOT readable from HTTP request data: a
+ * request can never choose its own transport, so this seam cannot become an SSRF
+ * bypass. Mirrors the `WeakMap`-scoped override used by the community ruleset fetchers.
+ */
+export type NodeProbeFetchOverrides = {
+  fetchImpl?: typeof fetch;
+  resolveDns?: DnsResolver;
+};
+
+const nodeProbeFetchOverrides = new WeakMap<object, NodeProbeFetchOverrides>();
+
+/** Installs (or, with `null`, removes) the in-process probe transport override for `env`. */
+export function setNodeProbeFetchForTest(env: Env, overrides: NodeProbeFetchOverrides | null): void {
+  if (overrides === null) {
+    nodeProbeFetchOverrides.delete(env);
+    return;
+  }
+  nodeProbeFetchOverrides.set(env, overrides);
+}
+
+/**
+ * Detects a web page response, distinguishing it from YAML / base64 / URI-list
+ * subscription payloads. Only the first 2KB is inspected.
+ */
+export function looksLikeHtmlDocument(text: string): boolean {
+  const head = text.slice(0, 2048);
+  if (!head.trim()) return false;
+  return PROBE_HTML_DOCUMENT_PATTERN.test(head);
+}
+
+/**
+ * Fetches and parses a (not yet stored) subscription URL so the UI can verify a
+ * link before it is saved (design §14, D-02).
+ *
+ * - URL policy: `validateSubscriptionUrl` (protocol, embedded credentials, loopback /
+ *   private / link-local / cloud-metadata host literals, fake-ip range preserved)
+ * - Fetch: `safeFetchText` (DNS re-validation, redirects forbidden, timeout + byte cap)
+ * - Parse: `parseNodeSubscription`
+ *
+ * Upstream / network / timeout / SSRF failures throw `AppError` with a message
+ * sanitized by `sanitizeNodeFetchErrorMessage` (never the URL, a query secret, or
+ * node credentials). Web pages and payloads without any proxy node return
+ * `{ ok: false, code: 'NO_VALID_NODES', ... }` instead of throwing.
+ */
+export async function probeSubscriptionUrl(
+  env: Env,
+  input: ProbeSubscriptionUrlInput,
+  options: ProbeSubscriptionUrlOptions = {},
+): Promise<ProbeSubscriptionUrlResult> {
+  // Per-environment transport override (tests only; never derived from request parameters).
+  const overrides = nodeProbeFetchOverrides.get(env);
+  const subscriptionUrl = validateSubscriptionUrl(input.subscriptionUrl);
+  const userAgent = validateSubscriptionUserAgent(input.userAgent);
+  const fetchedAt = new Date((options.now ?? Date.now)()).toISOString();
+
+  let response: Awaited<ReturnType<typeof safeFetchText>>;
+  try {
+    response = await safeFetchText(subscriptionUrl, {
+      headers: {
+        ...(userAgent ? { 'user-agent': userAgent } : {}),
+        accept: 'text/yaml, text/plain, */*',
+      },
+      timeoutMs: options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
+      maxBytes: options.maxBytes ?? DEFAULT_FETCH_MAX_BYTES,
+      fetchImpl: options.fetchImpl ?? overrides?.fetchImpl,
+      resolveDns: options.resolveDns ?? overrides?.resolveDns,
+    });
+  } catch (error) {
+    const rawMessage = error instanceof Error ? error.message : '拉取节点订阅失败。';
+    if (error instanceof AppError) {
+      // Policy rejections (for example a hostname that only resolves to a private address)
+      // get subscription wording; every other message is scrubbed of the URL and secrets.
+      const message =
+        error.code === 'VALIDATION_FAILED'
+          ? describeSubscriptionUrlRejection(error)
+          : sanitizeNodeFetchErrorMessage(rawMessage, subscriptionUrl);
+      throw new AppError(error.code, message, error.details);
+    }
+    throw new AppError('UPSTREAM_FAILED', sanitizeNodeFetchErrorMessage(rawMessage, subscriptionUrl));
+  }
+
+  if (!response.ok) {
+    throw new AppError(
+      'UPSTREAM_FAILED',
+      sanitizeNodeFetchErrorMessage(`拉取节点订阅失败（HTTP ${response.status}）。`, subscriptionUrl),
+      { httpStatus: response.status },
+    );
+  }
+
+  if (looksLikeHtmlDocument(response.text)) {
+    return {
+      ok: false,
+      code: 'NO_VALID_NODES',
+      nodeCount: 0,
+      regions: {},
+      sampleNames: [],
+      reason: 'html_page',
+      message: HTML_PAGE_MESSAGE,
+    };
+  }
+
+  const parsed = parseNodeSubscription(response.text, { maxEntries: options.maxEntries });
+  const previewNodes: NodePreviewItem[] = parsed.nodes.map(toNodePreview);
+  const proxyNodes = previewNodes.filter((node) => !node.isInfo);
+  if (proxyNodes.length === 0) {
+    return {
+      ok: false,
+      code: 'NO_VALID_NODES',
+      nodeCount: 0,
+      regions: {},
+      sampleNames: [],
+      reason: 'no_nodes',
+      message: NO_VALID_NODES_MESSAGE,
+    };
+  }
+
+  return {
+    ok: true,
+    nodeCount: proxyNodes.length,
+    regions: groupPreviewNodesByRegion(proxyNodes),
+    sampleNames: proxyNodes.slice(0, PROBE_SAMPLE_NAME_LIMIT).map((node) => node.name),
+    format: parsed.report.format,
+    fetchedAt,
+  };
 }

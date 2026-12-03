@@ -40,25 +40,40 @@ import {
 } from '../templates';
 import {
   bindingAad,
+  probeSubscriptionUrl,
   resolvePublicationSlotNodes,
+  sanitizeNodeFetchErrorMessage,
   snapshotAad,
+  type ProbeSubscriptionUrlResult,
   type ResolveSlotNodesOptions,
   type ResolvedSlotNodesResult,
 } from './nodes';
+import { validateSubscriptionUrl, validateSubscriptionUserAgent } from './subscription-url';
 
 export {
   NODE_SNAPSHOT_TTL_MS,
   bindingAad,
   clearInFlightNodeFetches,
   fetchNodeSlotNames,
+  looksLikeHtmlDocument,
+  probeSubscriptionUrl,
   resolvePublicationSlotNodes,
   resolveSlotNodes,
   sanitizeNodeFetchErrorMessage,
+  setNodeProbeFetchForTest,
   snapshotAad,
+  type NodeProbeFetchOverrides,
   type NodeSlotPreviewResult,
+  type ProbeSubscriptionUrlFailure,
+  type ProbeSubscriptionUrlInput,
+  type ProbeSubscriptionUrlOptions,
+  type ProbeSubscriptionUrlResult,
+  type ProbeSubscriptionUrlSuccess,
   type ResolveSlotNodesOptions,
   type ResolvedSlotNodesResult,
 } from './nodes';
+
+export { validateSubscriptionUrl, validateSubscriptionUserAgent } from './subscription-url';
 
 const publicationLogger = createLogger({ component: 'publications' });
 
@@ -137,6 +152,12 @@ export type UpdatePublicationInput = {
 export type UpsertNodeBindingInput = {
   subscriptionUrl: string;
   userAgent?: string | null;
+  /**
+   * Opt-in pre-bind probe (design §14, D-02): when true the subscription URL is
+   * fetched and parsed BEFORE it is encrypted and stored. Defaults to false so
+   * offline / air-gapped bindings keep working exactly as before.
+   */
+  verify?: boolean;
 };
 
 export type PublicationCacheIdentity = {
@@ -197,33 +218,26 @@ async function sha256Short(input: string): Promise<string> {
     .slice(0, 20);
 }
 
-function validateSubscriptionUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  // eslint-disable-next-line no-control-regex
-  if (!trimmed || /[\r\n\0\x00-\x1f\x7f\s]/.test(trimmed)) {
-    throw new AppError('VALIDATION_FAILED', '订阅地址格式无效。');
-  }
-  let parsed: URL;
+/**
+ * Runs the opt-in pre-bind probe (D-02) and converts every failure into a
+ * `VALIDATION_FAILED` (400) so a bad binding is never persisted as "success".
+ * Messages are already sanitized (no subscription URL, query secret, or node
+ * credentials) by `probeSubscriptionUrl` / `sanitizeNodeFetchErrorMessage`.
+ */
+async function assertSubscriptionProbeOk(env: Env, subscriptionUrl: string, userAgent: string | null): Promise<void> {
+  let probe: ProbeSubscriptionUrlResult;
   try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new AppError('VALIDATION_FAILED', '订阅地址必须是有效的 HTTP(S) URL。');
+    probe = await probeSubscriptionUrl(env, { subscriptionUrl, userAgent });
+  } catch (error) {
+    const message =
+      error instanceof AppError
+        ? error.message
+        : sanitizeNodeFetchErrorMessage(error instanceof Error ? error.message : '拉取节点订阅失败。', subscriptionUrl);
+    throw new AppError('VALIDATION_FAILED', `订阅试拉取失败：${message}`);
   }
-  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
-    throw new AppError('VALIDATION_FAILED', '订阅地址仅支持 http 或 https 协议。');
+  if (!probe.ok) {
+    throw new AppError('VALIDATION_FAILED', probe.message);
   }
-  return trimmed;
-}
-
-function validateBindingUserAgent(value?: string | null): string | null {
-  if (value === undefined || value === null) return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  // eslint-disable-next-line no-control-regex
-  if (trimmed.length > 256 || /[\r\n\0\x00-\x1f\x7f]/.test(trimmed)) {
-    throw new AppError('VALIDATION_FAILED', 'User-Agent 格式无效。');
-  }
-  return trimmed;
 }
 
 async function maskBindingRow(
@@ -688,7 +702,14 @@ export async function upsertNodeSlotBinding(
   }
 
   const cleanUrl = validateSubscriptionUrl(input.subscriptionUrl);
-  const cleanUserAgent = validateBindingUserAgent(input.userAgent);
+  const cleanUserAgent = validateSubscriptionUserAgent(input.userAgent);
+
+  // D-02: opt-in probe. Reject (400, nothing persisted) when the upstream is
+  // unreachable, returns a web page, or yields zero proxy nodes.
+  if (input.verify) {
+    await assertSubscriptionProbeOk(env, cleanUrl, cleanUserAgent);
+  }
+
   const encrypted = await encryptNodeSecret(cleanUrl, secret, bindingAad(publication.id, slotId));
   const timestamp = now();
 
