@@ -95,7 +95,10 @@ export function TemplateSimpleNodesTab({ view, readOnly, onGoToOutput }: Templat
     readApiJson<{ view: SimpleTemplateView; version: number }>(
       await api.api.templates[':id'].simple.$patch({
         param: { id: view.template.id },
-        json: payload as never,
+        json: {
+          ...(view.template.updatedAt ? { expectedUpdatedAt: view.template.updatedAt } : {}),
+          ...payload,
+        } as never,
       }),
     );
 
@@ -237,7 +240,11 @@ export function TemplateSimpleNodesTab({ view, readOnly, onGoToOutput }: Templat
       return readApiJson<{ template: { currentVersion: number } }>(
         await api.api.templates[':id'].$patch({
           param: { id: view.template.id },
-          json: { overlay, note: '更新节点池' },
+          json: {
+            overlay,
+            note: '更新节点池',
+            ...(detail.template.updatedAt ? { expectedUpdatedAt: detail.template.updatedAt } : {}),
+          },
         }),
       );
     },

@@ -37,13 +37,18 @@ export function TemplateTierSwitch({ view, readOnly }: TemplateTierSwitchProps) 
   const current = view.template.complexity;
 
   const mutation = useMutation({
-    mutationFn: async (complexity: ComplexityTier) =>
-      readApiJson<{ view: SimpleTemplateView; version: number }>(
+    mutationFn: async (complexity: ComplexityTier) => {
+      const expectedUpdatedAt = view.template.updatedAt || undefined;
+      return readApiJson<{ view: SimpleTemplateView; version: number }>(
         await api.api.templates[':id'].simple.$patch({
           param: { id: view.template.id },
-          json: { complexity },
+          json: {
+            complexity,
+            ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
+          },
         }),
-      ),
+      );
+    },
     onSuccess: async () => {
       setPendingTier(null);
       await invalidateTemplates(queryClient, view.template.id);

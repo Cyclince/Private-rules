@@ -91,6 +91,7 @@ export function TemplateUpstreamBar({
     CheckUpstreamResult,
     { status: 'update-available' }
   > | null>(null);
+  const [syncBaselineUpdatedAt, setSyncBaselineUpdatedAt] = useState<string | null>(null);
   const [checkErrorCode, setCheckErrorCode] = useState<string | null>(null);
 
   const emojiEnabled = Boolean(resolvedBody?.emojiPrefix);
@@ -125,27 +126,37 @@ export function TemplateUpstreamBar({
   });
 
   const checkMutation = useMutation({
-    mutationFn: async () =>
-      readApiJson<CheckUpstreamResult>(
+    mutationFn: async () => {
+      const preCheckUpdatedAt = template?.updatedAt ?? null;
+      const result = await readApiJson<CheckUpstreamResult>(
         await api.api.templates[':id']['check-upstream'].$post({ param: { id: templateId } }),
-      ),
-    onSuccess: async (result) => {
+      );
+      return { result, preCheckUpdatedAt };
+    },
+    onSuccess: async ({ result, preCheckUpdatedAt }) => {
       await invalidateTemplates(queryClient, templateId);
       if (result.status === 'up-to-date') {
         setCheckErrorCode(null);
         setPendingUpdate(null);
+        setSyncBaselineUpdatedAt(null);
         notify({ title: t('templateUpstream.upToDateToast'), variant: 'success' });
         return;
       }
       if (result.status === 'error') {
         setCheckErrorCode(result.errorCode);
         setPendingUpdate(null);
+        setSyncBaselineUpdatedAt(null);
         const errDisplay = resolveUpstreamErrorDisplay(result.errorCode);
         const msg = errDisplay.status ? t(errDisplay.key).replace('{status}', errDisplay.status) : t(errDisplay.key);
         notify({ title: msg, variant: 'danger' });
         return;
       }
+      const checkedUpdatedAt =
+        typeof result.templateUpdatedAt === 'string' && result.templateUpdatedAt.trim().length > 0
+          ? result.templateUpdatedAt
+          : preCheckUpdatedAt;
       setCheckErrorCode(null);
+      setSyncBaselineUpdatedAt(checkedUpdatedAt);
       setPendingUpdate(result);
     },
     onError: (err) => {
@@ -154,13 +165,15 @@ export function TemplateUpstreamBar({
   });
 
   const syncMutation = useMutation({
-    mutationFn: async () =>
-      readApiJson<SyncUpstreamResult>(
+    mutationFn: async () => {
+      const expectedUpdatedAt = syncBaselineUpdatedAt ?? template?.updatedAt ?? undefined;
+      return readApiJson<SyncUpstreamResult>(
         await api.api.templates[':id']['sync-upstream'].$post({
           param: { id: templateId },
-          json: {},
+          json: expectedUpdatedAt ? { expectedUpdatedAt } : {},
         }),
-      ),
+      );
+    },
     onSuccess: async (result) => {
       if (!result.applied) {
         setPendingUpdate((prev) =>
@@ -178,6 +191,7 @@ export function TemplateUpstreamBar({
         return;
       }
       setPendingUpdate(null);
+      setSyncBaselineUpdatedAt(null);
       setCheckErrorCode(null);
       await Promise.all([
         invalidateTemplates(queryClient, templateId),

@@ -236,6 +236,7 @@ const syncUpstreamBodySchema = z
   .object({
     resolutions: z.array(conflictResolutionSchema).optional(),
     note: z.string().max(500).optional(),
+    expectedUpdatedAt: z.string().trim().min(1).optional(),
   })
   .optional()
   .default({});

@@ -249,5 +249,6 @@ export const simpleTemplatePatchSchema = z.object({
   replaceSubscriptionUrls: z.array(simpleReplaceSubscriptionUrlSchema).optional(),
   removeSlotIds: z.array(z.string().trim().min(1)).optional(),
   note: z.string().max(500).optional(),
+  expectedUpdatedAt: z.string().trim().min(1).optional(),
 });
 export type SimpleTemplatePatchInput = z.output<typeof simpleTemplatePatchSchema>;

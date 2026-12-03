@@ -379,9 +379,24 @@ export class TemplatesRepository {
   }
 
   /** Updates only `upstream_meta` (e.g. during upstream check) without mutating `base_body` or `overlay`. */
-  async updateUpstreamMeta(id: string, upstreamMeta: TemplateUpstreamMeta | null): Promise<void> {
+  async updateUpstreamMeta(
+    id: string,
+    upstreamMeta: TemplateUpstreamMeta | null,
+    expectedUpdatedAt?: string,
+  ): Promise<boolean> {
     const serialized = upstreamMeta ? JSON.stringify(upstreamMeta) : null;
-    await this.rawDb.prepare('UPDATE templates SET upstream_meta = ? WHERE id = ?').bind(serialized, id).run();
+    if (expectedUpdatedAt !== undefined) {
+      const result = await this.rawDb
+        .prepare('UPDATE templates SET upstream_meta = ? WHERE id = ? AND updated_at = ?')
+        .bind(serialized, id, expectedUpdatedAt)
+        .run();
+      return (result.changes ?? 0) > 0;
+    }
+    const result = await this.rawDb
+      .prepare('UPDATE templates SET upstream_meta = ? WHERE id = ?')
+      .bind(serialized, id)
+      .run();
+    return (result.changes ?? 0) > 0;
   }
 
   async listVersions(templateId: string, limit = TEMPLATE_VERSION_RETENTION): Promise<TemplateVersionSummary[]> {

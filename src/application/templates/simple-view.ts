@@ -44,8 +44,11 @@ import type { Env } from '../../types';
 import { loadCardLookup } from '../cards';
 import { prepareTemplatePoolsForSave } from '../pools';
 import { bindingAad, snapshotAad } from '../publications/nodes';
-import { now } from '../rulesets';
-import { pruneSnapshotsForObject, serializeSnapshotBody, serializeSnapshotSummary } from '../snapshots/record';
+import {
+  assertTemplateExpectedUpdatedAt,
+  nextMonotonicTimestamp,
+  persistTemplateStateWithAtomicSnapshot,
+} from './save';
 import { validateSubscriptionUserAgent, validateWizardSubscriptionUrl } from './quick-create';
 
 export type SimpleTemplateNodeRegionStat = {
@@ -548,6 +551,7 @@ export async function patchSimpleTemplateView(
   const repos = createRepositories(env.DB);
   const existing = await repos.templates.findById(templateId);
   if (!existing) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
+  const persistedUpdatedAt = assertTemplateExpectedUpdatedAt(existing, input.expectedUpdatedAt);
 
   const currentResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
   const [
@@ -814,7 +818,7 @@ export async function patchSimpleTemplateView(
     moduleRegistry: effectiveBuiltinModules,
   });
 
-  const timestamp = now();
+  const timestamp = nextMonotonicTimestamp(persistedUpdatedAt);
   const keepBasePure = isUpstreamTrackedTemplate(existing) || existing.overlay.length > 0;
   const dualWrittenBody = keepBasePure
     ? patched.body
@@ -885,36 +889,20 @@ export async function patchSimpleTemplateView(
   const changedFields = diffSnapshotObjects(previousResolved, snapshotBodyToSave).changedFields;
   if (nextName !== existing.name) changedFields.unshift('name');
 
-  const snapshotId = id('snap');
-  const snapshotSummary = serializeSnapshotSummary(
-    input.note?.trim() || { key: 'changedFields', fields: changedFields },
-  );
-  const snapshotStmt = repos.snapshots.buildInsertStatement({
-    id: snapshotId,
-    kind: 'template',
-    objectId: existing.id,
-    createdAt: timestamp,
-    reason: 'save',
-    summary: snapshotSummary,
-    body: serializeSnapshotBody(snapshotBodyToSave),
-    pinned: 0,
+  await persistTemplateStateWithAtomicSnapshot(env, {
+    id: existing.id,
+    slug: existing.slug,
+    name: nextName,
+    description: existing.description,
+    baseKind: existing.baseKind,
+    baseSourceUrl: existing.baseSourceUrl ?? null,
+    baseBody: JSON.stringify(nextBaseBodyToSave),
+    overlay: JSON.stringify(nextOverlayToSave),
+    updatedAt: timestamp,
+    expectedUpdatedAt: persistedUpdatedAt,
+    snapshotBody: snapshotBodyToSave,
+    snapshotSummary: input.note?.trim() || { key: 'changedFields', fields: changedFields },
   });
-
-  await repos.templates.saveSnapshotStateWithSnapshot(
-    {
-      id: existing.id,
-      slug: existing.slug,
-      name: nextName,
-      description: existing.description,
-      baseKind: existing.baseKind,
-      baseSourceUrl: existing.baseSourceUrl ?? null,
-      baseBody: JSON.stringify(nextBaseBodyToSave),
-      overlay: JSON.stringify(nextOverlayToSave),
-      updatedAt: timestamp,
-    },
-    snapshotStmt,
-  );
-  await pruneSnapshotsForObject(env, 'template', existing.id, timestamp);
 
   // Apply slot binding deletions & upserts across all publications of this template
   for (const pub of templatePubs) {

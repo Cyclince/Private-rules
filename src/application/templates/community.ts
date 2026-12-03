@@ -47,6 +47,7 @@ import {
   assertTemplateExpectedUpdatedAt,
   nextMonotonicTimestamp,
   persistTemplateStateWithAtomicSnapshot,
+  requirePersistedUpdatedAt,
 } from './save';
 
 const COMMUNITY_FETCH_MAX_BYTES = 5 * 1024 * 1024;
@@ -475,6 +476,7 @@ export type CheckUpstreamResult =
   | {
       status: 'update-available';
       hasUpdate: true;
+      templateUpdatedAt: string;
       upstreamMeta: TemplateUpstreamMeta;
       diff: RebaseDiff;
       conflicts: OverlayConflict[];
@@ -489,6 +491,18 @@ export type CheckUpstreamResult =
       upstreamMeta: TemplateUpstreamMeta;
     };
 
+async function persistUpstreamMetaIfUnchanged(
+  repos: ReturnType<typeof createRepositories>,
+  templateId: string,
+  upstreamMeta: TemplateUpstreamMeta,
+  expectedUpdatedAt: string,
+): Promise<void> {
+  const applied = await repos.templates.updateUpstreamMeta(templateId, upstreamMeta, expectedUpdatedAt);
+  if (!applied) {
+    throw new AppError('TEMPLATE_CONFLICT', '模板已被其他操作更新，请刷新后重试。');
+  }
+}
+
 export async function checkTemplateUpstream(
   env: Env,
   templateId: string,
@@ -497,6 +511,7 @@ export async function checkTemplateUpstream(
   const repos = createRepositories(env.DB);
   const existing = await repos.templates.findById(templateId);
   if (!existing) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
+  const persistedUpdatedAt = requirePersistedUpdatedAt(existing);
 
   const meta = existing.upstreamMeta;
   if (!meta?.sourceUrl) {
@@ -519,7 +534,7 @@ export async function checkTemplateUpstream(
       lastSyncStatus: 'error',
       lastSyncErrorCode: errorCode,
     };
-    await repos.templates.updateUpstreamMeta(existing.id, errorMeta);
+    await persistUpstreamMetaIfUnchanged(repos, existing.id, errorMeta, persistedUpdatedAt);
     return {
       status: 'error',
       hasUpdate: Boolean(meta.hasUpdate),
@@ -536,7 +551,7 @@ export async function checkTemplateUpstream(
       lastSyncErrorCode: undefined,
       hasUpdate: false,
     };
-    await repos.templates.updateUpstreamMeta(existing.id, upToDateMeta);
+    await persistUpstreamMetaIfUnchanged(repos, existing.id, upToDateMeta, persistedUpdatedAt);
     return {
       status: 'up-to-date',
       hasUpdate: false,
@@ -552,7 +567,7 @@ export async function checkTemplateUpstream(
       lastSyncStatus: 'error',
       lastSyncErrorCode: errorCode,
     };
-    await repos.templates.updateUpstreamMeta(existing.id, errorMeta);
+    await persistUpstreamMetaIfUnchanged(repos, existing.id, errorMeta, persistedUpdatedAt);
     return {
       status: 'error',
       hasUpdate: Boolean(meta.hasUpdate),
@@ -571,7 +586,7 @@ export async function checkTemplateUpstream(
       lastSyncErrorCode: undefined,
       hasUpdate: false,
     };
-    await repos.templates.updateUpstreamMeta(existing.id, upToDateMeta);
+    await persistUpstreamMetaIfUnchanged(repos, existing.id, upToDateMeta, persistedUpdatedAt);
     return {
       status: 'up-to-date',
       hasUpdate: false,
@@ -599,7 +614,7 @@ export async function checkTemplateUpstream(
       lastSyncStatus: 'error',
       lastSyncErrorCode: errorCode,
     };
-    await repos.templates.updateUpstreamMeta(existing.id, errorMeta);
+    await persistUpstreamMetaIfUnchanged(repos, existing.id, errorMeta, persistedUpdatedAt);
     return {
       status: 'error',
       hasUpdate: Boolean(meta.hasUpdate),
@@ -615,11 +630,12 @@ export async function checkTemplateUpstream(
     lastSyncErrorCode: undefined,
     hasUpdate: true,
   };
-  await repos.templates.updateUpstreamMeta(existing.id, updateMeta);
+  await persistUpstreamMetaIfUnchanged(repos, existing.id, updateMeta, persistedUpdatedAt);
 
   return {
     status: 'update-available',
     hasUpdate: true,
+    templateUpdatedAt: persistedUpdatedAt,
     upstreamMeta: updateMeta,
     diff: rebaseResult.diff,
     conflicts: rebaseResult.conflicts,
@@ -632,6 +648,7 @@ export async function checkTemplateUpstream(
 export type SyncUpstreamInput = {
   resolutions?: ConflictResolution[];
   note?: string;
+  expectedUpdatedAt?: string;
 };
 
 export type SyncUpstreamResult =
@@ -660,6 +677,7 @@ export async function syncTemplateUpstream(
   const repos = createRepositories(env.DB);
   const existing = await repos.templates.findById(templateId);
   if (!existing) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
+  const persistedUpdatedAt = assertTemplateExpectedUpdatedAt(existing, input.expectedUpdatedAt);
 
   const meta = existing.upstreamMeta;
   if (!meta?.sourceUrl) {
@@ -762,7 +780,7 @@ export async function syncTemplateUpstream(
     });
   }
 
-  const timestamp = now();
+  const timestamp = nextMonotonicTimestamp(persistedUpdatedAt);
   const storedBaseBody = await prepareTemplatePoolsForSave(env, normalizedBaseBody, {
     existingBody: existing.baseBody,
     hints: { slug: existing.slug },
@@ -783,42 +801,26 @@ export async function syncTemplateUpstream(
     hasUpdate: false,
   };
 
-  const snapshotId = id('snap');
-  const snapshotSummary = serializeSnapshotSummary(
-    input.note?.trim() || {
+  await persistTemplateStateWithAtomicSnapshot(env, {
+    id: existing.id,
+    slug: existing.slug,
+    name: existing.name,
+    description: existing.description,
+    baseKind: existing.baseKind,
+    baseSourceUrl: existing.baseSourceUrl ?? meta.sourceUrl,
+    upstreamMeta: JSON.stringify(nextMeta),
+    baseBody: JSON.stringify(storedBaseBody),
+    overlay: JSON.stringify(nextOverlay),
+    updatedAt: timestamp,
+    expectedUpdatedAt: persistedUpdatedAt,
+    snapshotBody: storedResolvedBody,
+    snapshotSummary: input.note?.trim() || {
       key: 'i18n',
       zhCN: `同步上游更新：${meta.sourceName}`,
       zhTW: `同步上游更新：${meta.sourceName}`,
       en: `Synced upstream update: ${meta.sourceName}`,
     },
-  );
-  const snapshotStmt = repos.snapshots.buildInsertStatement({
-    id: snapshotId,
-    kind: 'template',
-    objectId: existing.id,
-    createdAt: timestamp,
-    reason: 'save',
-    summary: snapshotSummary,
-    body: serializeSnapshotBody(storedResolvedBody),
-    pinned: 0,
   });
-
-  await repos.templates.saveSnapshotStateWithSnapshot(
-    {
-      id: existing.id,
-      slug: existing.slug,
-      name: existing.name,
-      description: existing.description,
-      baseKind: existing.baseKind,
-      baseSourceUrl: existing.baseSourceUrl ?? meta.sourceUrl,
-      upstreamMeta: JSON.stringify(nextMeta),
-      baseBody: JSON.stringify(storedBaseBody),
-      overlay: JSON.stringify(nextOverlay),
-      updatedAt: timestamp,
-    },
-    snapshotStmt,
-  );
-  await pruneSnapshotsForObject(env, 'template', existing.id, timestamp);
 
   const updated = await repos.templates.findById(existing.id);
   if (!updated) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');

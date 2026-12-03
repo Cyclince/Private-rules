@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowDown, ArrowUp, GripVertical, Info, Plus, Save, Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SimpleTemplateView } from '../../../application/templates';
 import {
   detectSimplePresetTier,
@@ -78,6 +78,9 @@ export function TemplateSimpleRoutingTab({ view, readOnly, onDirtyChange }: Temp
   const [selectedRulesets, setSelectedRulesets] = useState<LocalRulesetState[]>([]);
   const [draggingRulesetId, setDraggingRulesetId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [baselineUpdatedAt, setBaselineUpdatedAt] = useState<string | null>(null);
+  const hydratedKeyRef = useRef<string | null>(null);
+  const hydratedTemplateIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -88,6 +91,12 @@ export function TemplateSimpleRoutingTab({ view, readOnly, onDirtyChange }: Temp
   const hydrateKey = `${view.template.id}:${view.template.currentVersion}:${view.template.updatedAt}`;
 
   useEffect(() => {
+    const templateChanged = hydratedTemplateIdRef.current !== view.template.id;
+    if (hydratedKeyRef.current === hydrateKey) return;
+    if (!templateChanged && dirty) return;
+
+    hydratedTemplateIdRef.current = view.template.id;
+    hydratedKeyRef.current = hydrateKey;
     setScenarios(
       view.routing.scenarios.map((item) => ({
         id: item.id,
@@ -106,8 +115,9 @@ export function TemplateSimpleRoutingTab({ view, readOnly, onDirtyChange }: Temp
           route: item.route,
         })),
     );
+    setBaselineUpdatedAt(view.template.updatedAt || null);
     setDirty(false);
-  }, [hydrateKey, view.routing.rulesets, view.routing.scenarios]);
+  }, [dirty, hydrateKey, view.routing.rulesets, view.routing.scenarios, view.template.id, view.template.updatedAt]);
 
   const allUserRulesets = useMemo(() => rulesetsQuery.data?.data.categories ?? [], [rulesetsQuery.data]);
   const selectedRulesetIdSet = useMemo(() => new Set(selectedRulesets.map((r) => r.rulesetId)), [selectedRulesets]);
@@ -217,17 +227,22 @@ export function TemplateSimpleRoutingTab({ view, readOnly, onDirtyChange }: Temp
         rulesetId: r.rulesetId,
         route: r.route,
       }));
+      const expectedUpdatedAt = baselineUpdatedAt ?? (view.template.updatedAt || undefined);
       return readApiJson<{ view: SimpleTemplateView; version: number }>(
         await api.api.templates[':id'].simple.$patch({
           param: { id: view.template.id },
           json: {
             scenarios: scenarioPayload,
             rulesets: rulesetPayload,
+            ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
           },
         }),
       );
     },
-    onSuccess: async () => {
+    onSuccess: async (data) => {
+      hydratedTemplateIdRef.current = data.view.template.id;
+      hydratedKeyRef.current = `${data.view.template.id}:${data.view.template.currentVersion}:${data.view.template.updatedAt}`;
+      setBaselineUpdatedAt(data.view.template.updatedAt || null);
       setDirty(false);
       await invalidateTemplates(queryClient, view.template.id);
       notify({ title: t('templateDetail.routingSavedToast'), variant: 'success' });
