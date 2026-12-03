@@ -84,6 +84,7 @@ export const en: Messages = {
   'error.PUBLICATION_NOT_FOUND': 'The requested client configuration was not found.',
   'error.CONFLICT': 'A resource conflict occurred. Refresh and try again.',
   'error.RULE_CONFLICT': 'The rule duplicates or overlaps an existing rule.',
+  'error.TEMPLATE_CONFLICT': 'The template was updated elsewhere. Refresh and try again (your changes are preserved).',
   'error.SYNC_IN_PROGRESS': 'An upstream sync is already in progress. Try again shortly.',
   'error.RATE_LIMITED': 'Too many requests. Please wait and try again.',
   'error.LOGIN_LOCKED': 'Too many failed login attempts. Try again in 15 minutes.',

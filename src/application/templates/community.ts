@@ -43,6 +43,11 @@ import { loadCardLookup } from '../cards';
 import { prepareTemplatePoolsForSave } from '../pools';
 import { now } from '../rulesets';
 import { pruneSnapshotsForObject, serializeSnapshotBody, serializeSnapshotSummary } from '../snapshots/record';
+import {
+  assertTemplateExpectedUpdatedAt,
+  nextMonotonicTimestamp,
+  persistTemplateStateWithAtomicSnapshot,
+} from './save';
 
 const COMMUNITY_FETCH_MAX_BYTES = 5 * 1024 * 1024;
 const COMMUNITY_FETCH_MAX_REDIRECTS = 3;
@@ -1168,6 +1173,7 @@ export async function revertTemplateModification(
   env: Env,
   templateId: string,
   opIndex: number,
+  expectedUpdatedAt?: string,
 ): Promise<{
   template: TemplateRecord;
   resolvedBody: TemplateBody;
@@ -1182,6 +1188,7 @@ export async function revertTemplateModification(
   const repos = createRepositories(env.DB);
   const existing = await repos.templates.findById(templateId);
   if (!existing) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
+  const persistedUpdatedAt = assertTemplateExpectedUpdatedAt(existing, expectedUpdatedAt);
 
   if (opIndex >= existing.overlay.length) {
     throw new AppError('NOT_FOUND', `未找到下标为 ${opIndex} 的二改操作。`);
@@ -1198,39 +1205,25 @@ export async function revertTemplateModification(
     });
   }
 
-  const timestamp = now();
+  const timestamp = nextMonotonicTimestamp(persistedUpdatedAt);
   const previousResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
   const nextResolved = prepareTemplateBodyForStorage(applied.resolved, { slug: existing.slug });
   const changedFields = diffSnapshotObjects(previousResolved, nextResolved).changedFields;
 
-  const snapshotId = id('snap');
-  const snapshotSummary = serializeSnapshotSummary({ key: 'changedFields', fields: changedFields });
-  const snapshotStmt = repos.snapshots.buildInsertStatement({
-    id: snapshotId,
-    kind: 'template',
-    objectId: existing.id,
-    createdAt: timestamp,
-    reason: 'save',
-    summary: snapshotSummary,
-    body: serializeSnapshotBody(nextResolved),
-    pinned: 0,
+  await persistTemplateStateWithAtomicSnapshot(env, {
+    id: existing.id,
+    slug: existing.slug,
+    name: existing.name,
+    description: existing.description,
+    baseKind: existing.baseKind,
+    baseSourceUrl: existing.baseSourceUrl ?? null,
+    baseBody: JSON.stringify(existing.baseBody),
+    overlay: JSON.stringify(nextOverlay),
+    updatedAt: timestamp,
+    expectedUpdatedAt: persistedUpdatedAt,
+    snapshotBody: nextResolved,
+    snapshotSummary: { key: 'changedFields', fields: changedFields },
   });
-
-  await repos.templates.saveSnapshotStateWithSnapshot(
-    {
-      id: existing.id,
-      slug: existing.slug,
-      name: existing.name,
-      description: existing.description,
-      baseKind: existing.baseKind,
-      baseSourceUrl: existing.baseSourceUrl ?? null,
-      baseBody: JSON.stringify(existing.baseBody),
-      overlay: JSON.stringify(nextOverlay),
-      updatedAt: timestamp,
-    },
-    snapshotStmt,
-  );
-  await pruneSnapshotsForObject(env, 'template', existing.id, timestamp);
 
   const updated = await repos.templates.findById(existing.id);
   if (!updated) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');

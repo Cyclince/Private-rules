@@ -9,6 +9,7 @@ import {
   serializeTemplateBodyForStorage,
   type InferComplexityHints,
 } from '../../domain/templates/pools';
+import { AppError } from '../../shared/errors';
 import type { NodePoolRecord } from '../../shared/schemas/pool';
 import {
   nodePoolSchema,
@@ -278,48 +279,56 @@ export class TemplatesRepository {
     baseBody: string;
     overlay: string;
     updatedAt: string;
+    expectedUpdatedAt?: string;
   }): DatabaseStatement {
     const hints: InferComplexityHints = { slug: input.slug };
     const normalizedBaseBody = normalizeBodyJsonForStorage(input.baseBody, hints);
+    const hasExpected = input.expectedUpdatedAt !== undefined;
+    const whereClause = hasExpected ? 'WHERE id = ? AND updated_at = ?' : 'WHERE id = ?';
+
     if (input.upstreamMeta !== undefined) {
       const normalizedUpstreamMeta = normalizeUpstreamMetaJson(input.upstreamMeta);
-      return this.rawDb
-        .prepare(
-          `UPDATE templates
-           SET slug = ?, name = ?, description = ?, base_kind = ?, base_source_url = ?, upstream_meta = ?, base_body = ?, overlay = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .bind(
-          input.slug,
-          input.name,
-          input.description,
-          input.baseKind,
-          input.baseSourceUrl,
-          normalizedUpstreamMeta,
-          normalizedBaseBody,
-          input.overlay,
-          input.updatedAt,
-          input.id,
-        );
-    }
-
-    return this.rawDb
-      .prepare(
-        `UPDATE templates
-         SET slug = ?, name = ?, description = ?, base_kind = ?, base_source_url = ?, base_body = ?, overlay = ?, updated_at = ?
-         WHERE id = ?`,
-      )
-      .bind(
+      const params: unknown[] = [
         input.slug,
         input.name,
         input.description,
         input.baseKind,
         input.baseSourceUrl,
+        normalizedUpstreamMeta,
         normalizedBaseBody,
         input.overlay,
         input.updatedAt,
         input.id,
-      );
+      ];
+      if (hasExpected) params.push(input.expectedUpdatedAt);
+      return this.rawDb
+        .prepare(
+          `UPDATE templates
+           SET slug = ?, name = ?, description = ?, base_kind = ?, base_source_url = ?, upstream_meta = ?, base_body = ?, overlay = ?, updated_at = ?
+           ${whereClause}`,
+        )
+        .bind(...params);
+    }
+
+    const params: unknown[] = [
+      input.slug,
+      input.name,
+      input.description,
+      input.baseKind,
+      input.baseSourceUrl,
+      normalizedBaseBody,
+      input.overlay,
+      input.updatedAt,
+      input.id,
+    ];
+    if (hasExpected) params.push(input.expectedUpdatedAt);
+    return this.rawDb
+      .prepare(
+        `UPDATE templates
+         SET slug = ?, name = ?, description = ?, base_kind = ?, base_source_url = ?, base_body = ?, overlay = ?, updated_at = ?
+         ${whereClause}`,
+      )
+      .bind(...params);
   }
 
   /**
@@ -338,8 +347,12 @@ export class TemplatesRepository {
     baseBody: string;
     overlay: string;
     updatedAt: string;
+    expectedUpdatedAt?: string;
   }): Promise<void> {
-    await this.buildSaveSnapshotStateStatement(input).run();
+    const result = await this.buildSaveSnapshotStateStatement(input).run();
+    if (input.expectedUpdatedAt !== undefined && (result.changes ?? 0) === 0) {
+      throw new AppError('TEMPLATE_CONFLICT', '模板已被其他操作更新，请刷新后重试。');
+    }
   }
 
   /** Atomically updates template state and inserts a timestamp snapshot in a single DB batch. */
@@ -355,10 +368,14 @@ export class TemplatesRepository {
       baseBody: string;
       overlay: string;
       updatedAt: string;
+      expectedUpdatedAt?: string;
     },
     snapshotStmt: DatabaseStatement,
   ): Promise<void> {
-    await this.rawDb.batch([this.buildSaveSnapshotStateStatement(input), snapshotStmt]);
+    const results = await this.rawDb.batch([this.buildSaveSnapshotStateStatement(input), snapshotStmt]);
+    if (input.expectedUpdatedAt !== undefined && (results[0]?.changes ?? 0) === 0) {
+      throw new AppError('TEMPLATE_CONFLICT', '模板已被其他操作更新，请刷新后重试。');
+    }
   }
 
   /** Updates only `upstream_meta` (e.g. during upstream check) without mutating `base_body` or `overlay`. */

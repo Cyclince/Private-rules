@@ -97,6 +97,11 @@ const updateTemplateBodySchema = z.object({
   baseBody: templateBodySchema.optional(),
   overlay: templateOverlaySchema.optional(),
   note: z.string().max(500).optional(),
+  expectedUpdatedAt: z.string().trim().min(1).optional(),
+});
+
+const revertModificationBodySchema = z.object({
+  expectedUpdatedAt: z.string().trim().min(1).optional(),
 });
 
 const importTemplateBodySchema = z.object({
@@ -444,7 +449,27 @@ export const templateRoutes = new Hono<AppBindings>()
   .delete('/api/templates/:id/modifications/:opIndex', requireAuth, rejectTelegramWrite, async (c) => {
     const templateId = c.req.param('id');
     const opIndex = parseNonNegativeIntParam(c.req.param('opIndex'), '操作下标');
-    const result = await revertTemplateModification(c.env, templateId, opIndex);
+    const headerExpected = c.req.header('x-expected-updated-at')?.trim() || undefined;
+    let bodyExpected: string | undefined;
+    const rawText = await c.req.text();
+    if (rawText.trim().length > 0) {
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawText) as unknown;
+      } catch {
+        throw new AppError('VALIDATION_FAILED', '请求体 JSON 格式错误。');
+      }
+      const validated = revertModificationBodySchema.safeParse(parsedJson);
+      if (!validated.success) {
+        throw new AppError('VALIDATION_FAILED', 'expectedUpdatedAt 格式无效。');
+      }
+      bodyExpected = validated.data.expectedUpdatedAt;
+    }
+    if (headerExpected && bodyExpected && headerExpected !== bodyExpected) {
+      throw new AppError('VALIDATION_FAILED', '请求头与请求体中的 expectedUpdatedAt 不一致。');
+    }
+    const expectedUpdatedAt = bodyExpected ?? headerExpected;
+    const result = await revertTemplateModification(c.env, templateId, opIndex, expectedUpdatedAt);
     await purgePublicationCacheForTemplate(c.env, templateId);
     return json(result);
   })

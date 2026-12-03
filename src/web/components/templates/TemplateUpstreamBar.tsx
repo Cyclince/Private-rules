@@ -107,7 +107,11 @@ export function TemplateUpstreamBar({
       return readApiJson<{ template: TemplateRecord }>(
         await api.api.templates[':id'].$patch({
           param: { id: templateId },
-          json: { overlay: nextOverlay, note: '切换 Emoji 前缀' },
+          json: {
+            overlay: nextOverlay,
+            note: '切换 Emoji 前缀',
+            expectedUpdatedAt: latest.template.updatedAt,
+          },
         }),
       );
     },

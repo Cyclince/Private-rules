@@ -43,6 +43,7 @@ export const zhTW: Messages = {
   'error.PUBLICATION_NOT_FOUND': '指定的客戶端設定不存在。',
   'error.CONFLICT': '資源存在衝突，請重新整理後重試。',
   'error.RULE_CONFLICT': '新規則與現有規則重複或存在覆蓋衝突。',
+  'error.TEMPLATE_CONFLICT': '模板已被其他操作更新，請重新整理後重試（您的修改已保留）。',
   'error.SYNC_IN_PROGRESS': '上游同步任務正在執行中，請稍後再試。',
   'error.UPSTREAM_FAILED': '拉取上游資料失敗，請檢查來源地址或網路狀態。',
   'error.NOT_CONFIGURED': '伺服器端尚未完成必需設定。',

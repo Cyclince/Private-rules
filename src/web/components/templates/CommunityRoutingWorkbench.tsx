@@ -219,6 +219,7 @@ export function CommunityRoutingWorkbench({
           json: {
             overlay: nextOverlay,
             note: input.enabled ? `启用 ${input.cardName}` : `停用 ${input.cardName}`,
+            expectedUpdatedAt: latest.template.updatedAt,
           },
         }),
       );
@@ -287,6 +288,7 @@ export function CommunityRoutingWorkbench({
           json: {
             overlay: nextOverlay,
             note: `调整 ${input.cardName} 默认去向`,
+            expectedUpdatedAt: latest.template.updatedAt,
           },
         }),
       );

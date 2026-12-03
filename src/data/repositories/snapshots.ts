@@ -73,6 +73,43 @@ export class SnapshotsRepository {
       );
   }
 
+  /**
+   * Builds a conditional snapshot INSERT that only inserts when the preceding
+   * statement in the same DB batch modified a row (`changes() > 0`) and the
+   * target template now holds `expectedTemplateUpdatedAt`.
+   */
+  buildConditionalTemplateInsertStatement(input: {
+    id: string;
+    kind: SnapshotKind;
+    objectId: string;
+    createdAt: string;
+    reason: SnapshotReason;
+    summary: string;
+    body: string;
+    pinned?: number;
+    expectedTemplateUpdatedAt: string;
+  }): DatabaseStatement {
+    return this.rawDb
+      .prepare(
+        `INSERT INTO snapshots (id, kind, object_id, created_at, reason, summary, body, pinned)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE changes() > 0
+           AND EXISTS (SELECT 1 FROM templates WHERE id = ? AND updated_at = ?)`,
+      )
+      .bind(
+        input.id,
+        input.kind,
+        input.objectId,
+        input.createdAt,
+        input.reason,
+        input.summary,
+        input.body,
+        input.pinned ?? 0,
+        input.objectId,
+        input.expectedTemplateUpdatedAt,
+      );
+  }
+
   async insert(input: {
     id: string;
     kind: SnapshotKind;

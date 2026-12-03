@@ -70,6 +70,11 @@ import { loadCatalogIndexMap } from '../catalog';
 import { prepareTemplatePoolsForSave } from '../pools';
 import { isRulesetAuthorizedForAccess, loadAuthorizedRulesetRules, now, type RulesetContentAccess } from '../rulesets';
 import { recordSnapshot } from '../snapshots';
+import {
+  assertTemplateExpectedUpdatedAt,
+  nextMonotonicTimestamp,
+  persistTemplateStateWithAtomicSnapshot,
+} from './save';
 
 export const SUPPORTED_COMPILER_CLIENTS = new Set<TemplateClientId>(SUPPORTED_TEMPLATE_CLIENTS);
 
@@ -110,6 +115,7 @@ export type UpdateTemplateInput = {
   baseBody?: TemplateBody;
   overlay?: TemplateOverlay;
   note?: string;
+  expectedUpdatedAt?: string;
 };
 
 export type ImportTemplateInput = {
@@ -687,6 +693,7 @@ export async function updateTemplate(
   const repos = createRepositories(env.DB);
   const existing = await repos.templates.findById(templateId);
   if (!existing) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
+  const persistedUpdatedAt = assertTemplateExpectedUpdatedAt(existing, patch.expectedUpdatedAt);
 
   const nextSlug =
     patch.slug !== undefined && patch.slug.trim() !== existing.slug
@@ -697,7 +704,7 @@ export async function updateTemplate(
   const nextBaseKind = patch.baseKind ?? existing.baseKind;
   const nextBaseSourceUrl =
     patch.baseSourceUrl === undefined ? (existing.baseSourceUrl ?? null) : patch.baseSourceUrl?.trim() || null;
-  const timestamp = now();
+  const timestamp = nextMonotonicTimestamp(persistedUpdatedAt);
   let nextBaseBody = patch.baseBody
     ? await prepareTemplatePoolsForSave(env, patch.baseBody, {
         existingBody: existing.baseBody,
@@ -729,7 +736,7 @@ export async function updateTemplate(
   if (nextDescription !== existing.description) changedFields.unshift('description');
   if (nextSlug !== existing.slug) changedFields.unshift('slug');
 
-  await repos.templates.saveSnapshotState({
+  await persistTemplateStateWithAtomicSnapshot(env, {
     id: existing.id,
     slug: nextSlug,
     name: nextName,
@@ -739,15 +746,9 @@ export async function updateTemplate(
     baseBody: JSON.stringify(nextBaseBody),
     overlay: JSON.stringify(nextOverlay),
     updatedAt: timestamp,
-  });
-
-  await recordSnapshot(env, {
-    kind: 'template',
-    objectId: existing.id,
-    reason: 'save',
-    body: nextResolvedBody,
-    summary: patch.note?.trim() || { key: 'changedFields', fields: changedFields },
-    createdAt: timestamp,
+    expectedUpdatedAt: persistedUpdatedAt,
+    snapshotBody: nextResolvedBody,
+    snapshotSummary: patch.note?.trim() || { key: 'changedFields', fields: changedFields },
   });
 
   const template = await repos.templates.findById(existing.id);

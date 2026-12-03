@@ -54,6 +54,10 @@ const TemplateProbePanel = lazy(() => import('./TemplateProbePanel').then((m) =>
 export type EditorMobileStep = 'catalog' | 'editor' | 'inspect';
 export type EditorRightPanelTab = 'lint' | 'probe' | 'preview';
 
+function normalizeUpdatedAt(value?: string | null): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
+}
+
 type TemplateAdvancedEditorProps = {
   templateId: string;
   activeStep: EditorMobileStep;
@@ -97,6 +101,7 @@ export function TemplateAdvancedEditor({
   const [baseBody, setBaseBody] = useState<TemplateBody | null>(null);
   const [overlay, setOverlay] = useState<TemplateOverlay>([]);
   const [baselineBody, setBaselineBody] = useState<TemplateBody | null>(null);
+  const [baselineUpdatedAt, setBaselineUpdatedAt] = useState<string | null>(null);
   const [versionNote, setVersionNote] = useState('');
   const [showMeta, setShowMeta] = useState(false);
 
@@ -120,6 +125,7 @@ export function TemplateAdvancedEditor({
     setBaseBody(serverTemplate.baseBody);
     setOverlay(serverTemplate.overlay);
     setBaselineBody(serverResolvedBody);
+    setBaselineUpdatedAt(normalizeUpdatedAt(serverTemplate.updatedAt));
     setVersionNote('');
     setDraftSavedAt(null);
 
@@ -283,6 +289,7 @@ export function TemplateAdvancedEditor({
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!serverTemplate || !baseBody) throw new Error('Template not loaded');
+      const expectedUpdatedAt = baselineUpdatedAt ?? normalizeUpdatedAt(serverTemplate.updatedAt) ?? undefined;
       const res = await api.api.templates[':id'].$patch({
         param: { id: serverTemplate.id },
         json: {
@@ -291,6 +298,7 @@ export function TemplateAdvancedEditor({
           description: description.trim(),
           baseBody,
           overlay,
+          ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
           ...(versionNote.trim() ? { note: versionNote.trim() } : {}),
         },
       });
@@ -306,6 +314,7 @@ export function TemplateAdvancedEditor({
       setBaseBody(data.template.baseBody);
       setOverlay(data.template.overlay);
       setBaselineBody(data.resolvedBody);
+      setBaselineUpdatedAt(normalizeUpdatedAt(data.template.updatedAt));
       setVersionNote('');
       setDraftSavedAt(null);
       setRecoverableDraft(null);

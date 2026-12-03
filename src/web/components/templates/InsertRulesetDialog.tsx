@@ -183,6 +183,7 @@ export function InsertRulesetDialog({
           json: {
             overlay: nextOverlay,
             note: `插入自建规则「${selectedCategory.name}」`,
+            expectedUpdatedAt: latest.template.updatedAt,
           },
         }),
       );

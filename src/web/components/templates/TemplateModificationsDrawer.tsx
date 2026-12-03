@@ -85,9 +85,16 @@ export function TemplateModificationsDrawer({
         throw new Error('STALE_MODIFICATION_INDEX');
       }
       return readApiJson<RevertModificationResponse>(
-        await api.api.templates[':id'].modifications[':opIndex'].$delete({
-          param: { id: templateId, opIndex: String(identity.opIndex) },
-        }),
+        await api.api.templates[':id'].modifications[':opIndex'].$delete(
+          {
+            param: { id: templateId, opIndex: String(identity.opIndex) },
+          },
+          {
+            init: {
+              body: JSON.stringify({ expectedUpdatedAt: latest.template.updatedAt }),
+            },
+          },
+        ),
       );
     },
     onSuccess: async (result) => {

@@ -15,6 +15,7 @@ export const zhCNPages = {
   'error.PUBLICATION_NOT_FOUND': '指定的客户端配置不存在。',
   'error.CONFLICT': '资源存在冲突，请刷新后重试。',
   'error.RULE_CONFLICT': '新规则与现有规则重复或存在覆盖冲突。',
+  'error.TEMPLATE_CONFLICT': '模板已被其他操作更新，请刷新后重试（您的修改已保留）。',
   'error.SYNC_IN_PROGRESS': '上游同步任务正在执行中，请稍后再试。',
   'error.UPSTREAM_FAILED': '拉取上游数据失败，请检查来源地址或网络状态。',
   'error.NOT_CONFIGURED': '服务端尚未完成必需配置。',
