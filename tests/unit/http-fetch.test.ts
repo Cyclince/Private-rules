@@ -176,6 +176,52 @@ describe('unified SSRF-safe HTTP client', () => {
     ).rejects.toThrow('SSRF');
   });
 
+  it('times out a stalled DNS lookup and ignores a late answer', async () => {
+    let finishLookup!: (addresses: string[]) => void;
+    const pendingLookup = new Promise<string[]>((resolve) => {
+      finishLookup = resolve;
+    });
+    let fetchCalled = false;
+    await expect(
+      safeFetch('https://slow.example.com/rules.list', {
+        timeoutMs: 30,
+        resolveDns: () => pendingLookup,
+        fetchImpl: async () => {
+          fetchCalled = true;
+          return new Response('ok');
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'UPSTREAM_FAILED', details: { reasonCode: 'DNS_LOOKUP_TIMEOUT' } });
+    finishLookup(['198.18.0.1']);
+    await pendingLookup;
+    expect(fetchCalled).toBe(false);
+  });
+
+  it('honors caller cancellation during DNS lookup without fetching', async () => {
+    const controller = new AbortController();
+    let startLookup!: () => void;
+    const started = new Promise<void>((resolve) => {
+      startLookup = resolve;
+    });
+    let fetchCalled = false;
+    const pending = safeFetch('https://slow.example.com/rules.list', {
+      signal: controller.signal,
+      resolveDns: () => {
+        startLookup();
+        return new Promise(() => {});
+      },
+      fetchImpl: async () => {
+        fetchCalled = true;
+        return new Response('ok');
+      },
+    });
+    const result = expect(pending).rejects.toMatchObject({ code: 'UPSTREAM_FAILED', message: '上游请求已取消。' });
+    await started;
+    controller.abort();
+    await result;
+    expect(fetchCalled).toBe(false);
+  });
+
   it('aborts hanging upstream requests after timeoutMs', async () => {
     const hangingFetch: typeof fetch = (_input, init) =>
       new Promise((_resolve, reject) => {

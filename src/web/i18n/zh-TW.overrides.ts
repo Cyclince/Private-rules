@@ -37,6 +37,8 @@ export const ZH_TW_TERM_OVERRIDES: ReadonlyArray<readonly [string, string]> = [
  * manual phrasing.
  */
 export const ZH_TW_KEY_OVERRIDES: Partial<Record<MessageKey, string>> = {
+  'error.DNS_LOOKUP_FAILED': '伺服器無法解析來源網域，請檢查網域是否正確，以及伺服器的 DNS 或代理是否可用。',
+  'error.DNS_LOOKUP_TIMEOUT': '伺服器解析來源網域逾時，請檢查伺服器的 DNS 或代理後再試一次。',
   'lang.zh-CN': '简体中文',
   'lang.zh-TW': '繁體中文',
   'lang.en': 'English',

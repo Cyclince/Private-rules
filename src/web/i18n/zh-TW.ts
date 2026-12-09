@@ -47,6 +47,8 @@ export const zhTW: Messages = {
   'error.TEMPLATE_CONFLICT': '模板已被其他操作更新，請重新整理後重試（您的修改已保留）。',
   'error.SYNC_IN_PROGRESS': '上游同步任務正在執行中，請稍後再試。',
   'error.UPSTREAM_FAILED': '拉取上游資料失敗，請檢查來源地址或網路狀態。',
+  'error.DNS_LOOKUP_FAILED': '伺服器無法解析來源網域，請檢查網域是否正確，以及伺服器的 DNS 或代理是否可用。',
+  'error.DNS_LOOKUP_TIMEOUT': '伺服器解析來源網域逾時，請檢查伺服器的 DNS 或代理後再試一次。',
   'error.NOT_CONFIGURED': '伺服器端尚未完成必需設定。',
   'error.SESSION_SECRET_REQUIRED': '節點加密功能需要有效的會話金鑰（SESSION_SECRET）。',
   'app.tagline': '私有代理規則與模板管理面板',

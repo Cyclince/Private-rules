@@ -18,6 +18,8 @@ export const zhCNPages = {
   'error.TEMPLATE_CONFLICT': '模板已被其他操作更新，请刷新后重试（您的修改已保留）。',
   'error.SYNC_IN_PROGRESS': '上游同步任务正在执行中，请稍后再试。',
   'error.UPSTREAM_FAILED': '拉取上游数据失败，请检查来源地址或网络状态。',
+  'error.DNS_LOOKUP_FAILED': '服务器无法解析来源域名，请检查域名是否正确，以及服务器的 DNS 或代理是否可用。',
+  'error.DNS_LOOKUP_TIMEOUT': '服务器解析来源域名超时，请检查服务器的 DNS 或代理后重试。',
   'error.NOT_CONFIGURED': '服务端尚未完成必需配置。',
   'error.SESSION_SECRET_REQUIRED': '节点加密功能需要有效的会话密钥（SESSION_SECRET）。',
   // Moved from core to keep first-screen bundle lean

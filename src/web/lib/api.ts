@@ -116,6 +116,12 @@ export function formatApiError(error: unknown, locale: Locale = 'zh-CN'): string
     if (error.code === 'VALIDATION_FAILED') {
       return extractValidationMessage(error, locale) ?? translateErrorCode(error.code, locale);
     }
+    if (error.code === 'UPSTREAM_FAILED') {
+      const reason = (error.details as { reasonCode?: unknown } | undefined)?.reasonCode;
+      if (reason === 'DNS_LOOKUP_FAILED' || reason === 'DNS_LOOKUP_TIMEOUT') {
+        return getDictionary(locale)[`error.${reason}`] ?? translateErrorCode(error.code, locale);
+      }
+    }
     return translateErrorCode(error.code, locale);
   }
   return translateErrorCode('INTERNAL', locale);

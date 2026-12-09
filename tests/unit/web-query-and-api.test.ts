@@ -125,4 +125,20 @@ describe('M2.2 TanStack Query deduplication and Hono RPC hc<AppType> error mappi
     });
     expect(formatApiError(new ApiClientError(403, 'CSRF_REJECTED', 'blocked'), 'en')).toContain('Cross-site');
   });
+
+  it('distinguishes DNS failures from other upstream errors without displaying raw resolver messages', async () => {
+    await Promise.all([loadLocaleDictionary('zh-CN'), loadLocaleDictionary('zh-TW'), loadLocaleDictionary('en')]);
+    const lookupFailed = new ApiClientError(502, 'UPSTREAM_FAILED', 'raw resolver message', {
+      reasonCode: 'DNS_LOOKUP_FAILED',
+    });
+    const lookupTimeout = new ApiClientError(502, 'UPSTREAM_FAILED', 'raw resolver message', {
+      reasonCode: 'DNS_LOOKUP_TIMEOUT',
+    });
+    expect(formatApiError(lookupFailed, 'zh-CN')).toContain('无法解析来源域名');
+    expect(formatApiError(lookupTimeout, 'zh-TW')).toContain('網域逾時');
+    expect(formatApiError(lookupTimeout, 'en')).toContain('timed out resolving');
+    expect(formatApiError(new ApiClientError(502, 'UPSTREAM_FAILED', 'raw resolver message'), 'en')).toMatch(
+      /^Failed to fetch upstream data/,
+    );
+  });
 });

@@ -190,6 +190,34 @@ describe('Community templates & upstream sync APIs', () => {
     expect(templatesAfterPreview).toHaveLength(0);
   });
 
+  it('returns a distinct, sanitized DNS failure when a community source cannot be resolved', async () => {
+    const h = await createTestHarness();
+    cleanups.push(h.cleanup);
+    let fetchCalled = false;
+    setCommunityFetchForTest(h.env, {
+      resolveDns: async () => {
+        throw new Error('raw resolver details');
+      },
+      fetchImpl: async () => {
+        fetchCalled = true;
+        return new Response('unexpected');
+      },
+    });
+
+    const response = await h.adminRequest('/api/community-templates/preview', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ catalogId: 'acl4ssr-online-mini' }),
+    });
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({
+      code: 'UPSTREAM_FAILED',
+      error: '无法解析远程来源域名。',
+      details: { reasonCode: 'DNS_LOOKUP_FAILED' },
+    });
+    expect(fetchCalled).toBe(false);
+  });
+
   it('creates template from community, checks upstream (304 / update / error / 206), syncs with rebase, and manages modifications', async () => {
     const h = await createTestHarness();
     cleanups.push(h.cleanup);

@@ -174,7 +174,37 @@ async function resolveWithNodeDns(hostname: string): Promise<string[]> {
   return records.map((record) => record.address);
 }
 
-async function assertHostnameNotPrivate(hostname: string, resolver?: DnsResolver): Promise<void> {
+async function resolveBeforeAbort(hostname: string, resolver: DnsResolver, signal: AbortSignal): Promise<string[]> {
+  signal.throwIfAborted();
+  // Node's dns.lookup cannot be cancelled; stop waiting, and never fetch on a late answer.
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    Promise.resolve()
+      .then(() => {
+        signal.throwIfAborted();
+        return resolver(hostname);
+      })
+      .then(
+        (addresses) => {
+          cleanup();
+          resolve(addresses);
+        },
+        (error: unknown) => {
+          cleanup();
+          reject(error);
+        },
+      );
+  });
+}
+
+async function assertHostnameNotPrivate(
+  hostname: string,
+  resolver: DnsResolver | undefined,
+  signal: AbortSignal,
+): Promise<void> {
+  signal.throwIfAborted();
   if (isIpLiteral(hostname)) {
     if (isBlockedIpAddress(hostname)) {
       throw new AppError('VALIDATION_FAILED', '远程来源地址被 SSRF 安全策略拒绝。');
@@ -184,12 +214,13 @@ async function assertHostnameNotPrivate(hostname: string, resolver?: DnsResolver
   if (!resolver) return;
   let addresses: string[];
   try {
-    addresses = await resolver(hostname);
-  } catch {
-    throw new AppError('UPSTREAM_FAILED', '无法解析远程来源域名。');
+    addresses = await resolveBeforeAbort(hostname, resolver, signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new AppError('UPSTREAM_FAILED', '无法解析远程来源域名。', { reasonCode: 'DNS_LOOKUP_FAILED' });
   }
   if (addresses.length === 0) {
-    throw new AppError('UPSTREAM_FAILED', '远程来源域名未返回有效 IP 地址。');
+    throw new AppError('UPSTREAM_FAILED', '远程来源域名未返回有效 IP 地址。', { reasonCode: 'DNS_LOOKUP_FAILED' });
   }
   for (const address of addresses) {
     if (isBlockedIpAddress(address)) {
@@ -275,7 +306,20 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
     let currentUrl = validateRemoteSourceUrl(rawUrl);
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
       const parsed = new URL(currentUrl);
-      await assertHostnameNotPrivate(parsed.hostname.toLowerCase().replace(/^\[|\]$/g, ''), dnsResolver);
+      try {
+        await assertHostnameNotPrivate(
+          parsed.hostname.toLowerCase().replace(/^\[|\]$/g, ''),
+          dnsResolver,
+          controller.signal,
+        );
+        controller.signal.throwIfAborted();
+      } catch (error) {
+        if (options.signal?.aborted) throw new AppError('UPSTREAM_FAILED', '上游请求已取消。');
+        if (controller.signal.aborted) {
+          throw new AppError('UPSTREAM_FAILED', '远程来源域名解析超时。', { reasonCode: 'DNS_LOOKUP_TIMEOUT' });
+        }
+        throw error;
+      }
 
       let response: Response;
       try {

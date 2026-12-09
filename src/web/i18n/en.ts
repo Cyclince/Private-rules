@@ -89,6 +89,10 @@ export const en: Messages = {
   'error.RATE_LIMITED': 'Too many requests. Please wait and try again.',
   'error.LOGIN_LOCKED': 'Too many failed login attempts. Try again in 15 minutes.',
   'error.UPSTREAM_FAILED': 'Failed to fetch upstream data. Check the source URL or network.',
+  'error.DNS_LOOKUP_FAILED':
+    'The server could not resolve the source hostname. Check the hostname and the server’s DNS or proxy.',
+  'error.DNS_LOOKUP_TIMEOUT':
+    'The server timed out resolving the source hostname. Check the server’s DNS or proxy and try again.',
   'error.NOT_CONFIGURED': 'Required server configuration is missing.',
   'error.SESSION_SECRET_REQUIRED': 'Node binding encryption requires a valid SESSION_SECRET.',
   'error.INTERNAL': 'Internal server error. Check server logs for details.',
