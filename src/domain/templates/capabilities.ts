@@ -11,6 +11,20 @@ export type RemoteNodeSupport = 'provider' | 'client-managed' | 'none';
 export type EmptyFallbackMechanism = 'compatible-builtin' | 'explicit-fallback-proxy' | 'none';
 
 /**
+ * Two independent rule-set placement capabilities of a client (see `getRemoteRulesetPlacement`).
+ * These are capability facts, not the emitted output: a client with `nativeInline` may still be
+ * compiled to a plain remote rule-set reference whenever that is the right choice.
+ * - `nativeInline`: the client has an inline rule-set form of its own (Surge `[Ruleset <name>]`,
+ *   mihomo / Stash `rule-providers: { type: inline }`, sing-box inline `rule_set`).
+ * - `appExpandedLocal`: the app may flatten a remote body into the client's local rule section
+ *   on demand to preserve priority when local rules run before remote lists (Loon, Quantumult X).
+ */
+export type RemoteRulesetPlacement = {
+  nativeInline: boolean;
+  appExpandedLocal: boolean;
+};
+
+/**
  * Per-client capability matrix (design §10.6).
  * Shared by linters, enhancement modules, planners, and compilers.
  *
@@ -151,7 +165,13 @@ export type ClientCapabilities = {
   geoip: GeoipSupport;
   logicalRules: boolean;
   remoteRuleset: boolean;
+  /** Client exposes a native inline rule-set form of its own (see `getRemoteRulesetPlacement`). */
   inlineRuleset: boolean;
+  /**
+   * Client evaluates its local rule section before remote lists, so the app can expand a preceding
+   * remote body into local rules to keep the authored order (see `getRemoteRulesetPlacement`).
+   * App-side rewrite, NOT a native inline form.
+   */
   localFirstRules: boolean;
   remoteNodes: RemoteNodeSupport;
   nodeRegexFilter: boolean;
@@ -536,6 +556,15 @@ export function isRuleTypeSupported(client: TemplateClientId, ruleType: RuleType
 
 export function isGroupTypeSupported(client: TemplateClientId, groupType: GroupType): boolean {
   return CLIENT_CAPABILITIES[client].supportedGroupTypes.has(groupType);
+}
+
+/** Derive available placement from the client capabilities before planning individual rules. */
+export function getRemoteRulesetPlacement(client: TemplateClientId): RemoteRulesetPlacement {
+  const caps = CLIENT_CAPABILITIES[client];
+  return {
+    nativeInline: caps.inlineRuleset,
+    appExpandedLocal: caps.remoteRuleset && caps.localFirstRules,
+  };
 }
 
 export function isRemoteFormatSupported(

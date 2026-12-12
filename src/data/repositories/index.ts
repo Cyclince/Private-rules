@@ -4,6 +4,8 @@ import { ApiKeysRepository } from './api-keys';
 import { BuiltinEditsRepository } from './builtin-edits';
 import { CardsRepository } from './cards';
 import { CatalogRepository } from './catalog';
+import { CustomNodeBindingsRepository } from './custom-node-bindings';
+import { CustomNodesRepository } from './custom-nodes';
 import { IconPacksRepository } from './icon-packs';
 import { NodeBindingsRepository } from './node-bindings';
 import { NodePoolsRepository } from './node-pools';
@@ -38,6 +40,8 @@ export type Repositories = {
   snapshots: SnapshotsRepository;
   publications: PublicationsRepository;
   nodePools: NodePoolsRepository;
+  customNodes: CustomNodesRepository;
+  customNodeBindings: CustomNodeBindingsRepository;
   builtinEdits: BuiltinEditsRepository;
   nodeBindings: NodeBindingsRepository;
   nodeSnapshots: NodeSnapshotsRepository;
@@ -64,6 +68,8 @@ export function createRepositories(database: DatabasePort): Repositories {
     snapshots: new SnapshotsRepository(db, database),
     publications: new PublicationsRepository(db, database),
     nodePools: new NodePoolsRepository(db, database),
+    customNodes: new CustomNodesRepository(db, database),
+    customNodeBindings: new CustomNodeBindingsRepository(db, database),
     builtinEdits: new BuiltinEditsRepository(db, database),
     nodeBindings: new NodeBindingsRepository(db, database),
     nodeSnapshots: new NodeSnapshotsRepository(db, database),
@@ -76,6 +82,8 @@ export * from './api-keys';
 export * from './builtin-edits';
 export * from './cards';
 export * from './catalog';
+export * from './custom-node-bindings';
+export * from './custom-nodes';
 export * from './icon-packs';
 export * from './node-bindings';
 export * from './node-pools';

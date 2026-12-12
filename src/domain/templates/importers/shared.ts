@@ -37,7 +37,7 @@ const BUILTIN_POLICY_MAP = new Map<string, BuiltinPolicyId>([
 const GROUP_TYPE_SET = new Set<GroupType>(['select', 'url-test', 'fallback', 'load-balance']);
 
 /** Deterministic FNV-1a 32-bit hex digest for stable CJK/symbol IDs without randomness. */
-function fnv1aHex(input: string): string {
+export function fnv1aHex(input: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i += 1) {
     hash ^= input.charCodeAt(i);

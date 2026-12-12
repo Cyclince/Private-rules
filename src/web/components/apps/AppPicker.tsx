@@ -164,6 +164,8 @@ export type AppPickerProps = {
   mode: AppPickerMode;
   value: readonly string[];
   onChange: (next: string[]) => void;
+  /** Optional subset of catalog apps (e.g. only apps matching a publication's clients). */
+  apps?: readonly AppDefinition[];
   /** Optional override; storage and user-agent guessing are used otherwise. */
   initialPlatform?: AppPickerPlatform;
   /** Optional override for the two views; the default is "by my device". */
@@ -186,6 +188,7 @@ export function AppPicker({
   mode,
   value,
   onChange,
+  apps: availableApps,
   initialPlatform,
   initialView = 'device',
   className = '',
@@ -193,21 +196,37 @@ export function AppPicker({
   const { t } = useI18n();
   const titleId = useId();
   const searchId = useId();
+  const catalog = availableApps ?? APPS;
+  const availablePlatforms = useMemo(() => {
+    if (!availableApps) return APP_PICKER_PLATFORMS;
+    const matched = APP_PICKER_PLATFORMS.filter((p) =>
+      catalog.some((app) => app.status !== 'planned' && appMatchesPickerPlatform(app, p)),
+    );
+    return matched.length > 0 ? matched : APP_PICKER_PLATFORMS;
+  }, [availableApps, catalog]);
+
   const [view, setView] = useState<AppPickerView>(initialView);
-  const [platform, setPlatform] = useState<AppPickerPlatform>(
-    () =>
+  const [platform, setPlatform] = useState<AppPickerPlatform>(() => {
+    const preferred =
       initialPlatform ??
       readStoredAppPickerPlatform() ??
       guessAppPickerPlatform(
         typeof navigator === 'undefined' ? '' : navigator.userAgent,
         typeof navigator === 'undefined' ? 0 : navigator.maxTouchPoints,
-      ),
-  );
+      );
+    return availablePlatforms.includes(preferred) ? preferred : availablePlatforms[0];
+  });
   const [query, setQuery] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
   const optionRefs = useRef(new Map<string, HTMLElement>());
 
-  const apps = useMemo(() => visibleAppsForView(view, platform, query), [view, platform, query]);
+  useEffect(() => {
+    if (!availablePlatforms.includes(platform)) {
+      setPlatform(availablePlatforms[0]);
+    }
+  }, [availablePlatforms, platform]);
+
+  const apps = useMemo(() => visibleAppsForView(view, platform, query, catalog), [view, platform, query, catalog]);
   const groups = useMemo(() => (view === 'family' ? groupAppsByFamily(apps) : null), [apps, view]);
   const navigableIds = useMemo(
     () => apps.filter((app) => isAppSelectable(app, mode)).map((app) => app.id),
@@ -224,8 +243,12 @@ export function AppPicker({
 
   const recommendations = useMemo(
     () =>
-      APP_PICKER_RECOMMENDATIONS[platform].map((id) => getApp(id)).filter((app): app is AppDefinition => Boolean(app)),
-    [platform],
+      APP_PICKER_RECOMMENDATIONS[platform]
+        .map((id) => getApp(id))
+        .filter(
+          (app): app is AppDefinition => app !== undefined && (!availableApps || catalog.some((c) => c.id === app.id)),
+        ),
+    [platform, availableApps, catalog],
   );
 
   const selectApp = (app: AppDefinition) => {
@@ -383,7 +406,7 @@ export function AppPicker({
 
       {view === 'device' ? (
         <div role="group" aria-label={t('apps.picker.platformLabel')} className="flex flex-wrap gap-2">
-          {APP_PICKER_PLATFORMS.map((item) => {
+          {availablePlatforms.map((item) => {
             const selected = platform === item;
             return (
               <button

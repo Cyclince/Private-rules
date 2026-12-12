@@ -2,7 +2,7 @@ import type { TemplateClientId } from '../../shared/clients';
 import type { CatalogEntry, Condition, Matcher, RemoteRuleBehavior, RemoteRuleFormat } from '../../shared/schemas/card';
 import { validateRemoteSourceUrl } from '../../infrastructure/http/fetch';
 import { classifyRuleBehavior } from '../formatters/behavior-split';
-import { CLIENT_CAPABILITIES, isRuleTypeSupported } from './capabilities';
+import { CLIENT_CAPABILITIES, getRemoteRulesetPlacement, isRuleTypeSupported } from './capabilities';
 import { emitsRulesForCard } from './compilers/card-policy';
 import type { RulesetSourceRuleEntry } from './compilers/types';
 import type { ResolvedTemplateCard } from './model';
@@ -14,9 +14,6 @@ export const DEFAULT_RULESET_UPDATE_INTERVAL_SEC = 28_800;
 
 /** Behavior split order mandated by design §9.5: Domain -> Classical -> IP. */
 export const BEHAVIOR_SPLIT_ORDER: readonly RemoteRuleBehavior[] = ['domain', 'classical', 'ipcidr'];
-
-/** Clients that execute local/inline rules before remote ruleset lists (design §10.6). */
-const LOCAL_FIRST_CLIENTS = new Set<TemplateClientId>(['loon', 'quantumult-x']);
 
 /** Clients with native GEOSITE support (design §10.6). */
 const NATIVE_GEOSITE_CLIENTS = new Set<TemplateClientId>(['mihomo', 'stash', 'sing-box']);
@@ -411,10 +408,11 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
   // - Legacy `6b83626` templates compare card indices (`cardIdx < lastInlineCardIdx` for any `inline` matcher),
   //   preserving exact same-card remote-before-inline behavior on legacy bodies.
   // - G2 templates locate the last effective matcher emission producing a supported local rule on that client.
+  const { appExpandedLocal } = getRemoteRulesetPlacement(input.client);
   let lastLocalInlineEmissionIdx = -1;
   let lastLegacyInlineCardIdx = -1;
   const legacyCardIndexByCardId = new Map<string, number>();
-  if (LOCAL_FIRST_CLIENTS.has(input.client)) {
+  if (appExpandedLocal) {
     if (input.legacyInlinePriorityCompat) {
       activeCards.forEach((card, idx) => {
         legacyCardIndexByCardId.set(card.cardId, idx);
@@ -684,7 +682,7 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
 
   emissions.forEach(({ card, matcher, matcherIndex }, emissionIdx) => {
     const beforeInlineRule =
-      LOCAL_FIRST_CLIENTS.has(input.client) &&
+      appExpandedLocal &&
       (input.legacyInlinePriorityCompat
         ? (legacyCardIndexByCardId.get(card.cardId) ?? -1) < lastLegacyInlineCardIdx
         : emissionIdx < lastLocalInlineEmissionIdx);
@@ -705,7 +703,10 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
       case 'remote': {
         const url = normalizeUrl(matcher.url);
         const format = matcher.format ?? inferFormatFromUrl(url);
-        const resolved = resolveRemoteProvider(url, matcher.behavior, format, card.cardId);
+        const resolved =
+          matcher.nativeClient === input.client && !beforeInlineRule
+            ? { url, behavior: matcher.behavior, format, hostedTranslation: false }
+            : resolveRemoteProvider(url, matcher.behavior, format, card.cardId);
         if (!resolved) return;
         const dedupeKey = `remote:${resolved.url}|${resolved.behavior}|${resolved.format}`;
         const provider = registerProvider({
@@ -779,7 +780,7 @@ export function planRulesetReferences(input: RulesetPlannerInput): RulesetPlan {
             const geositeBeforeLocal =
               beforeInlineRule ||
               (!input.legacyInlinePriorityCompat &&
-                LOCAL_FIRST_CLIENTS.has(input.client) &&
+                appExpandedLocal &&
                 Boolean(entry.geoip?.trim()) &&
                 isRuleTypeSupported(input.client, 'GEOIP') &&
                 emissionIdx <= lastLocalInlineEmissionIdx);

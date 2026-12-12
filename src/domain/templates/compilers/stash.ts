@@ -1,4 +1,5 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { buildRuleConversions } from './rule-conversions';
 import {
   DEFAULT_GEO_UPDATE_INTERVAL_HOURS,
   DEFAULT_RESOLVED_GEO_SOURCES,
@@ -1050,6 +1051,7 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
       );
       groupObj.interval =
         groupSpec.test?.intervalSec ?? body.general?.testIntervalSec ?? DEFAULT_HEALTH_CHECK.intervalSec;
+      if (groupSpec.test?.stashLazy !== undefined) groupObj.lazy = groupSpec.test.stashLazy;
       if (effectiveGroupType === 'url-test') {
         groupObj.tolerance = groupSpec.test?.toleranceMs ?? DEFAULT_HEALTH_CHECK.toleranceMs ?? 50;
       }
@@ -1293,10 +1295,17 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
   const ruleProviderKeyById = new Map<string, string>();
   const ruleProviderBehaviorById = new Map<string, RemoteRuleBehavior>();
   const ruleProviders: Record<string, Record<string, unknown>> = {};
+  /** Provider IDs whose real emission path in this compiler differs from the plan (actual path wins). */
+  const conversionOverrides = new Map<string, 'inline'>();
 
   for (const provider of plan.providers) {
     const key = allocateUniqueKey(sanitizeStashProviderKey(provider.id, 'ruleset'), usedRuleProviderKeys);
     ruleProviderKeyById.set(provider.id, key);
+    const inlineBody = inlinePayloads.get(provider.id);
+    // An inline body really is embedded into `rule-providers`: report it as inline, not as a URL.
+    if (inlineBody !== undefined && inlineBody.length > 0) {
+      conversionOverrides.set(provider.id, 'inline');
+    }
     const { entry, effectiveBehavior } = buildStashRuleProviderEntry(provider, key, inlinePayloads, items);
     ruleProviderBehaviorById.set(provider.id, effectiveBehavior);
     ruleProviders[key] = entry;
@@ -1390,7 +1399,9 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
       const providerKey = ruleProviderKeyById.get(providerId);
       if (!providerKey) continue;
       const behavior = ruleProviderBehaviorById.get(providerId);
-      const appendNoResolve = behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false);
+      const appendNoResolve =
+        (matcher.kind === 'remote' && matcher.noResolve === true) ||
+        (behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false));
       rules.push(
         appendNoResolve ? `RULE-SET,${providerKey},${policyName},no-resolve` : `RULE-SET,${providerKey},${policyName}`,
       );
@@ -1499,6 +1510,20 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
 
   const content = `${headerLines.join('\n')}\n${yamlBody}`;
 
+  // Per-source rule conversion details for the template output page (A3).
+  const ruleConversions = buildRuleConversions({
+    client: 'stash',
+    plan,
+    emissions: orderedEmissions,
+    items,
+    inlinePayloadAvailable: (providerId) => {
+      const payload = inlinePayloads.get(providerId);
+      return payload !== undefined && payload.length > 0;
+    },
+    resolveAction: (card) => resolveRulePolicyName(card, cardGroupNameById),
+    overrides: conversionOverrides,
+  });
+
   return {
     client: 'stash',
     output,
@@ -1509,6 +1534,7 @@ export function compileStash(input: CompileTemplateInput): CompiledConfigResult 
       client: 'stash',
       output,
       items,
+      ruleConversions,
       stats: {
         proxyProviders: Object.keys(proxyProviders).length,
         inlineProxies: topLevelProxies.length,

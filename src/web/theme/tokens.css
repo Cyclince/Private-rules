@@ -262,22 +262,18 @@ html.theme-transition input {
 
 @keyframes shell-side-in {
   from {
-    opacity: 0;
-    transform: translateX(-12px);
+    transform: translateX(-10px);
   }
   to {
-    opacity: 1;
     transform: translateX(0);
   }
 }
 
 @keyframes shell-main-in {
   from {
-    opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px);
   }
   to {
-    opacity: 1;
     transform: translateY(0);
   }
 }
@@ -294,22 +290,18 @@ html.theme-transition input {
 /* M4a global motion: page direction, feedback, lists, themes, tabs */
 @keyframes page-in-right {
   from {
-    opacity: 0;
-    transform: translateX(14px);
+    transform: translateX(10px);
   }
   to {
-    opacity: 1;
     transform: translateX(0);
   }
 }
 
 @keyframes page-in-left {
   from {
-    opacity: 0;
-    transform: translateX(-14px);
+    transform: translateX(-10px);
   }
   to {
-    opacity: 1;
     transform: translateX(0);
   }
 }
@@ -327,33 +319,27 @@ html.theme-transition input {
 
 @keyframes tab-content-in {
   from {
-    opacity: 0;
-    transform: translateX(8px);
+    transform: translateX(6px);
   }
   to {
-    opacity: 1;
     transform: translateX(0);
   }
 }
 
 @keyframes stagger-in {
   from {
-    opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
   to {
-    opacity: 1;
     transform: translateY(0);
   }
 }
 
 @keyframes content-in {
   from {
-    opacity: 0;
     transform: translateY(3px);
   }
   to {
-    opacity: 1;
     transform: translateY(0);
   }
 }
@@ -594,28 +580,21 @@ html.theme-transition input {
   }
 
   .motion-page {
-    animation: fade-in var(--motion-base) var(--ease-out) both;
-  }
-
-  /* Entering a detail page: View Transition handles it when available (shared
-     elements), CSS slides the page in otherwise. */
-  html:not(.vt-ready) .motion-page[data-motion='forward'] {
-    animation: page-in-right var(--motion-slow) var(--ease-out) both;
-  }
-
-  html.vt-ready .motion-page[data-motion='forward'] {
     animation: none;
   }
 
-  /* Returns and same-level fades never use View Transitions (the overlay would
-     block the next interaction), so they always animate here. Fade-through only
-     touches opacity; returns slide the new page in from the left. */
+  /* Directional transitions keep first frame at opacity: 1 and use short transforms
+     so pages are immediately visible and interactive without VT overlay blocking. */
+  html .motion-page[data-motion='forward'] {
+    animation: page-in-right var(--motion-fast) var(--ease-out) both;
+  }
+
   html .motion-page[data-motion='back'] {
-    animation: page-in-left var(--motion-slow) var(--ease-out) both;
+    animation: page-in-left var(--motion-fast) var(--ease-out) both;
   }
 
   .motion-content-in {
-    animation: content-in var(--motion-base) var(--ease-out) both;
+    animation: content-in var(--motion-fast) var(--ease-out) both;
   }
 
   .motion-skeleton-out {
@@ -623,12 +602,12 @@ html.theme-transition input {
   }
 
   .motion-tab-panel {
-    animation: tab-content-in var(--motion-base) var(--ease-out) both;
+    animation: tab-content-in var(--motion-fast) var(--ease-out) both;
   }
 
   .motion-stagger-item {
-    animation: stagger-in var(--motion-base) var(--ease-out) both;
-    animation-delay: calc(var(--stagger-index, 0) * 24ms);
+    animation: stagger-in var(--motion-fast) var(--ease-out) both;
+    animation-delay: calc(min(max(var(--stagger-index, 0), 0), 5) * 12ms);
   }
 
   .motion-indicator {
@@ -691,6 +670,14 @@ html.vt-ready::view-transition-new(app-bottom-nav) {
   animation: none;
 }
 
+html::view-transition,
+html::view-transition-group(*),
+html::view-transition-image-pair(*),
+html::view-transition-old(*),
+html::view-transition-new(*) {
+  pointer-events: none;
+}
+
 html.vt-ready::view-transition-group(root) {
   animation-duration: var(--motion-fast);
   animation-timing-function: var(--ease-out);
@@ -746,15 +733,15 @@ html.vt-ready::view-transition-old(shared-templates-title) {
 }
 
 .login-arrival .shell-sidebar {
-  animation: shell-side-in var(--motion-base) var(--ease-out) both;
+  animation: shell-side-in var(--motion-fast) var(--ease-out) both;
 }
 
 .login-arrival .shell-main {
-  animation: shell-main-in var(--motion-base) var(--ease-out) 40ms both;
+  animation: shell-main-in var(--motion-fast) var(--ease-out) both;
 }
 
 .login-arrival .shell-bottom-nav {
-  animation: slide-up-in var(--motion-base) var(--ease-out) 40ms both;
+  animation: slide-up-in var(--motion-fast) var(--ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

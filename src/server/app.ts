@@ -11,6 +11,7 @@ import { backupRoutes } from './routes/backup';
 import { builtinEditRoutes } from './routes/builtin-edits';
 import { cardRoutes } from './routes/cards';
 import { catalogRoutes } from './routes/catalog';
+import { customNodeRoutes } from './routes/custom-nodes';
 import { healthRoutes } from './routes/health';
 import { legacyAliasRoutes } from './routes/legacy-aliases';
 import { linksRoutes } from './routes/links';
@@ -53,6 +54,7 @@ export function createApp() {
     .route('/', builtinEditRoutes)
     .route('/', moduleRoutes)
     .route('/', cardRoutes)
+    .route('/', customNodeRoutes)
     .route('/', poolRoutes)
     .route('/', templateRoutes)
     .route('/', snapshotRoutes)

@@ -3,6 +3,7 @@ import { APPS, getApp, type AppDefinition } from '../../../shared/apps';
 import { TEMPLATE_CLIENTS, type TemplateClientId } from '../../../shared/clients';
 import type { RuleCategory } from '../../../types/domain-rules';
 import type { MessageKey } from '../../i18n';
+import type { CategorySortKey, SortDirection } from '../subscriptions/subscription-helpers';
 import { resolveAccessPolicy } from '../subscriptions/subscription-helpers';
 
 /** The publish center lists two kinds of things: ruleset links and full configurations (design r3 §3). */
@@ -82,4 +83,73 @@ export function publicationAccessLabelKey(access: PublicationWithLinks['access']
   if (access === 'public') return 'subscriptions.publicationAccessPublic';
   if (access === 'disabled') return 'subscriptions.publicationAccessDisabled';
   return 'subscriptions.publicationAccessPrivate';
+}
+
+export function sortPublications(
+  publications: readonly PublicationWithLinks[],
+  key: CategorySortKey,
+  direction: SortDirection,
+): PublicationWithLinks[] {
+  const sign = direction === 'desc' ? -1 : 1;
+  return [...publications].sort((a, b) => {
+    if (key === 'alpha') {
+      return a.slug.localeCompare(b.slug, 'zh-CN') * sign;
+    }
+    if (key === 'count') {
+      return (a.clients.length - b.clients.length) * sign;
+    }
+    const aTime = key === 'created' ? a.createdAt : a.updatedAt;
+    const bTime = key === 'created' ? b.createdAt : b.updatedAt;
+    return (new Date(aTime ?? 0).getTime() - new Date(bTime ?? 0).getTime()) * sign;
+  });
+}
+
+/** Apps in the catalog whose full-config compiler is included in this publication's clients. */
+export function appsForPublicationClients(clients: readonly TemplateClientId[]): AppDefinition[] {
+  return APPS.filter(
+    (app) => app.status !== 'planned' && app.templateClientId !== null && clients.includes(app.templateClientId),
+  );
+}
+
+/**
+ * Resolves the active app (or explicit unavailable label) for a template publication detail page.
+ * An explicit `?app=` that is not published for this publication surfaces as unavailable instead of
+ * silently falling back; without `?app=`, a remembered app is used only if this publication supports it.
+ */
+export function resolvePublicationDetailAppSelection(
+  publication: Pick<PublicationWithLinks, 'clients'>,
+  searchApp?: string | null,
+  storedAppId?: string | null,
+): { activeApp: AppDefinition | null; unavailableAppLabel: string | null } {
+  const trimmedSearch = typeof searchApp === 'string' ? searchApp.trim() : '';
+  if (trimmedSearch) {
+    const rawUrlApp = getApp(trimmedSearch) ?? null;
+    if (rawUrlApp && rawUrlApp.status !== 'planned') {
+      const supported = rawUrlApp.templateClientId !== null && publication.clients.includes(rawUrlApp.templateClientId);
+      return {
+        activeApp: rawUrlApp,
+        unavailableAppLabel: supported ? null : rawUrlApp.name,
+      };
+    }
+    return {
+      activeApp: null,
+      unavailableAppLabel: rawUrlApp?.name ?? trimmedSearch,
+    };
+  }
+
+  const storedApp = storedAppId ? (getApp(storedAppId) ?? null) : null;
+  if (
+    storedApp &&
+    storedApp.status !== 'planned' &&
+    storedApp.templateClientId !== null &&
+    publication.clients.includes(storedApp.templateClientId)
+  ) {
+    return { activeApp: storedApp, unavailableAppLabel: null };
+  }
+
+  for (const client of publication.clients) {
+    const mapped = appForTemplateClient(client);
+    if (mapped) return { activeApp: mapped, unavailableAppLabel: null };
+  }
+  return { activeApp: null, unavailableAppLabel: null };
 }

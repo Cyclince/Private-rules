@@ -69,17 +69,35 @@ test.describe('G-01b Simple Save, Tier Switch & Upstream Sync CAS E2E', () => {
     expect(settingsBeforeRes.status()).toBe(200);
     const settingsBefore = await settingsBeforeRes.json();
 
-    const qcRes = await page.request.post('/api/templates/quick-create', {
+    const qcRes = await page.request.post('/api/templates', {
       data: {
         name: `G01b Simple CAS ${suffix}`,
-        complexity: 'advanced',
-        clients: ['mihomo'],
-        scenarios: [
-          { id: 'domestic-direct', enabled: true },
-          { id: 'ad-block', enabled: true },
-          { id: 'telegram', enabled: false, route: 'proxy' },
-        ],
-        rulesets: [],
+        baseKind: 'blank',
+        baseBody: {
+          slots: [],
+          cards: [{ cardId: 'telegram', enabled: false }],
+          embeddedCards: [
+            {
+              id: 'telegram',
+              slug: 'telegram',
+              name: 'Telegram',
+              category: 'other',
+              stage: 'app',
+              group: { type: 'select', candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+              matchers: [
+                {
+                  kind: 'inline',
+                  conditions: [{ op: 'rule', rule: { type: 'DOMAIN-SUFFIX', value: 'telegram.example' } }],
+                },
+              ],
+            },
+          ],
+          groupMode: 'select',
+          final: { kind: 'builtin', id: 'DIRECT' },
+          output: 'full',
+          dns: { mode: 'fake-ip' },
+          modules: [],
+        },
       },
       headers: JSON_HEADERS,
     });
@@ -91,19 +109,20 @@ test.describe('G-01b Simple Save, Tier Switch & Upstream Sync CAS E2E', () => {
     const initialUpdatedAt = createdJson.template.updatedAt;
 
     try {
-      // 1. Simple Routing Tab: toggle scenario -> external concurrent save -> save sends stale expectedUpdatedAt -> 409 preserves toggle & dirty state
+      // 1. Simple Mode: toggle card -> external concurrent save -> save sends stale expectedUpdatedAt -> 409 preserves toggle & dirty state
       await page.goto(`/admin/templates/${templateId}`);
       await expect(page.getByTestId('template-detail-page')).toBeVisible();
-      await expect(page.getByTestId('simple-routing-tab')).toBeVisible();
+      await expect(page.getByTestId('template-simple-mode-panel')).toBeVisible();
 
-      const telegramToggle = page.getByTestId('simple-scenario-toggle-telegram');
+      const telegramToggle = page.getByTestId('simple-mode-card-switch-telegram');
       await expect(telegramToggle).toHaveAttribute('aria-checked', 'false');
       await telegramToggle.click();
       await expect(telegramToggle).toHaveAttribute('aria-checked', 'true');
-      await expect(page.getByTestId('simple-routing-save-btn')).toBeEnabled();
+      await expect(page.getByTestId('editor-dirty-badge')).toBeVisible();
+      await expect(page.getByTestId('editor-save-version-btn')).toBeEnabled();
 
       // Concurrent external save advances server updatedAt
-      const concurrentRes = await page.request.patch(`/api/templates/${templateId}/simple`, {
+      const concurrentRes = await page.request.patch(`/api/templates/${templateId}`, {
         data: {
           name: `G01b Concurrent Winner ${suffix}`,
           expectedUpdatedAt: initialUpdatedAt,
@@ -113,7 +132,7 @@ test.describe('G-01b Simple Save, Tier Switch & Upstream Sync CAS E2E', () => {
       expect(concurrentRes.status()).toBe(200);
 
       let capturedSimpleBody: Record<string, unknown> | null = null;
-      await page.route(`**/api/templates/${templateId}/simple`, async (route) => {
+      await page.route(`**/api/templates/${templateId}`, async (route) => {
         if (route.request().method() === 'PATCH') {
           capturedSimpleBody = route.request().postDataJSON() as Record<string, unknown>;
         }
@@ -121,44 +140,49 @@ test.describe('G-01b Simple Save, Tier Switch & Upstream Sync CAS E2E', () => {
       });
 
       const conflictResPromise = page.waitForResponse(
-        (res) => res.url().includes(`/api/templates/${templateId}/simple`) && res.request().method() === 'PATCH',
+        (res) => res.url().endsWith(`/api/templates/${templateId}`) && res.request().method() === 'PATCH',
       );
-      await page.getByTestId('simple-routing-save-btn').click();
+      await page.getByTestId('editor-save-version-btn').click();
       const conflictRes = await conflictResPromise;
       expect(conflictRes.status()).toBe(409);
       expect(capturedSimpleBody?.expectedUpdatedAt).toBe(initialUpdatedAt);
 
       // User selection & dirty state are preserved on 409
       await expect(telegramToggle).toHaveAttribute('aria-checked', 'true');
-      await expect(page.getByTestId('simple-routing-save-btn')).toBeEnabled();
-      await page.unroute(`**/api/templates/${templateId}/simple`);
+      await expect(page.getByTestId('editor-dirty-badge')).toBeVisible();
+      await expect(page.getByTestId('editor-remote-conflict-banner')).toBeVisible();
+      await page.unroute(`**/api/templates/${templateId}`);
 
-      // 2. Reload fresh state -> Tier switch sends fresh expectedUpdatedAt
+      // 2. Reload fresh state -> switch to Visual mode, edit groupMode, save sends fresh expectedUpdatedAt
       await page.goto(`/admin/templates/${templateId}`);
-      await expect(page.getByTestId('template-tier-switch')).toHaveAttribute('data-tier', 'advanced');
+      await expect(page.getByTestId('template-mode-switch')).toHaveAttribute('data-mode', 'simple');
 
-      const freshSimpleRes = await page.request.get(`/api/templates/${templateId}/simple`);
-      expect(freshSimpleRes.status()).toBe(200);
-      const freshUpdatedAt = ((await freshSimpleRes.json()) as { template: { updatedAt: string } }).template.updatedAt;
+      const freshDetailRes = await page.request.get(`/api/templates/${templateId}`);
+      expect(freshDetailRes.status()).toBe(200);
+      const freshUpdatedAt = ((await freshDetailRes.json()) as { template: { updatedAt: string } }).template.updatedAt;
 
-      let capturedTierBody: Record<string, unknown> | null = null;
-      await page.route(`**/api/templates/${templateId}/simple`, async (route) => {
+      await page.getByTestId('template-mode-visual').click();
+      await expect(page.getByTestId('template-mode-switch')).toHaveAttribute('data-mode', 'visual');
+      await page.getByTestId('editor-center-tab-rules').click();
+      await page.getByTestId('editor-group-mode-fallback').click();
+
+      let capturedVisualBody: Record<string, unknown> | null = null;
+      await page.route(`**/api/templates/${templateId}`, async (route) => {
         if (route.request().method() === 'PATCH') {
-          capturedTierBody = route.request().postDataJSON() as Record<string, unknown>;
+          capturedVisualBody = route.request().postDataJSON() as Record<string, unknown>;
         }
         await route.continue();
       });
 
-      const tierResPromise = page.waitForResponse(
-        (res) => res.url().includes(`/api/templates/${templateId}/simple`) && res.request().method() === 'PATCH',
+      const visualSavePromise = page.waitForResponse(
+        (res) => res.url().endsWith(`/api/templates/${templateId}`) && res.request().method() === 'PATCH',
       );
-      await page.getByTestId('template-tier-pro').click();
-      const tierRes = await tierResPromise;
-      expect(tierRes.status()).toBe(200);
-      expect(capturedTierBody?.expectedUpdatedAt).toBe(freshUpdatedAt);
-      expect(capturedTierBody?.complexity).toBe('pro');
-      await expect(page.getByTestId('template-tier-switch')).toHaveAttribute('data-tier', 'pro');
-      await page.unroute(`**/api/templates/${templateId}/simple`);
+      await page.getByTestId('editor-save-version-btn').click();
+      const visualSaveRes = await visualSavePromise;
+      expect(visualSaveRes.status()).toBe(200);
+      expect(capturedVisualBody?.expectedUpdatedAt).toBe(freshUpdatedAt);
+      await expect(page.getByTestId('editor-dirty-badge')).toHaveCount(0);
+      await page.unroute(`**/api/templates/${templateId}`);
 
       // 3. Upstream sync confirmation sends baselineUpdatedAt and keeps dialog open on 409
       const afterTierDetailRes = await page.request.get(`/api/templates/${templateId}`);

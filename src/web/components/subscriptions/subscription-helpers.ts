@@ -25,6 +25,7 @@ export type FormatLinkGroup = {
 };
 
 const SORT_STORAGE_KEY = 'private-rules-sort-subscriptions';
+export const PUBLICATION_SORT_STORAGE_KEY = 'private-rules-sort-publications';
 const VALID_SORT_KEYS = new Set<CategorySortKey>(['alpha', 'count', 'created', 'modified']);
 
 /**
@@ -48,10 +49,13 @@ export function accessPolicyToPatch(policy: AccessPolicy): {
   return accessStateToFlags(policy === 'token' ? 'private' : policy === 'public' ? 'public' : 'blocked');
 }
 
-export function readStoredSubscriptionSort(): { key: CategorySortKey; direction: SortDirection } {
+export function readStoredSubscriptionSort(storageKey = SORT_STORAGE_KEY): {
+  key: CategorySortKey;
+  direction: SortDirection;
+} {
   if (typeof window === 'undefined') return { key: 'alpha', direction: 'asc' };
   try {
-    const saved = window.localStorage.getItem(SORT_STORAGE_KEY);
+    const saved = window.localStorage.getItem(storageKey);
     if (!saved) return { key: 'alpha', direction: 'asc' };
     const [rawKey, rawDir] = saved.split(':');
     const key = VALID_SORT_KEYS.has(rawKey as CategorySortKey) ? (rawKey as CategorySortKey) : 'alpha';
@@ -62,10 +66,14 @@ export function readStoredSubscriptionSort(): { key: CategorySortKey; direction:
   }
 }
 
-export function writeStoredSubscriptionSort(key: CategorySortKey, direction: SortDirection): void {
+export function writeStoredSubscriptionSort(
+  key: CategorySortKey,
+  direction: SortDirection,
+  storageKey = SORT_STORAGE_KEY,
+): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(SORT_STORAGE_KEY, `${key}:${direction}`);
+    window.localStorage.setItem(storageKey, `${key}:${direction}`);
   } catch {
     // Ignore storage failures in restricted contexts.
   }

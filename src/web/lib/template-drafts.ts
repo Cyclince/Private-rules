@@ -10,6 +10,10 @@ export type TemplateDraftRecord = {
   baseBody: TemplateBody;
   overlay: TemplateOverlay;
   note: string;
+  /** Optional raw YAML code buffer preserved across tab switches / refreshes (including invalid YAML). */
+  codeText?: string;
+  /** True when `codeText` currently has syntax/schema/lossless errors and cannot be applied to `overlay`. */
+  codeInvalid?: boolean;
 };
 
 const DB_NAME = 'private-rules-template-drafts';
@@ -125,6 +129,8 @@ export function isDraftDifferentFromServer(
   draft: TemplateDraftRecord,
   serverTemplate: Pick<TemplateRecord, 'name' | 'slug' | 'description' | 'baseBody' | 'overlay'>,
 ): boolean {
+  if (draft.codeInvalid) return true;
+  if (typeof draft.codeText === 'string' && draft.codeText.length > 0) return true;
   if (draft.name !== serverTemplate.name) return true;
   if (draft.slug !== serverTemplate.slug) return true;
   if (draft.description !== serverTemplate.description) return true;

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { Sparkles } from 'lucide-react';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { ArrowRight, Smartphone, Sparkles } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import dashboardBannerUrl from '../assets/miku-dashboard-banner.webp';
 import { loadPageTranslations, useI18n } from '../i18n';
@@ -90,6 +90,18 @@ function DashboardPage() {
             <h2 className="text-xl font-semibold tracking-tight text-[#e8f4f4]">{t('dashboard.title')}</h2>
             <p className="text-sm text-[#b7d3d9]">{t('dashboard.overviewSubtitle')}</p>
           </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+          <p className="text-xs text-text-muted">{t('dashboard.welcomeEntryHint')}</p>
+          <Link
+            to="/welcome"
+            data-testid="dashboard-welcome-link"
+            className="motion-btn inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-muted px-3 py-1.5 text-xs font-medium text-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <Smartphone className="h-3.5 w-3.5 text-primary" />
+            <span>{t('dashboard.welcomeEntryBtn')}</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
         </div>
       </section>
       <Suspense fallback={<OverviewGridFallback />}>

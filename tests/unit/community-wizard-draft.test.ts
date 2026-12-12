@@ -208,7 +208,9 @@ describe('C3a2a community-wizard-draft', () => {
     });
     expect(draft.step).toBe('bind');
 
-    // Deselecting last client blocks advancing to confirm
+    // Deselecting the explicitly selected client blocks advancing to confirm.
+    expect(draft.selectedClients).toEqual([]);
+    draft = communityWizardReducer(draft, { type: 'TOGGLE_CLIENT', clientId: 'mihomo' });
     draft = communityWizardReducer(draft, { type: 'TOGGLE_CLIENT', clientId: 'mihomo' });
     expect(draft.selectedClients).toEqual([]);
     expect(canAdvanceFromBindStep(draft)).toEqual({ ok: false, reason: 'client_required' });
@@ -733,6 +735,7 @@ describe('C3a2b community-wizard-delivery', () => {
       catalogId: 'acl4ssr-online-mini',
       catalogName: 'ACL4SSR Online Mini',
     });
+    dispatch({ type: 'SET_CLIENTS', clients: ['mihomo'] });
     dispatch({
       type: 'SET_SUBSCRIPTION_URL',
       url: 'https://sub.example.com/api/v1?token=secret',
@@ -819,6 +822,7 @@ describe('C3a2b community-wizard-delivery', () => {
       catalogId: 'acl4ssr-online-mini',
       catalogName: 'ACL4SSR Online Mini',
     });
+    dispatch({ type: 'SET_CLIENTS', clients: ['mihomo'] });
     dispatch({
       type: 'SET_SUBSCRIPTION_URL',
       url: 'https://sub.example.com/api/v1?token=secret',

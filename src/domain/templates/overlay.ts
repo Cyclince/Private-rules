@@ -665,6 +665,12 @@ export function applyOverlay(baseBody: TemplateBody, overlay: readonly TemplateO
         return;
       }
 
+      case 'setRuleOutput': {
+        if (op.ruleOutput) resolved.ruleOutput = structuredClone(op.ruleOutput);
+        else delete resolved.ruleOutput;
+        appliedCount += 1;
+        return;
+      }
       case 'setLegacyGeodata': {
         if (op.legacyGeodata) {
           resolved.legacyGeodata = true;

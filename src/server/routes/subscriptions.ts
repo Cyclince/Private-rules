@@ -216,7 +216,11 @@ async function servePublication(c: AppContext, slug: string, file: string, acces
     );
   }
 
-  const isBClassWithBindings = TEMPLATE_CLIENTS[delivery.client].nodeAccess === 'B' && delivery.bindingRows.length > 0;
+  // Custom-node slots are inlined server-side exactly like airport snapshots, so the
+  // snapshot freshness header applies to both kinds of node reference.
+  const isBClassWithBindings =
+    TEMPLATE_CLIENTS[delivery.client].nodeAccess === 'B' &&
+    (delivery.bindingRows.length > 0 || delivery.customBindingRows.length > 0);
   const staleSlotIds = delivery.staleSlotIds ?? [];
   const hasStaleFromDelivery = staleSlotIds.length > 0;
 

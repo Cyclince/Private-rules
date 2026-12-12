@@ -16,7 +16,7 @@ import {
 import { lazy, Suspense, useState } from 'react';
 import type { CommunityPreviewResult } from '../../../application/templates/community';
 import type { CommunityCatalogEntry, CommunityCatalogSource } from '../../../builtin/community-catalog';
-import type { ComplexityTier, TemplateGroupMode, TemplateRecord } from '../../../shared/schemas/template';
+import type { TemplateGroupMode, TemplateRecord } from '../../../shared/schemas/template';
 import { useI18n, type MessageKey } from '../../i18n';
 import { api, formatApiError, readApiJson } from '../../lib/api';
 import { isTelegramSession } from '../../lib/auth-guard';
@@ -25,11 +25,9 @@ import {
   canPreviewCommunityEntry,
   COMMUNITY_MODE_OPTIONS,
   COMMUNITY_SOURCE_OPTIONS,
-  COMMUNITY_TIER_OPTIONS,
   DEFAULT_COMMUNITY_PLAZA_FILTER,
   getCommunityBrowseUrl,
   getCommunityEntrySummary,
-  hasActiveCommunityFilters,
   isCommunityEntryLinkOnly,
   selectCommunityEntry,
   toCommunityCatalogQueryFilter,
@@ -41,7 +39,10 @@ import { useToast } from '../../lib/toast';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
-import { EmptyState } from '../ui/empty-state';
+import { Input } from '../ui/input';
+import { CommunityCatalogBrowser, type CommunityCatalogSection } from './CommunityCatalogBrowser';
+import { CommunityVariantList } from './CommunityVariantList';
+import { NativeTemplatePreviewDetails } from './NativeTemplatePreviewDetails';
 
 const TemplateImportWizardDialog = lazy(() =>
   import('./TemplateImportWizardDialog').then((m) => ({ default: m.TemplateImportWizardDialog })),
@@ -57,17 +58,8 @@ function sourceLabelKey(source: CommunityCatalogSource): MessageKey {
       return 'communityPlaza.source.666osYyds';
     case 'mihomo-yamls':
       return 'communityPlaza.source.mihomoYamls';
-  }
-}
-
-function tierLabelKey(tier: ComplexityTier): MessageKey {
-  switch (tier) {
-    case 'simple':
-      return 'communityPlaza.tier.simple';
-    case 'advanced':
-      return 'communityPlaza.tier.advanced';
-    case 'pro':
-      return 'communityPlaza.tier.pro';
+    case 'native-community':
+      return 'communityPlaza.source.communityNative';
   }
 }
 
@@ -77,9 +69,19 @@ function modeLabelKey(mode: TemplateGroupMode): MessageKey {
 
 export type CommunityTemplatePlazaProps = {
   onSelect?: (selection: CommunityPlazaSelection) => void;
+  appId?: string;
+  section?: CommunityCatalogSection;
+  onAppChange?: (appId: string | undefined) => void;
+  onSectionChange?: (section: CommunityCatalogSection) => void;
 };
 
-export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps = {}) {
+export function CommunityTemplatePlaza({
+  onSelect,
+  appId,
+  section,
+  onAppChange,
+  onSectionChange,
+}: CommunityTemplatePlazaProps = {}) {
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const navigate = useNavigate();
@@ -95,6 +97,7 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [selection, setSelection] = useState<CommunityPlazaSelection | null>(null);
+  const [templateName, setTemplateName] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
 
   const catalogQuery = useQuery(communityTemplatesListQueryOptions(toCommunityCatalogQueryFilter(filter)));
@@ -126,7 +129,10 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
     mutationFn: async (currentSelection: CommunityPlazaSelection) =>
       readApiJson<{ template: TemplateRecord }>(
         await api.api.templates['from-community'].$post({
-          json: buildCreateFromCommunityPayload(currentSelection),
+          json: {
+            ...buildCreateFromCommunityPayload(currentSelection),
+            ...(templateName.trim() ? { name: templateName.trim() } : {}),
+          },
         }),
       ),
     onSuccess: async (result) => {
@@ -148,13 +154,20 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
   };
 
   const handleSelectClick = (entry: CommunityCatalogEntry) => {
-    const next = selectCommunityEntry(entry, previewById[entry.id]);
+    const preview = previewById[entry.id];
+    if (
+      entry.source === 'native-community' &&
+      (!preview || preview.report.items.some((item) => item.severity === 'block'))
+    )
+      return;
+    const next = selectCommunityEntry(entry, preview);
     if (!next) return;
     setCreateError(null);
-    if (onSelect) {
+    if (onSelect && entry.source !== 'native-community') {
       onSelect(next);
       return;
     }
+    setTemplateName(next.entry.name);
     setSelection(next);
   };
 
@@ -212,9 +225,6 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="primary">{t('communityPlaza.selectedBadge')}</Badge>
                   <Badge variant="outline">{selection.entry.spdx}</Badge>
-                  {selection.entry.tier ? (
-                    <Badge variant="default">{t(tierLabelKey(selection.entry.tier))}</Badge>
-                  ) : null}
                   {selection.entry.groupMode ? (
                     <Badge variant="default">{t(modeLabelKey(selection.entry.groupMode))}</Badge>
                   ) : null}
@@ -273,6 +283,18 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <span>{t('communityPlaza.nextStepNotice')}</span>
             </div>
+            {selection.preview?.report.native ? (
+              <label className="flex flex-col gap-1 text-xs font-medium">
+                {t('templates.fieldName')}
+                <Input
+                  value={templateName}
+                  onChange={(event) => setTemplateName(event.target.value)}
+                  maxLength={120}
+                  data-testid="plaza-native-template-name"
+                  disabled={createMutation.isPending || inTelegram}
+                />
+              </label>
+            ) : null}
 
             {createError ? (
               <p role="alert" data-testid="plaza-create-error" className="text-xs text-danger">
@@ -324,57 +346,29 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
                 ))}
               </div>
 
-              {/* Tier & Mode filters */}
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-xs font-medium text-text-muted">{t('communityPlaza.filterTier')}</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-medium text-text-muted">{t('communityPlaza.filterMode')}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="plaza-filter-mode-all"
+                  variant={filter.mode === 'all' ? 'primary' : 'outline'}
+                  onClick={() => setFilter((prev) => ({ ...prev, mode: 'all' }))}
+                >
+                  {t('communityPlaza.filterAll')}
+                </Button>
+                {COMMUNITY_MODE_OPTIONS.map((mode) => (
                   <Button
+                    key={mode}
                     type="button"
                     size="sm"
-                    data-testid="plaza-filter-tier-all"
-                    variant={filter.tier === 'all' ? 'primary' : 'outline'}
-                    onClick={() => setFilter((prev) => ({ ...prev, tier: 'all' }))}
+                    data-testid={`plaza-filter-mode-${mode}`}
+                    variant={filter.mode === mode ? 'primary' : 'outline'}
+                    onClick={() => setFilter((prev) => ({ ...prev, mode }))}
                   >
-                    {t('communityPlaza.filterAll')}
+                    {t(modeLabelKey(mode))}
                   </Button>
-                  {COMMUNITY_TIER_OPTIONS.map((tier) => (
-                    <Button
-                      key={tier}
-                      type="button"
-                      size="sm"
-                      data-testid={`plaza-filter-tier-${tier}`}
-                      variant={filter.tier === tier ? 'primary' : 'outline'}
-                      onClick={() => setFilter((prev) => ({ ...prev, tier }))}
-                    >
-                      {t(tierLabelKey(tier))}
-                    </Button>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-xs font-medium text-text-muted">{t('communityPlaza.filterMode')}</span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    data-testid="plaza-filter-mode-all"
-                    variant={filter.mode === 'all' ? 'primary' : 'outline'}
-                    onClick={() => setFilter((prev) => ({ ...prev, mode: 'all' }))}
-                  >
-                    {t('communityPlaza.filterAll')}
-                  </Button>
-                  {COMMUNITY_MODE_OPTIONS.map((mode) => (
-                    <Button
-                      key={mode}
-                      type="button"
-                      size="sm"
-                      data-testid={`plaza-filter-mode-${mode}`}
-                      variant={filter.mode === mode ? 'primary' : 'outline'}
-                      onClick={() => setFilter((prev) => ({ ...prev, mode }))}
-                    >
-                      {t(modeLabelKey(mode))}
-                    </Button>
-                  ))}
-                </div>
+                ))}
               </div>
             </CardContent>
           </Card>
@@ -502,38 +496,42 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
                   </div>
                 ) : null}
 
-                <div className="flex flex-col gap-1.5">
-                  <div className="text-xs font-medium text-text">
-                    {t('communityPlaza.previewWarnings')} ({activePreview.report.items.length})
-                  </div>
-                  {activePreview.report.items.length === 0 ? (
-                    <p className="rounded-[var(--radius-md)] border border-border bg-surface-muted px-3 py-2 text-xs text-text-muted">
-                      {t('communityPlaza.previewNoWarnings')}
-                    </p>
-                  ) : (
-                    <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto rounded-[var(--radius-md)] border border-border bg-bg p-2">
-                      {activePreview.report.items.map((item, idx) => (
-                        <li
-                          key={`${item.code}-${idx}`}
-                          className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-border/60 bg-surface px-2.5 py-2 text-xs"
-                        >
-                          {item.severity === 'warning' ? (
-                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
-                          ) : (
-                            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge variant={item.severity === 'warning' ? 'warning' : 'outline'}>{item.code}</Badge>
-                              <span className="font-mono text-[11px] text-text-muted">{item.source}</span>
+                {activePreview.report.native ? (
+                  <NativeTemplatePreviewDetails {...activePreview.report.native} items={activePreview.report.items} />
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="text-xs font-medium text-text">
+                      {t('communityPlaza.previewWarnings')} ({activePreview.report.items.length})
+                    </div>
+                    {activePreview.report.items.length === 0 ? (
+                      <p className="rounded-[var(--radius-md)] border border-border bg-surface-muted px-3 py-2 text-xs text-text-muted">
+                        {t('communityPlaza.previewNoWarnings')}
+                      </p>
+                    ) : (
+                      <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto rounded-[var(--radius-md)] border border-border bg-bg p-2">
+                        {activePreview.report.items.map((item, idx) => (
+                          <li
+                            key={`${item.code}-${idx}`}
+                            className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-border/60 bg-surface px-2.5 py-2 text-xs"
+                          >
+                            {item.severity === 'warning' ? (
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+                            ) : (
+                              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge variant={item.severity === 'warning' ? 'warning' : 'outline'}>{item.code}</Badge>
+                                <span className="font-mono text-[11px] text-text-muted">{item.source}</span>
+                              </div>
+                              <p className="mt-0.5 text-text">{item.message}</p>
                             </div>
-                            <p className="mt-0.5 text-text">{item.message}</p>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
           ) : null}
@@ -565,31 +563,40 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
                 </Button>
               </CardContent>
             </Card>
-          ) : entries.length === 0 ? (
-            <div data-testid="plaza-empty">
-              <EmptyState
-                title={t('communityPlaza.emptyTitle')}
-                description={t('communityPlaza.emptyDesc')}
-                action={
-                  hasActiveCommunityFilters(filter) ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      data-testid="plaza-reset-filters-btn"
-                      onClick={() => setFilter(DEFAULT_COMMUNITY_PLAZA_FILTER)}
-                    >
-                      {t('communityPlaza.resetFiltersBtn')}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2" data-testid="plaza-catalog-grid">
-              {entries.map((entry) => {
+            <CommunityCatalogBrowser
+              entries={entries}
+              appId={appId}
+              section={section}
+              onAppChange={(nextApp) => {
+                setActivePreviewId(null);
+                onAppChange?.(nextApp);
+              }}
+              onSectionChange={(nextSection) => {
+                setActivePreviewId(null);
+                onSectionChange?.(nextSection);
+              }}
+              renderEntry={(entry) => {
                 const linkOnly = isCommunityEntryLinkOnly(entry);
                 const isPreviewingThis = previewMutation.isPending && previewingId === entry.id;
+                const variants =
+                  entry.meta.assetKind === 'profile'
+                    ? entries
+                        .filter(
+                          (other) =>
+                            other.id !== entry.id &&
+                            other.meta.assetKind === 'profile' &&
+                            other.meta.familyId === entry.meta.familyId,
+                        )
+                        .map((other) => ({
+                          id: other.id,
+                          name: other.name,
+                          target: other.meta.nativeTarget,
+                          versionRange: other.meta.versionRange,
+                          browseUrl: getCommunityBrowseUrl(other),
+                          appId: other.meta.appIds?.[0],
+                        }))
+                    : [];
                 return (
                   <Card
                     key={entry.id}
@@ -600,7 +607,6 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge variant="outline">{entry.spdx}</Badge>
-                          {entry.tier ? <Badge variant="default">{t(tierLabelKey(entry.tier))}</Badge> : null}
                           {entry.groupMode ? <Badge variant="default">{t(modeLabelKey(entry.groupMode))}</Badge> : null}
                           {linkOnly ? (
                             <Badge variant="warning">{t('communityPlaza.linkOnlyBadge')}</Badge>
@@ -627,6 +633,21 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
 
                     <CardContent className="flex flex-col gap-3 pt-0">
                       <p className="text-sm text-text-muted">{getCommunityEntrySummary(entry, locale)}</p>
+                      {entry.meta.ruleFormats?.length || entry.meta.versionRange ? (
+                        <p className="text-xs text-text-muted">
+                          {[entry.meta.versionRange, ...(entry.meta.ruleFormats ?? [])].filter(Boolean).join(' · ')}
+                        </p>
+                      ) : null}
+                      <CommunityVariantList
+                        variants={variants}
+                        onSelectApp={(app) => {
+                          setActivePreviewId(null);
+                          void navigate({
+                            to: '/templates/new',
+                            search: (previous) => ({ ...previous, app, catalog: 'native' }),
+                          });
+                        }}
+                      />
                       <p className="text-[11px] text-text-muted">{entry.attributionNote}</p>
 
                       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -659,10 +680,23 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
                               type="button"
                               size="sm"
                               data-testid={`plaza-select-btn-${entry.id}`}
+                              disabled={
+                                inTelegram ||
+                                !entry.meta.canCreate ||
+                                (entry.source === 'native-community' &&
+                                  (!previewById[entry.id] ||
+                                    previewById[entry.id].report.items.some((item) => item.severity === 'block')))
+                              }
                               onClick={() => handleSelectClick(entry)}
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span>{t('communityPlaza.selectBtn')}</span>
+                              <span>
+                                {t(
+                                  entry.source === 'native-community'
+                                    ? 'nativePreview.useRoutingStructure'
+                                    : 'communityPlaza.selectBtn',
+                                )}
+                              </span>
                             </Button>
                           </>
                         )}
@@ -670,8 +704,8 @@ export function CommunityTemplatePlaza({ onSelect }: CommunityTemplatePlazaProps
                     </CardContent>
                   </Card>
                 );
-              })}
-            </div>
+              }}
+            />
           )}
         </>
       )}

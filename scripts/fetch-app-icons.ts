@@ -26,6 +26,7 @@ import { APPS } from '../src/shared/apps';
 const execFileAsync = promisify(execFile);
 
 const FETCHED_ON = '2026-11-28';
+const ORIGINAL_CREATED_ON = '2026-12-11';
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const OUT_DIR = join(ROOT, 'public', 'app-icons');
 const SOURCES_FILE = join(OUT_DIR, 'SOURCES.md');
@@ -212,6 +213,28 @@ type FetchedIcon = {
   sizes: number[];
 };
 
+type OriginalIconEntry = {
+  svgPath: string;
+  created: string;
+};
+
+type OriginalIcon = {
+  appId: string;
+  appName: string;
+  svgPath: string;
+  created: string;
+};
+
+/**
+ * Project-original identification icons (non-official, created for this project).
+ * Pre-rendered offline from local SVGs; never fetched from the network and never pruned.
+ */
+const ORIGINAL_ICONS: Readonly<Record<string, OriginalIconEntry>> = {
+  nikki: { svgPath: 'assets/app-icons/original/nikki.svg', created: ORIGINAL_CREATED_ON },
+  shellcrash: { svgPath: 'assets/app-icons/original/shellcrash.svg', created: ORIGINAL_CREATED_ON },
+  homeproxy: { svgPath: 'assets/app-icons/original/homeproxy.svg', created: ORIGINAL_CREATED_ON },
+};
+
 function assertAllowedUrl(url: string): void {
   const host = new URL(url).hostname;
   if (!ALLOWED_HOSTS.some((pattern) => pattern.test(host))) {
@@ -382,6 +405,25 @@ async function pruneStale(appIdsWithIcons: ReadonlySet<string>): Promise<void> {
   }
 }
 
+async function verifyOriginalIcon(appId: string, appName: string, entry: OriginalIconEntry): Promise<OriginalIcon> {
+  const svgFile = join(ROOT, entry.svgPath);
+  const svgStat = await stat(svgFile).catch(() => null);
+  if (!svgStat || svgStat.size === 0) {
+    throw new Error(`missing or empty original SVG ${entry.svgPath} for ${appId}`);
+  }
+  for (const variant of VARIANTS) {
+    const pngName = `${appId}-${variant.size}.png`;
+    const pngStat = await stat(join(OUT_DIR, pngName)).catch(() => null);
+    if (!pngStat || pngStat.size === 0) {
+      throw new Error(
+        `missing pre-rendered original PNG public/app-icons/${pngName}; render from ${entry.svgPath} offline rather than downloading`,
+      );
+    }
+  }
+  console.info(`[original] ${appId} (${appName}) <- ${entry.svgPath} [64px, 128px preserved]`);
+  return { appId, appName, svgPath: entry.svgPath, created: entry.created };
+}
+
 /**
  * Why the remaining apps have no artwork. Kept next to the fetch table so a future reviewer does not
  * retry the same dead ends: no App Store listing, no logo file in the official repository, and no
@@ -389,14 +431,15 @@ async function pruneStale(appIdsWithIcons: ReadonlySet<string>): Promise<void> {
  */
 const BADGE_REASONS: Readonly<Record<string, string>> = {
   sparkle: 'no verified official repository, no App Store listing, not in Qure or lige',
-  nikki: 'the official repository ships no logo image, not in Qure or lige',
-  shellcrash: 'the official repository ships no logo image, not in Qure or lige',
-  homeproxy: 'the official repository ships no logo image (LuCI package only), not in Qure or lige',
 };
 
 type BadgeApp = { appId: string; appName: string; reason: string };
 
-function renderSources(icons: readonly FetchedIcon[], withoutIcon: readonly BadgeApp[]): string {
+function renderSources(
+  icons: readonly FetchedIcon[],
+  originalIcons: readonly OriginalIcon[],
+  withoutIcon: readonly BadgeApp[],
+): string {
   const lines = [
     '# App icon sources',
     '',
@@ -412,6 +455,20 @@ function renderSources(icons: readonly FetchedIcon[], withoutIcon: readonly Badg
   ];
   for (const icon of [...icons].sort((a, b) => a.appId.localeCompare(b.appId))) {
     lines.push(`| ${icon.appName} (\`${icon.appId}\`) | ${icon.sourceUrl} | ${icon.sourceType} | ${FETCHED_ON} |`);
+  }
+  lines.push('');
+  lines.push('## Project-original identification icons');
+  lines.push('');
+  lines.push(
+    'The following icons are original identification illustrations created for this project (source SVGs in `assets/app-icons/original/`), not official logos, trademarks, or endorsed artwork of the respective upstream projects.',
+  );
+  lines.push('');
+  lines.push('| App | Source SVG | Source type | Created |');
+  lines.push('| --- | --- | --- | --- |');
+  for (const entry of [...originalIcons].sort((a, b) => a.appId.localeCompare(b.appId))) {
+    lines.push(
+      `| ${entry.appName} (\`${entry.appId}\`) | \`${entry.svgPath}\` | project-original (non-official) | ${entry.created} |`,
+    );
   }
   lines.push('');
   lines.push('## Apps that keep the letter badge');
@@ -436,9 +493,15 @@ async function run(): Promise<void> {
 
   const targets = APPS.filter((app) => only.size === 0 || only.has(app.id));
   const icons: FetchedIcon[] = [];
+  const originalIcons: OriginalIcon[] = [];
   const withoutIcon: BadgeApp[] = [];
 
   for (const app of targets) {
+    const original = ORIGINAL_ICONS[app.id];
+    if (original) {
+      originalIcons.push(await verifyOriginalIcon(app.id, app.name, original));
+      continue;
+    }
     const candidates = ICON_CANDIDATES[app.id] ?? [];
     const reason = BADGE_REASONS[app.id] ?? 'no official artwork and no Qure/lige match';
     if (!candidates.length) {
@@ -451,13 +514,19 @@ async function run(): Promise<void> {
     else withoutIcon.push({ appId: app.id, appName: app.name, reason });
   }
 
-  // A filtered run only refreshes the named apps; pruning then would delete the rest of the set.
-  if (only.size === 0) await pruneStale(new Set(icons.map((icon) => icon.appId)));
-  await writeFile(SOURCES_FILE, renderSources(icons, withoutIcon), 'utf8');
+  // A filtered run only refreshes the named apps; pruning or rewriting SOURCES.md then would delete
+  // the rest of the set and corrupt the full manifest.
+  if (only.size === 0) {
+    const keepIds = new Set([...icons.map((icon) => icon.appId), ...originalIcons.map((icon) => icon.appId)]);
+    await pruneStale(keepIds);
+    await writeFile(SOURCES_FILE, renderSources(icons, originalIcons, withoutIcon), 'utf8');
+  }
 
   console.info('');
-  console.info(`Wrote ${icons.length} app icons to public/app-icons (${withoutIcon.length} keep the letter badge).`);
-  console.info(`Sources: ${SOURCES_FILE}`);
+  console.info(
+    `Wrote ${icons.length} fetched app icons and preserved ${originalIcons.length} project-original icons in public/app-icons (${withoutIcon.length} keep the letter badge).`,
+  );
+  console.info(`Sources: ${SOURCES_FILE}${only.size > 0 ? ' (preserved on filtered run)' : ''}`);
   const mismatched = icons.filter((icon) => {
     const app = APPS.find((entry) => entry.id === icon.appId);
     const expected = `/app-icons/${icon.appId}-128.png`;

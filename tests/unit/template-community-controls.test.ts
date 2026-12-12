@@ -1,17 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import type { TemplateModificationItem } from '../../src/application/templates/community';
-import type { RebaseDiff } from '../../src/domain/templates';
+import type { AppCard, CardIdentityConflict, OverlayConflict, RebaseDiff } from '../../src/domain/templates';
 import type { TemplateOverlay } from '../../src/shared/schemas/template';
 import {
   areModificationsInSyncWithOverlay,
   buildEmojiPrefixOverlay,
+  buildSyncUpstreamPayload,
+  canConfirmUpstreamSync,
   createModificationRevertTarget,
   doesOverlayMatchModificationItem,
   extractOverlayOpTargetId,
   formatModificationItem,
+  getAvailableOverlayActions,
+  getIdentityMappedTargetIds,
+  resolveCandidateCardDisplay,
+  resolveImportedCardDisplay,
   resolveUpstreamErrorDisplay,
   safeExternalRepoUrl,
   summarizeRebaseDiff,
+  validateIdentitySelections,
+  validateOverlayResolutions,
   verifyModificationTarget,
 } from '../../src/web/components/templates/template-community-helpers';
 import { en } from '../../src/web/i18n/en';
@@ -167,6 +175,265 @@ describe('template-community-helpers (C3b1)', () => {
       expect(summary.addedSlots).toEqual(['slot-2']);
       expect(summary.settingChanges).toEqual(['final', 'modules']);
       expect(summary.totalChanges).toBe(10);
+    });
+  });
+
+  describe('C4 identity conflict helpers', () => {
+    const conflicts: CardIdentityConflict[] = [
+      {
+        reason: 'ambiguous-duplicate-name',
+        originalName: '🚀 节点选择',
+        importedCardIds: ['imp-1', 'imp-2'],
+        candidateCardIds: ['stored-a', 'stored-b'],
+      },
+    ];
+
+    const emptyOverlayValidation = validateOverlayResolutions([], {});
+
+    it('blocks submission when any importedCardId is missing a selection', () => {
+      const validation = validateIdentitySelections(conflicts, { 'imp-1': 'stored-a' });
+      expect(validation.isComplete).toBe(false);
+      expect(validation.missingImportedIds).toEqual(['imp-2']);
+      expect(validation.duplicateTargetIds).toEqual([]);
+      expect(
+        canConfirmUpstreamSync({
+          readOnly: false,
+          hasUnsavedChanges: false,
+          isPending: false,
+          pendingUpdate: { conflicts: [], hasConflicts: true, identityConflicts: conflicts },
+          identityValidation: validation,
+          overlayValidation: emptyOverlayValidation,
+        }),
+      ).toBe(false);
+    });
+
+    it('blocks submission when two imported groups target the same stored card', () => {
+      const validation = validateIdentitySelections(conflicts, {
+        'imp-1': 'stored-a',
+        'imp-2': 'stored-a',
+      });
+      expect(validation.isComplete).toBe(false);
+      expect(validation.missingImportedIds).toEqual([]);
+      expect(validation.duplicateTargetIds).toEqual(['stored-a']);
+      expect(
+        canConfirmUpstreamSync({
+          readOnly: false,
+          hasUnsavedChanges: false,
+          isPending: false,
+          pendingUpdate: { conflicts: [], hasConflicts: true, identityConflicts: conflicts },
+          identityValidation: validation,
+          overlayValidation: emptyOverlayValidation,
+        }),
+      ).toBe(false);
+    });
+
+    it('allows submission when all importedCardIds have distinct targets or null (new group), preserving check-time expectedUpdatedAt', () => {
+      const validation = validateIdentitySelections(conflicts, {
+        'imp-1': 'stored-a',
+        'imp-2': null,
+      });
+      expect(validation.isComplete).toBe(true);
+      expect(validation.resolutions).toEqual([
+        { importedCardId: 'imp-1', targetCardId: 'stored-a' },
+        { importedCardId: 'imp-2', targetCardId: null },
+      ]);
+
+      expect(
+        canConfirmUpstreamSync({
+          readOnly: false,
+          hasUnsavedChanges: false,
+          isPending: false,
+          pendingUpdate: { conflicts: [], hasConflicts: true, identityConflicts: conflicts },
+          identityValidation: validation,
+          overlayValidation: emptyOverlayValidation,
+        }),
+      ).toBe(true);
+
+      const payload = buildSyncUpstreamPayload({
+        expectedUpdatedAt: '2026-12-01T10:00:00.000Z',
+        identityConflicts: conflicts,
+        identitySelections: { 'imp-1': 'stored-a', 'imp-2': null },
+      });
+      expect(payload).toEqual({
+        expectedUpdatedAt: '2026-12-01T10:00:00.000Z',
+        identityResolutions: [
+          { importedCardId: 'imp-1', targetCardId: 'stored-a' },
+          { importedCardId: 'imp-2', targetCardId: null },
+        ],
+      });
+
+      // Multiple groups kept as new (null) are allowed without duplicate error
+      const allNewValidation = validateIdentitySelections(conflicts, {
+        'imp-1': null,
+        'imp-2': null,
+      });
+      expect(allNewValidation.isComplete).toBe(true);
+      expect(allNewValidation.duplicateTargetIds).toEqual([]);
+    });
+
+    it('keeps sync blocked when overlay conflicts remain undecided even after identity conflicts are resolved', () => {
+      const validation = validateIdentitySelections(conflicts, {
+        'imp-1': 'stored-a',
+        'imp-2': 'stored-b',
+      });
+      const targetMissingConflict: OverlayConflict = {
+        opIndex: 0,
+        op: { op: 'setCardEnabled', cardId: 'stored-a', enabled: false },
+        reason: 'TARGET_MISSING',
+        targetId: 'stored-a',
+        message: 'missing',
+        suggestedActions: ['drop'],
+      };
+      const undecidedOverlay = validateOverlayResolutions([targetMissingConflict], {});
+      expect(validation.isComplete).toBe(true);
+      expect(undecidedOverlay.isComplete).toBe(false);
+      expect(
+        canConfirmUpstreamSync({
+          readOnly: false,
+          hasUnsavedChanges: false,
+          isPending: false,
+          pendingUpdate: {
+            conflicts: [targetMissingConflict],
+            hasConflicts: true,
+            identityConflicts: conflicts,
+          },
+          identityValidation: validation,
+          overlayValidation: undecidedOverlay,
+        }),
+      ).toBe(false);
+    });
+
+    it('unlocks mapped keep for TARGET_MISSING when identity maps back to conflict.targetId and submits both resolutions', () => {
+      const renameConflict: CardIdentityConflict[] = [
+        {
+          reason: 'ambiguous-rename',
+          originalName: 'AI 服务',
+          importedCardIds: ['imp-ai-renamed'],
+          candidateCardIds: ['stored-ai'],
+        },
+      ];
+      const overlayConflict: OverlayConflict = {
+        opIndex: 0,
+        op: { op: 'setCardEnabled', cardId: 'stored-ai', enabled: false },
+        reason: 'TARGET_MISSING',
+        targetId: 'stored-ai',
+        message: '策略组 stored-ai 在上游未匹配',
+        suggestedActions: ['drop'],
+      };
+
+      // Without identity mapping, keep is not available
+      expect(getAvailableOverlayActions(overlayConflict, new Set())).toEqual({
+        canKeep: false,
+        keepViaIdentityMap: false,
+        canDrop: true,
+        hasRetargetOnly: false,
+      });
+      expect(validateOverlayResolutions([overlayConflict], { 0: 'keep' }, new Set()).isComplete).toBe(false);
+
+      // With identity mapping back to stored-ai, keep (mapped) is unlocked
+      const identitySelections = { 'imp-ai-renamed': 'stored-ai' };
+      const mappedTargets = getIdentityMappedTargetIds(renameConflict, identitySelections);
+      expect(getAvailableOverlayActions(overlayConflict, mappedTargets)).toEqual({
+        canKeep: true,
+        keepViaIdentityMap: true,
+        canDrop: true,
+        hasRetargetOnly: false,
+      });
+
+      const identityValidation = validateIdentitySelections(renameConflict, identitySelections);
+      const overlayValidation = validateOverlayResolutions([overlayConflict], { 0: 'keep' }, mappedTargets);
+      expect(overlayValidation.isComplete).toBe(true);
+      expect(
+        canConfirmUpstreamSync({
+          readOnly: false,
+          hasUnsavedChanges: false,
+          isPending: false,
+          pendingUpdate: {
+            conflicts: [overlayConflict],
+            hasConflicts: true,
+            identityConflicts: renameConflict,
+          },
+          identityValidation,
+          overlayValidation,
+        }),
+      ).toBe(true);
+
+      expect(
+        buildSyncUpstreamPayload({
+          expectedUpdatedAt: '2026-12-01T10:05:00.000Z',
+          identityConflicts: renameConflict,
+          identitySelections,
+          conflicts: [overlayConflict],
+          overlaySelections: { 0: 'keep' },
+        }),
+      ).toEqual({
+        expectedUpdatedAt: '2026-12-01T10:05:00.000Z',
+        identityResolutions: [{ importedCardId: 'imp-ai-renamed', targetCardId: 'stored-ai' }],
+        resolutions: [{ opIndex: 0, action: 'keep' }],
+      });
+
+      // If identity selection switches to null ("new group"), keep is no longer valid
+      const unmappedTargets = getIdentityMappedTargetIds(renameConflict, { 'imp-ai-renamed': null });
+      expect(validateOverlayResolutions([overlayConflict], { 0: 'keep' }, unmappedTargets).isComplete).toBe(false);
+    });
+
+    it('handles legacy check-upstream reports without identityConflicts field', () => {
+      const validation = validateIdentitySelections(undefined, {});
+      expect(validation.isComplete).toBe(true);
+      expect(validation.resolutions).toEqual([]);
+
+      const payload = buildSyncUpstreamPayload({
+        expectedUpdatedAt: '2026-12-01T10:00:00.000Z',
+        identityConflicts: undefined,
+        identitySelections: {},
+      });
+      expect(payload).toEqual({ expectedUpdatedAt: '2026-12-01T10:00:00.000Z' });
+      expect(payload).not.toHaveProperty('identityResolutions');
+
+      expect(
+        canConfirmUpstreamSync({
+          readOnly: false,
+          hasUnsavedChanges: false,
+          isPending: false,
+          pendingUpdate: { conflicts: [], hasConflicts: false },
+          identityValidation: validation,
+          overlayValidation: emptyOverlayValidation,
+        }),
+      ).toBe(true);
+
+      expect(
+        canConfirmUpstreamSync({
+          readOnly: false,
+          hasUnsavedChanges: false,
+          isPending: false,
+          pendingUpdate: { conflicts: [], hasConflicts: true },
+          identityValidation: validation,
+          overlayValidation: emptyOverlayValidation,
+        }),
+      ).toBe(false);
+    });
+
+    it('formats imported and candidate card labels using name and internal ID without exposing URLs', () => {
+      const cards: AppCard[] = [
+        {
+          id: 'stored-a',
+          name: '🚀 节点选择 (本地)',
+          category: 'base',
+          stage: 'app',
+          type: 'select',
+          origin: 'user',
+          group: { candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+          matchers: [],
+        },
+      ];
+      expect(resolveImportedCardDisplay('imp-1', '🚀 节点选择', cards)).toEqual({
+        displayName: '🚀 节点选择',
+        cardId: 'imp-1',
+      });
+      expect(resolveCandidateCardDisplay('stored-a', cards)).toEqual({
+        displayName: '🚀 节点选择 (本地)',
+        cardId: 'stored-a',
+      });
     });
   });
 });

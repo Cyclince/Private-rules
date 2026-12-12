@@ -1,11 +1,11 @@
 import { Link } from '@tanstack/react-router';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { getRegionDefinition } from '../../../../domain/nodes/regions';
-import type { ComplexityTier, WizardRouteTarget } from '../../../../shared/schemas/quick-create';
+import type { WizardRouteTarget } from '../../../../shared/schemas/quick-create';
 import { useI18n } from '../../../i18n';
 import { Button } from '../../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../ui/card';
-import { clampRouteForTier, inferRulesetDefaultRoute } from './wizard-state';
+import { inferRulesetDefaultRoute } from './wizard-state';
 
 export type WizardRulesetOption = {
   id: string;
@@ -14,7 +14,6 @@ export type WizardRulesetOption = {
 };
 
 type WizardStepMyRulesProps = {
-  complexity: ComplexityTier;
   rulesets: readonly WizardRulesetOption[];
   selectedRulesetIds: readonly string[];
   rulesetRoutes: Readonly<Record<string, WizardRouteTarget>>;
@@ -26,7 +25,6 @@ type WizardStepMyRulesProps = {
 };
 
 export function WizardStepMyRules({
-  complexity,
   rulesets,
   selectedRulesetIds,
   rulesetRoutes,
@@ -37,10 +35,9 @@ export function WizardStepMyRules({
   onNext,
 }: WizardStepMyRulesProps) {
   const { t, locale } = useI18n();
-  const isSimple = complexity === 'simple';
 
   return (
-    <Card data-testid="wizard-step-5">
+    <Card data-testid="wizard-step-4">
       <CardHeader>
         <CardTitle className="text-lg">{t('wizard.step5Title')}</CardTitle>
         <CardDescription>{t('wizard.step5Desc')}</CardDescription>
@@ -48,11 +45,6 @@ export function WizardStepMyRules({
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface-muted/40 px-3 py-2.5 text-xs text-text-muted">
           <p>{t('wizard.myRulesPriorityNote')}</p>
-          {isSimple ? (
-            <p data-testid="wizard-my-rules-simple-note" className="font-medium text-text">
-              {t('wizard.myRulesSimpleLimitNote')}
-            </p>
-          ) : null}
         </div>
 
         {rulesets.length === 0 ? (
@@ -69,8 +61,7 @@ export function WizardStepMyRules({
           <div className="flex flex-col gap-2">
             {rulesets.map((rs) => {
               const checked = selectedRulesetIds.includes(rs.id);
-              const rawRoute = rulesetRoutes[rs.id] ?? inferRulesetDefaultRoute(rs.name);
-              const route = clampRouteForTier(rawRoute, complexity);
+              const route = rulesetRoutes[rs.id] ?? inferRulesetDefaultRoute(rs.name);
 
               return (
                 <div
@@ -96,29 +87,19 @@ export function WizardStepMyRules({
                     data-testid={`wizard-ruleset-route-${rs.id}`}
                     className="h-8 rounded-[var(--radius-sm)] border border-border bg-surface px-2 text-xs text-text"
                   >
-                    {isSimple ? (
-                      <>
-                        <option value="proxy">{t('wizard.route.proxySimple')}</option>
-                        <option value="direct">{t('wizard.route.direct')}</option>
-                        <option value="reject">{t('wizard.route.reject')}</option>
-                      </>
-                    ) : (
-                      <>
-                        <option value="proxy">{t('wizard.route.proxy')}</option>
-                        <option value="auto">{t('wizard.route.auto')}</option>
-                        <option value="direct">{t('wizard.route.direct')}</option>
-                        <option value="reject">{t('wizard.route.reject')}</option>
-                        {regionCodes.map((code) => {
-                          const regionDef = getRegionDefinition(code);
-                          if (!regionDef) return null;
-                          return (
-                            <option key={code} value={`region:${code}`}>
-                              {regionDef.flag} {locale === 'en' ? regionDef.nameEn : regionDef.nameZh}
-                            </option>
-                          );
-                        })}
-                      </>
-                    )}
+                    <option value="proxy">{t('wizard.route.proxy')}</option>
+                    <option value="auto">{t('wizard.route.auto')}</option>
+                    <option value="direct">{t('wizard.route.direct')}</option>
+                    <option value="reject">{t('wizard.route.reject')}</option>
+                    {regionCodes.map((code) => {
+                      const regionDef = getRegionDefinition(code);
+                      if (!regionDef) return null;
+                      return (
+                        <option key={code} value={`region:${code}`}>
+                          {regionDef.flag} {locale === 'en' ? regionDef.nameEn : regionDef.nameZh}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               );

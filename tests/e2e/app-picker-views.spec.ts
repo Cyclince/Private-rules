@@ -24,7 +24,7 @@ async function expectNoHorizontalOverflow(page: Page, stageLabel: string) {
 }
 
 async function expectPlainCopy(page: Page) {
-  const text = (await page.getByTestId('app-picker').innerText()).replace(/\s+/g, ' ');
+  const text = (await page.getByTestId('app-picker').filter({ visible: true }).innerText()).replace(/\s+/g, ' ');
   for (const regex of FORBIDDEN_PLAIN_REGEXES) {
     expect(text, `picker copy must not match ${regex}`).not.toMatch(regex);
   }
@@ -45,30 +45,36 @@ test.describe('B4-W1a software picker: device and software-type views', () => {
     const starterToggle = page.getByTestId('official-starter-toggle');
     await expect(starterToggle).toBeVisible();
     await starterToggle.click();
-    await expect(page.getByTestId('app-picker')).toBeVisible();
+    await expect(page.getByTestId('app-picker').filter({ visible: true })).toBeVisible();
 
     // Device view is the default.
-    await expect(page.getByTestId('app-picker-view-device')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('app-picker-view-family')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('app-picker-view-device').filter({ visible: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByTestId('app-picker-view-family').filter({ visible: true })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.getByTestId('app-picker-platform-mac').click();
-    const verge = page.getByTestId('app-option-clash-verge-rev');
+    await page.getByTestId('app-picker-platform-mac').filter({ visible: true }).click();
+    const verge = page.getByTestId('app-option-clash-verge-rev').filter({ visible: true });
     await expect(verge).toBeVisible();
-    await expect(page.getByTestId('app-family-clash-verge-rev')).toHaveText('Clash 系列');
-    await expect(page.getByTestId('app-license-clash-verge-rev')).toHaveText('开源');
+    await expect(page.getByTestId('app-family-clash-verge-rev').filter({ visible: true })).toHaveText('Clash 系列');
+    await expect(page.getByTestId('app-license-clash-verge-rev').filter({ visible: true })).toHaveText('开源');
 
     // Official link: real anchor, opens in a new tab, no referrer.
-    const official = page.getByTestId('app-official-clash-verge-rev');
+    const official = page.getByTestId('app-official-clash-verge-rev').filter({ visible: true });
     await expect(official).toHaveAttribute('href', 'https://github.com/clash-verge-rev/clash-verge-rev');
     await expect(official).toHaveAttribute('target', '_blank');
     await expect(official).toHaveAttribute('rel', 'noopener noreferrer');
     // Rows without a verified official URL stay link-free instead of inventing one.
-    await page.getByTestId('app-picker-platform-android').click();
-    await expect(page.getByTestId('app-option-surfboard')).toBeVisible();
-    await expect(page.getByTestId('app-official-surfboard')).toHaveCount(0);
+    await page.getByTestId('app-picker-platform-android').filter({ visible: true }).click();
+    await expect(page.getByTestId('app-option-surfboard').filter({ visible: true })).toBeVisible();
+    await expect(page.getByTestId('app-official-surfboard').filter({ visible: true })).toHaveCount(0);
 
-    await page.getByTestId('app-picker-platform-mac').click();
+    await page.getByTestId('app-picker-platform-mac').filter({ visible: true }).click();
     await expectNoHorizontalOverflow(page, 'device-1280');
     await expectPlainCopy(page);
     await page.screenshot({ path: join(BASELINE_DIR, 'device-desktop.png'), fullPage: true });
@@ -80,20 +86,30 @@ test.describe('B4-W1a software picker: device and software-type views', () => {
 
     // Software-type view: platform tabs disappear, five family groups appear.
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.getByTestId('app-picker-view-family').click();
-    await expect(page.getByTestId('app-picker-view-family')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('app-picker-view-device')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByTestId('app-picker-platform-mac')).toHaveCount(0);
+    await page.getByTestId('app-picker-view-family').filter({ visible: true }).click();
+    await expect(page.getByTestId('app-picker-view-family').filter({ visible: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByTestId('app-picker-view-device').filter({ visible: true })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect(page.getByTestId('app-picker-platform-mac').filter({ visible: true })).toHaveCount(0);
     for (const family of ['mihomo', 'clash-compatible', 'singbox', 'apple', 'surge-compatible']) {
-      await expect(page.getByTestId(`app-picker-family-${family}`)).toBeVisible();
+      await expect(page.getByTestId(`app-picker-family-${family}`).filter({ visible: true })).toBeVisible();
     }
     // Rows from every platform are listed, and Stash/Surfboard sit in their new families.
-    await expect(page.getByTestId('app-option-clash-verge-rev')).toBeVisible();
-    await expect(page.getByTestId('app-option-openclash')).toBeVisible();
-    await expect(page.getByTestId('app-option-nikki')).toBeVisible();
-    await expect(page.getByTestId('app-picker-family-clash-compatible')).toContainText('Stash');
-    await expect(page.getByTestId('app-picker-family-surge-compatible')).toContainText('Surfboard');
-    await expect(page.getByTestId('app-option-hiddify')).toHaveCount(0);
+    await expect(page.getByTestId('app-option-clash-verge-rev').filter({ visible: true })).toBeVisible();
+    await expect(page.getByTestId('app-option-openclash').filter({ visible: true })).toBeVisible();
+    await expect(page.getByTestId('app-option-nikki').filter({ visible: true })).toBeVisible();
+    await expect(page.getByTestId('app-picker-family-clash-compatible').filter({ visible: true })).toContainText(
+      'Stash',
+    );
+    await expect(page.getByTestId('app-picker-family-surge-compatible').filter({ visible: true })).toContainText(
+      'Surfboard',
+    );
+    await expect(page.getByTestId('app-option-hiddify').filter({ visible: true })).toHaveCount(0);
     await expectNoHorizontalOverflow(page, 'family-1280');
     await expectPlainCopy(page);
     await page.screenshot({ path: join(BASELINE_DIR, 'family-desktop.png'), fullPage: true });
@@ -104,8 +120,8 @@ test.describe('B4-W1a software picker: device and software-type views', () => {
     await page.screenshot({ path: join(BASELINE_DIR, 'family-mobile.png'), fullPage: true });
 
     // Switching back restores the platform tabs.
-    await page.getByTestId('app-picker-view-device').click();
-    await expect(page.getByTestId('app-picker-platform-mac')).toBeVisible();
+    await page.getByTestId('app-picker-view-device').filter({ visible: true }).click();
+    await expect(page.getByTestId('app-picker-platform-mac').filter({ visible: true })).toBeVisible();
     await expectNoHorizontalOverflow(page, 'device-390-return');
   });
 });

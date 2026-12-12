@@ -5,7 +5,6 @@ import {
   Copy,
   FileUp,
   FolderOpen,
-  Layers,
   LayoutTemplate,
   Plus,
   Search,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { PublicationWithLinks } from '../../server/routes/publications';
+import { COMMUNITY_SOURCE_CLASSES, type CommunitySourceClass } from '../../shared/community-template-catalog';
 import { CARD_TO_SCENARIO_ID } from '../../shared/scenarios';
 import type { WizardScenarioId } from '../../shared/schemas/quick-create';
 import type { TemplateRecord } from '../../shared/schemas/template';
@@ -51,12 +51,17 @@ const DeleteConfirmDialog = lazy(() =>
 
 type TemplatesSearch = {
   q?: string;
+  ruleOutput?: 'native-geo' | 'url-rulesets';
+  ruleSource?: CommunitySourceClass;
 };
 
 export const Route = createFileRoute('/templates/')({
   validateSearch: (search: Record<string, unknown>): TemplatesSearch => {
     const q = typeof search.q === 'string' && search.q ? search.q : undefined;
-    return q ? { q } : {};
+    const ruleOutput =
+      search.ruleOutput === 'native-geo' || search.ruleOutput === 'url-rulesets' ? search.ruleOutput : undefined;
+    const ruleSource = COMMUNITY_SOURCE_CLASSES.find((item) => item === search.ruleSource);
+    return { ...(q ? { q } : {}), ...(ruleOutput ? { ruleOutput } : {}), ...(ruleSource ? { ruleSource } : {}) };
   },
   beforeLoad: async ({ context, location }) => {
     await Promise.all([requireAuthBeforeLoad(context.queryClient, location.href), loadPageTranslations()]);
@@ -199,7 +204,7 @@ function TemplatesListPage() {
   }, [searchQ]);
 
   const listQuery = useQuery({
-    ...templatesListQueryOptions({ q: searchQ || undefined, limit: 100 }),
+    ...templatesListQueryOptions({ q: searchQ || undefined, limit: 100, includeSourceClasses: true }),
     placeholderData: keepPreviousData,
   });
 
@@ -275,10 +280,18 @@ function TemplatesListPage() {
 
   const applySearch = () => {
     const nextQ = queryInput.trim() || undefined;
-    void routeNavigate({ search: nextQ ? { q: nextQ } : {}, replace: true });
+    void routeNavigate({ search: (previous) => ({ ...previous, q: nextQ || undefined }), replace: true });
   };
 
-  const templates = listQuery.data?.templates ?? [];
+  const allTemplates = listQuery.data?.templates ?? [];
+  const sourceClasses = listQuery.data?.sourceClasses;
+  const templates = allTemplates.filter((template) => {
+    if (search.ruleSource && (sourceClasses?.[template.id]?.current ?? 'unknown') !== search.ruleSource) return false;
+    if (!search.ruleOutput) return true;
+    const override = [...template.overlay].reverse().find((op) => op.op === 'setRuleOutput');
+    const settings = override?.op === 'setRuleOutput' ? override.ruleOutput : template.baseBody.ruleOutput;
+    return Object.values(settings?.profiles ?? {}).includes(search.ruleOutput);
+  });
   const templateNameCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of templates) {
@@ -312,15 +325,6 @@ function TemplatesListPage() {
             </Link>
           ) : null}
 
-          <Link
-            to="/templates/groups"
-            data-testid="templates-groups-btn"
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 text-sm font-medium text-text transition-colors hover:bg-surface-muted"
-          >
-            <Layers className="h-4 w-4 text-text-muted" />
-            <span>{t('templates.scenesBtn')}</span>
-          </Link>
-
           {!inTelegram ? (
             <Button variant="outline" size="md" data-testid="templates-import-btn" onClick={() => setImportOpen(true)}>
               <FileUp className="h-4 w-4" />
@@ -351,7 +355,7 @@ function TemplatesListPage() {
       ) : null}
 
       {/* Search bar (only when there are templates or an active search filter) */}
-      {templates.length > 0 || searchQ ? (
+      {allTemplates.length > 0 || searchQ || search.ruleOutput || search.ruleSource ? (
         <form
           className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
@@ -369,6 +373,44 @@ function TemplatesListPage() {
               className="pl-8"
             />
           </div>
+          <select
+            aria-label={t('templates.ruleSource.all')}
+            className="rounded-md border border-border bg-surface px-2 py-1.5 text-sm"
+            data-testid="templates-rule-source-filter"
+            value={search.ruleSource ?? ''}
+            onChange={(event) => {
+              const value = event.target.value;
+              const ruleSource = COMMUNITY_SOURCE_CLASSES.find((kind) => kind === value);
+              void routeNavigate({ search: (previous) => ({ ...previous, ruleSource }), replace: true });
+            }}
+          >
+            <option value="">{t('templates.ruleSource.all')}</option>
+            {COMMUNITY_SOURCE_CLASSES.map((kind) => (
+              <option key={kind} value={kind}>
+                {t(`templates.ruleSource.${kind}`)}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label={t('workbench.outputTitle')}
+            className="rounded-md border border-border bg-surface px-2 py-1.5 text-sm"
+            data-testid="templates-rule-output-filter"
+            value={search.ruleOutput ?? ''}
+            onChange={(event) => {
+              const value = event.target.value;
+              void routeNavigate({
+                search: (previous) => ({
+                  ...previous,
+                  ruleOutput: value === 'native-geo' || value === 'url-rulesets' ? value : undefined,
+                }),
+                replace: true,
+              });
+            }}
+          >
+            <option value="">{t('workbench.outputFilterAll')}</option>
+            <option value="native-geo">{t('workbench.outputNative')}</option>
+            <option value="url-rulesets">{t('workbench.outputUrl')}</option>
+          </select>
           <Button type="submit" variant="outline" size="sm">
             {t('common.search')}
           </Button>
@@ -379,7 +421,7 @@ function TemplatesListPage() {
               size="sm"
               onClick={() => {
                 setQueryInput('');
-                void routeNavigate({ search: {}, replace: true });
+                void routeNavigate({ search: (previous) => ({ ...previous, q: undefined }), replace: true });
               }}
             >
               {t('common.cancel')}
@@ -442,6 +484,8 @@ function TemplatesListPage() {
               const extraTagCount = Math.max(0, scenarioTags.length - visibleTags.length);
               const isDuplicateName = (templateNameCounts.get(tpl.name.trim()) ?? 0) > 1;
               const copiedTimeLabel = isDuplicateName ? formatMonthDayTime(tpl.createdAt) : null;
+              const source = sourceClasses?.[tpl.id];
+              const currentClass = source?.current ?? 'unknown';
 
               return (
                 <Card
@@ -492,6 +536,17 @@ function TemplatesListPage() {
                         </div>
                       </div>
 
+                      <div className="flex flex-wrap items-center gap-2" data-testid={`template-rule-source-${tpl.id}`}>
+                        <Badge variant="outline">{t(`templates.ruleSource.${currentClass}`)}</Badge>
+                        {source?.imported && source.imported !== currentClass ? (
+                          <span className="text-xs text-text-muted">
+                            {t('templates.ruleSource.imported').replace(
+                              '{source}',
+                              t(`templates.ruleSource.${source.imported}`),
+                            )}
+                          </span>
+                        ) : null}
+                      </div>
                       <div className="flex flex-col gap-1.5 text-xs">
                         <div className="flex items-center gap-2">
                           <span className="w-10 shrink-0 text-text-muted">{t('templates.cardOutputLabel')}</span>

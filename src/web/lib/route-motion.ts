@@ -18,13 +18,26 @@ type MotionResolver = (
   next: { pathname: string; historyIndex: number | null },
 ) => NavigationMotion;
 let resolveNavigationMotion: MotionResolver | null = null;
-if (typeof window !== 'undefined') {
-  void import('./navigation-motion')
-    .then((module) => {
-      resolveNavigationMotion = module.resolveNavigationMotion as MotionResolver;
-    })
-    .catch(() => undefined);
+let pendingMotionLoader: Promise<MotionResolver | null> | null = null;
+
+function loadNavigationMotion(): Promise<MotionResolver | null> {
+  if (resolveNavigationMotion) return Promise.resolve(resolveNavigationMotion);
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (!pendingMotionLoader) {
+    pendingMotionLoader = import('./navigation-motion')
+      .then((module) => {
+        resolveNavigationMotion = module.resolveNavigationMotion as MotionResolver;
+        return resolveNavigationMotion;
+      })
+      .catch(() => {
+        pendingMotionLoader = null;
+        return null;
+      });
+  }
+  return pendingMotionLoader;
 }
+
+void loadNavigationMotion();
 
 function readHistoryIndex(state: RouterLocationLike['state']): number | null {
   const raw = state?.__TSR_index;
@@ -52,27 +65,53 @@ export function useRouteMotion(): NavigationMotion {
   const [motion, setMotion] = useState<NavigationMotion>('fade');
 
   useEffect(() => {
-    return router.subscribe('onBeforeNavigate', ({ fromLocation, toLocation }) => {
+    let active = true;
+    let latestNavSeq = 0;
+
+    // Disable full-page View Transitions for route navigations so Chromium's
+    // ::view-transition overlay never blocks rapid consecutive clicks or
+    // keyboard focus; directional motion uses lightweight CSS transforms on `.motion-page`.
+    router.shouldViewTransition = false;
+    void loadNavigationMotion();
+
+    const unsubscribe = router.subscribe('onBeforeNavigate', ({ fromLocation, toLocation }) => {
       const previous = toNavigationLocation(fromLocation);
       const next = toNavigationLocation(toLocation);
       if (!next) return;
-      const kind = previous && resolveNavigationMotion ? resolveNavigationMotion(previous, next) : 'fade';
-      setMotion(kind);
-      if (typeof document === 'undefined') return;
-      document.documentElement.dataset.motionNav = kind;
+
+      router.shouldViewTransition = false;
+      const navSeq = ++latestNavSeq;
+
+      const applyKind = (kind: NavigationMotion) => {
+        if (!active || navSeq !== latestNavSeq) return;
+        setMotion(kind);
+        if (typeof document !== 'undefined') {
+          document.documentElement.dataset.motionNav = kind;
+        }
+      };
+
       if (previous && previous.pathname === next.pathname) {
-        // Same route, only search/hash changed: no full-page snapshot.
-        router.shouldViewTransition = false;
+        applyKind('fade');
         return;
       }
-      // Chromium suppresses hit-testing while a view-transition overlay is alive,
-      // so any transition still running when the user clicks again delays that
-      // click (Playwright waits too, which breaks the unchanged 10k-rule route
-      // budget). Keep View Transitions for the direction-rich "enter detail"
-      // case where the shared element morph matters; sections, returns and
-      // lateral moves use the CSS fallback animations on `.motion-page`.
-      router.shouldViewTransition = kind === 'forward';
+
+      if (previous && resolveNavigationMotion) {
+        applyKind(resolveNavigationMotion(previous, next));
+        return;
+      }
+
+      applyKind('fade');
+      if (previous) {
+        void loadNavigationMotion().then((resolver) => {
+          if (resolver) applyKind(resolver(previous, next));
+        });
+      }
     });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [router]);
 
   return motion;

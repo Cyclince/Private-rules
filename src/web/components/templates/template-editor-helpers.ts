@@ -344,6 +344,8 @@ export function formatOverlayOpSummary(op: TemplateOverlayOp): string {
       return `setModule(${op.moduleId}=${String(op.enabled)})`;
     case 'setPatch':
       return `setPatch(${op.client})`;
+    case 'setRuleOutput':
+      return 'setRuleOutput';
     case 'setLegacyGeodata':
       return `setLegacyGeodata(${String(op.legacyGeodata)})`;
     case 'setWizardMeta':

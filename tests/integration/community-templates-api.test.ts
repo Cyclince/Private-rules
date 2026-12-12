@@ -1,8 +1,9 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCommunityFetchForTest } from '../../src/application/templates';
+import { getBackupData, importBackupWithMetadata, validateBackupPayload } from '../../src/application/backup';
 import { createRepositories } from '../../src/data/repositories';
 import { SqliteDatabaseAdapter } from '../../src/infrastructure/database/sqlite/adapter';
 import { migrateSqliteDatabase } from '../../src/infrastructure/database/sqlite/migrations';
@@ -124,6 +125,180 @@ describe('Community templates & upstream sync APIs', () => {
     while (cleanups.length > 0) {
       await cleanups.pop()?.();
     }
+  });
+
+  it.skipIf(!process.env.NATIVE_SOURCE_AUDIT)(
+    'audits pinned community files through preview, atomic create and same-client output',
+    async () => {
+      const sources = JSON.parse(await readFile(process.env.NATIVE_SOURCE_AUDIT!, 'utf8')) as Array<{
+        catalogId: string;
+        client: string;
+        path: string;
+      }>;
+      const h = await createTestHarness();
+      cleanups.push(h.cleanup);
+      for (const source of sources) {
+        const content = await readFile(source.path, 'utf8');
+        setCommunityFetchForTest(h.env, {
+          resolveDns: async () => ['93.184.216.34'],
+          fetchImpl: async () => new Response(content),
+        });
+        const preview = await h.adminRequest('/api/community-templates/preview', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ catalogId: source.catalogId }),
+        });
+        expect(preview.status, source.catalogId).toBe(200);
+        const data = (await preview.json()) as {
+          source: { contentHash: string };
+          report: { native: { remoteCount: number }; items: Array<{ severity: string; code: string }> };
+        };
+        expect(
+          data.report.items.filter(({ severity }) => severity === 'block'),
+          source.catalogId,
+        ).toEqual([]);
+        const created = await h.adminRequest('/api/templates/from-community', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ catalogId: source.catalogId, expectedContentHash: data.source.contentHash }),
+        });
+        expect(created.status, source.catalogId).toBe(201);
+        const { template } = (await created.json()) as { template: { id: string } };
+        const compiled = await h.adminRequest(`/api/templates/${template.id}/preview?client=${source.client}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ output: 'full', experimentalFullConfig: true }),
+        });
+        expect(compiled.status, source.catalogId).toBe(200);
+        const rendered = (await compiled.json()) as {
+          preview: {
+            content: string;
+            report: { items: Array<{ severity: string; code: string }>; ruleConversions: Array<{ mode: string }> };
+          };
+        };
+        expect(rendered.preview.content.length, source.catalogId).toBeGreaterThan(100);
+        expect(
+          rendered.preview.report.ruleConversions.filter(({ mode }) => mode === 'remote-reference'),
+          source.catalogId,
+        ).toHaveLength(data.report.native.remoteCount);
+        expect(
+          rendered.preview.report.items.filter(({ severity }) => severity === 'error'),
+          source.catalogId,
+        ).toEqual([]);
+        expect(
+          rendered.preview.report.items.filter(({ code }) =>
+            ['UNSUPPORTED_REMOTE_FORMAT', 'URL_PROFILE_INLINE_LIMIT'].includes(code),
+          ),
+          source.catalogId,
+        ).toEqual([]);
+      }
+      const backup = await getBackupData(h.env, { includeSnapshots: true });
+      expect(validateBackupPayload(backup).summary.valid).toBe(true);
+      const restored = await createTestHarness();
+      cleanups.push(restored.cleanup);
+      await importBackupWithMetadata(restored.env, backup);
+      const templates = await createRepositories(restored.env.DB).templates.listAll();
+      expect(templates).toHaveLength(sources.length);
+      expect(templates.every((template) => template.baseBody.importOrigin?.contentHash)).toBe(true);
+    },
+  );
+
+  it.each([
+    {
+      client: 'quantumult-x',
+      format: 'quantumult-x-conf',
+      policy: '[policy]\nstatic=A, DIRECT\nstatic=B, REJECT',
+      local: '[filter_local]',
+      prefix: 'HOST',
+    },
+    {
+      client: 'loon',
+      format: 'loon-conf',
+      policy: '[Proxy Group]\nA=select,DIRECT\nB=select,REJECT',
+      local: '[Rule]',
+      prefix: 'DOMAIN',
+    },
+  ])(
+    'imports $client from a matching preview hash and preserves ordered rule targets',
+    async ({ client, format, policy, local, prefix }) => {
+      const h = await createTestHarness();
+      cleanups.push(h.cleanup);
+      const content = `${policy}\n${local}\n${prefix},a.example,A\n${prefix},b.example,B\n${prefix},c.example,A\nFINAL,DIRECT`;
+      const headers = { 'content-type': 'application/json' };
+      const requestImport = (json: Record<string, unknown>) =>
+        h.adminRequest('/api/templates/import', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ format, content, ...json }),
+        });
+      const preview = await requestImport({ save: false });
+      expect(preview.status).toBe(200);
+      const { imported } = (await preview.json()) as {
+        imported: { report: { native: { contentHash: string }; items: Array<{ severity: string }> } };
+      };
+      expect(imported.report.items.filter(({ severity }) => severity === 'block')).toEqual([]);
+      expect(imported.report.native.contentHash).toMatch(/^[a-f0-9]{64}$/);
+      const changed = await requestImport({
+        save: true,
+        content: content.replace('a.example', 'changed.example'),
+        expectedContentHash: imported.report.native.contentHash,
+      });
+      expect(changed.status).toBe(409);
+      expect(await createRepositories(h.env.DB).templates.listAll()).toHaveLength(0);
+      const saved = await requestImport({ save: true, expectedContentHash: imported.report.native.contentHash });
+      expect(saved.status).toBe(201);
+      const body = (await saved.json()) as { template: { id: string; baseKind: string } };
+      expect(body.template.baseKind).toBe(format);
+      const compiled = await h.adminRequest(`/api/templates/${body.template.id}/preview?client=${client}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ output: 'full', experimentalFullConfig: true }),
+      });
+      expect(compiled.status).toBe(200);
+      const { preview: rendered } = (await compiled.json()) as { preview: { content: string } };
+      const routes = rendered.content.split('\n').map((line) => line.split(',').map((value) => value.trim()));
+      expect(
+        routes
+          .filter(([, host]) => /^[abc]\.example$/.test(host ?? ''))
+          .map(([type, ...rest]) => [type.toUpperCase(), ...rest]),
+      ).toEqual([
+        [prefix, 'a.example', 'A'],
+        [prefix, 'b.example', 'B'],
+        [prefix, 'c.example', 'A'],
+      ]);
+    },
+  );
+
+  it('lists only matching native targets and keeps unapproved reference actions offline', async () => {
+    const h = await createTestHarness();
+    cleanups.push(h.cleanup);
+    let outbound = 0;
+    setCommunityFetchForTest(h.env, {
+      resolveDns: async () => {
+        outbound++;
+        return [];
+      },
+      fetchImpl: async () => {
+        outbound++;
+        throw new Error('Unexpected outbound request');
+      },
+    });
+    const catalog = await h.adminRequest(
+      '/api/community-templates?app=quantumult-x&sourceClass=remote&capability=browse',
+    );
+    expect(catalog.status).toBe(200);
+    const { items } = (await catalog.json()) as { items: Array<{ id: string }> };
+    expect(items.map(({ id }) => id)).toEqual(['lane-quantumult-x', 'lonecoding-qx-recommended']);
+    for (const endpoint of ['/api/community-templates/preview', '/api/templates/from-community']) {
+      const response = await h.adminRequest(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ catalogId: 'lane-egern' }),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'COMMUNITY_LINK_ONLY' });
+    }
+    expect(outbound).toBe(0);
   });
 
   it('lists and filters community catalog, rejects link-only preview, and previews importable entry without DB writes', async () => {

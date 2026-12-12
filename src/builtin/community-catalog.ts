@@ -1,7 +1,24 @@
+import { getApp, type AppId } from '../shared/apps';
+import {
+  COMMUNITY_NATIVE_TARGETS,
+  type CommunityAssetKind,
+  type CommunityCatalogMetadata,
+  type CommunityNativeTarget,
+  type CommunitySourceClass,
+  type CommunitySourceFormat,
+} from '../shared/community-template-catalog';
 import type { ComplexityTier, TemplateGroupMode } from '../shared/schemas/template';
+import { TEMPLATE_IMPORT_FORMATS } from '../shared/template-import-formats';
+import { COMMUNITY_NATIVE_REFERENCES } from './community-native-references';
 
 /** Supported upstream sources in the built-in community catalog (design §3). */
-export const COMMUNITY_CATALOG_SOURCES = ['acl4ssr', 'custom-openclash-rules', '666os-yyds', 'mihomo-yamls'] as const;
+export const COMMUNITY_CATALOG_SOURCES = [
+  'acl4ssr',
+  'custom-openclash-rules',
+  '666os-yyds',
+  'mihomo-yamls',
+  'native-community',
+] as const;
 export type CommunityCatalogSource = (typeof COMMUNITY_CATALOG_SOURCES)[number];
 
 /** Usage kinds separating auto-importable raw files from browse-only references. */
@@ -9,7 +26,7 @@ export const COMMUNITY_CATALOG_KINDS = ['import', 'link-only'] as const;
 export type CommunityCatalogKind = (typeof COMMUNITY_CATALOG_KINDS)[number];
 
 /** Supported upstream configuration formats for importable community entries. */
-export const COMMUNITY_CATALOG_IMPORT_FORMATS = ['acl4ssr-ini', 'mihomo-yaml'] as const;
+export const COMMUNITY_CATALOG_IMPORT_FORMATS = TEMPLATE_IMPORT_FORMATS;
 export type CommunityCatalogImportFormat = (typeof COMMUNITY_CATALOG_IMPORT_FORMATS)[number];
 
 /** Localizable text map for short original catalog summaries. */
@@ -29,6 +46,8 @@ export type CommunityCatalogEntryBase = Readonly<{
   spdx: string;
   attributionNote: string;
   summary: CommunityCatalogLocalizedText;
+  /** Structured taxonomy used by the app/target/asset/capability filters (shared metadata contract). */
+  meta: CommunityCatalogMetadata;
   tier?: ComplexityTier;
   groupMode?: TemplateGroupMode;
   order: number;
@@ -54,10 +73,30 @@ export type CommunityCatalogLinkOnlyEntry = CommunityCatalogEntryBase &
 /** Serializable discriminated union of community catalog entries (design §3). */
 export type CommunityCatalogEntry = CommunityCatalogImportEntry | CommunityCatalogLinkOnlyEntry;
 
+/** Capabilities a catalog entry may expose to the client (browse, then optional preview/create). */
+export const COMMUNITY_CATALOG_CAPABILITIES = ['browse', 'preview', 'create'] as const;
+export type CommunityCatalogCapability = (typeof COMMUNITY_CATALOG_CAPABILITIES)[number];
+
+/** An entry as authored before metadata existed: identical data minus the required meta field. */
+type WithoutMeta<T> = T extends unknown ? Omit<T, 'meta'> : never;
+type LegacyCommunityCatalogEntry = WithoutMeta<CommunityCatalogEntry>;
+
+/**
+ * Filter accepted by the catalog endpoint. tier/source/kind keep the original behaviour; the
+ * remaining fields read the shared meta taxonomy. The app filter matches exact appIds first and
+ * only falls back to a same-target entry when the entry names no app at all, so legacy converters
+ * (which carry no native target) never surface under an app filter.
+ */
 export type CommunityCatalogFilter = Readonly<{
   tier?: ComplexityTier;
   source?: CommunityCatalogSource;
   kind?: CommunityCatalogKind;
+  app?: AppId;
+  target?: CommunityNativeTarget;
+  assetKind?: CommunityAssetKind;
+  sourceClass?: CommunitySourceClass;
+  format?: CommunitySourceFormat;
+  capability?: CommunityCatalogCapability;
 }>;
 
 const ACL4SSR_REPO = 'https://github.com/ACL4SSR/ACL4SSR';
@@ -84,10 +123,11 @@ const MIHOMO_YAMLS_ATTRIBUTION =
   'Link-only reference under upstream AGPL-3.0 without a raw import endpoint; upstream files are not copied or redistributed, and this catalog makes no compliance claim for derivative outputs.';
 
 /**
- * Curated initial community configuration catalog (design §3).
- * Stores metadata and verified upstream links only—never template bodies, live stars, or fetch logic.
+ * The original curated entries, authored before meta existed: exactly 14 items, in the original
+ * order, with their original ids, URLs, licenses, and format/kind values untouched. Their metadata
+ * is derived below from a per-id classification table so no legacy datum is retyped.
  */
-export const COMMUNITY_CATALOG: readonly CommunityCatalogEntry[] = [
+const LEGACY_COMMUNITY_CATALOG_ENTRIES: readonly LegacyCommunityCatalogEntry[] = [
   {
     id: 'acl4ssr-online-mini',
     kind: 'import',
@@ -367,13 +407,81 @@ export const COMMUNITY_CATALOG: readonly CommunityCatalogEntry[] = [
   },
 ];
 
+/** Per-id taxonomy for the legacy entries: asset kind, rule-source class, and native target. */
+type LegacyMetaClassification = Readonly<{
+  assetKind: CommunityAssetKind;
+  sourceClass: CommunitySourceClass;
+  nativeTarget?: CommunityNativeTarget;
+  ruleFormats?: CommunityCatalogMetadata['ruleFormats'];
+}>;
+
+const LEGACY_META_BY_ID: Readonly<Record<string, LegacyMetaClassification>> = {
+  'acl4ssr-online-mini': { assetKind: 'converter', sourceClass: 'remote' },
+  'acl4ssr-online': { assetKind: 'converter', sourceClass: 'remote' },
+  'acl4ssr-online-full': { assetKind: 'converter', sourceClass: 'remote' },
+  // BackCN routes through relative rule-provider paths, hence the relative rule format and an
+  // unknown rule-source class.
+  'acl4ssr-backcn': { assetKind: 'converter', sourceClass: 'unknown', ruleFormats: ['relative'] },
+  'cocr-gfw': { assetKind: 'converter', sourceClass: 'geo' },
+  'cocr-lite': { assetKind: 'converter', sourceClass: 'mixed' },
+  'cocr-standard': { assetKind: 'converter', sourceClass: 'mixed' },
+  'cocr-full': { assetKind: 'converter', sourceClass: 'mixed' },
+  'cocr-fallback': { assetKind: 'converter', sourceClass: 'mixed' },
+  'cocr-yaml': { assetKind: 'profile', sourceClass: 'mixed', nativeTarget: 'mihomo' },
+  'yyds-mini-cn': { assetKind: 'profile', sourceClass: 'remote', nativeTarget: 'mihomo' },
+  'yyds-lite-cn': { assetKind: 'profile', sourceClass: 'remote', nativeTarget: 'mihomo' },
+  'yyds-pro-cn': { assetKind: 'profile', sourceClass: 'remote', nativeTarget: 'mihomo' },
+  'mihomo-yamls-general-config': {
+    assetKind: 'example',
+    sourceClass: 'unknown',
+    nativeTarget: 'mihomo',
+  },
+};
+
+/**
+ * Derives the required meta for a legacy entry: family is the upstream source, variant is the
+ * stable catalog id, and the source format is the entry's own pre-existing format. Browse is
+ * universal; preview/create stay limited to entries with a verified raw URL, so a link-only entry
+ * can never be fetched (zero outbound).
+ */
+function withLegacyMeta(entry: LegacyCommunityCatalogEntry): CommunityCatalogEntry {
+  const classification = LEGACY_META_BY_ID[entry.id];
+  if (!classification) {
+    throw new Error('community catalog entry ' + entry.id + ' has no metadata classification');
+  }
+  const base = {
+    familyId: entry.source,
+    variantId: entry.id,
+    assetKind: classification.assetKind,
+    sourceClass: classification.sourceClass,
+    canBrowse: true,
+    canPreview: entry.kind === 'import',
+    canCreate: entry.kind === 'import',
+    ...(classification.nativeTarget === undefined ? {} : { nativeTarget: classification.nativeTarget }),
+    ...(classification.ruleFormats === undefined ? {} : { ruleFormats: classification.ruleFormats }),
+  };
+  if (entry.kind === 'import') {
+    return { ...entry, meta: { ...base, sourceFormat: entry.format } };
+  }
+  return { ...entry, meta: base };
+}
+
+/**
+ * Curated community catalog: the legacy entries above plus the parallel native-client reference set,
+ * which is link-only by construction (browse only, never previewed or created).
+ */
+export const COMMUNITY_CATALOG: readonly CommunityCatalogEntry[] = [
+  ...LEGACY_COMMUNITY_CATALOG_ENTRIES.map(withLegacyMeta),
+  ...COMMUNITY_NATIVE_REFERENCES,
+];
+
 /** Type guard verifying an entry is an importable HTTPS raw-config entry. */
 export function isImportableCommunityEntry(entry: CommunityCatalogEntry): entry is CommunityCatalogImportEntry {
   return (
     entry.kind === 'import' &&
     typeof entry.rawUrl === 'string' &&
     entry.rawUrl.startsWith('https://') &&
-    (entry.format === 'acl4ssr-ini' || entry.format === 'mihomo-yaml')
+    COMMUNITY_CATALOG_IMPORT_FORMATS.includes(entry.format)
   );
 }
 
@@ -392,11 +500,60 @@ export function sortCommunityCatalog(entries: readonly CommunityCatalogEntry[]):
   });
 }
 
-/** Filters community catalog entries by tier, source, and/or usage kind in deterministic order. */
+const NATIVE_TARGET_IDS: ReadonlySet<string> = new Set<string>(COMMUNITY_NATIVE_TARGETS);
+
+/**
+ * Resolves the native targets an app can consume: its own compiler target, plus its own id when
+ * the app is itself a native target (Egern, Surfboard). Apps with neither (planned, or rules-only
+ * apps without their own format) yield no target and therefore match nothing.
+ */
+function nativeTargetsForApp(appId: AppId): readonly CommunityNativeTarget[] {
+  const app = getApp(appId);
+  if (!app) {
+    return [];
+  }
+  const targets = new Set<CommunityNativeTarget>();
+  if (app.templateClientId !== null && NATIVE_TARGET_IDS.has(app.templateClientId)) {
+    targets.add(app.templateClientId as CommunityNativeTarget);
+  }
+  if (NATIVE_TARGET_IDS.has(app.id)) {
+    targets.add(app.id as CommunityNativeTarget);
+  }
+  return [...targets];
+}
+
+/** Exact appIds win; an app-less entry matches only when it targets one of the app's targets. */
+function matchesAppFilter(
+  meta: CommunityCatalogMetadata,
+  appId: AppId,
+  targets: readonly CommunityNativeTarget[],
+): boolean {
+  if (meta.appIds !== undefined && meta.appIds.length > 0) {
+    return meta.appIds.includes(appId);
+  }
+  return meta.nativeTarget !== undefined && targets.includes(meta.nativeTarget);
+}
+
+function hasCapability(meta: CommunityCatalogMetadata, capability: CommunityCatalogCapability): boolean {
+  switch (capability) {
+    case 'browse':
+      return meta.canBrowse;
+    case 'preview':
+      return meta.canPreview;
+    case 'create':
+      return meta.canCreate;
+  }
+}
+
+/**
+ * Filters community catalog entries by tier, source, usage kind, app, native target, asset kind,
+ * rule-source class, source format, and capability in deterministic order.
+ */
 export function filterCommunityCatalog(
   filter: CommunityCatalogFilter = {},
   entries: readonly CommunityCatalogEntry[] = COMMUNITY_CATALOG,
 ): CommunityCatalogEntry[] {
+  const appTargets = filter.app === undefined ? undefined : nativeTargetsForApp(filter.app);
   const matched = entries.filter((entry) => {
     if (filter.tier !== undefined && entry.tier !== filter.tier) {
       return false;
@@ -406,6 +563,27 @@ export function filterCommunityCatalog(
     }
     if (filter.kind !== undefined && entry.kind !== filter.kind) {
       return false;
+    }
+    const { meta } = entry;
+    if (filter.target !== undefined && meta.nativeTarget !== filter.target) {
+      return false;
+    }
+    if (filter.assetKind !== undefined && meta.assetKind !== filter.assetKind) {
+      return false;
+    }
+    if (filter.sourceClass !== undefined && meta.sourceClass !== filter.sourceClass) {
+      return false;
+    }
+    if (filter.format !== undefined && meta.sourceFormat !== filter.format) {
+      return false;
+    }
+    if (filter.capability !== undefined && !hasCapability(meta, filter.capability)) {
+      return false;
+    }
+    if (filter.app !== undefined) {
+      if (appTargets === undefined || !matchesAppFilter(meta, filter.app, appTargets)) {
+        return false;
+      }
     }
     return true;
   });

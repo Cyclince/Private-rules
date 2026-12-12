@@ -467,6 +467,46 @@ export const nodePools = sqliteTable('node_pools', {
   updatedAt: text('updated_at').notNull(),
 });
 
+// ---------------------------------------------------------------------------
+// Standalone custom node library (encrypted share links, one node per row)
+// ---------------------------------------------------------------------------
+
+export const customNodes = sqliteTable('custom_nodes', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  protocol: text('protocol').notNull(),
+  enabled: integer('enabled').notNull().default(1),
+  /** AES-GCM ciphertext of the raw share link; AAD is `custom-node:<id>:uri`. */
+  uriEnc: text('uri_enc').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+// ---------------------------------------------------------------------------
+// Custom node slot bindings (W-D2b): a slot may point at the encrypted custom
+// node library instead of an airport subscription. Only node ids are stored, so
+// no share link can reach a template body. `position` keeps output stable.
+// ---------------------------------------------------------------------------
+
+export const customNodeBindings = sqliteTable(
+  'custom_node_bindings',
+  {
+    publicationId: text('publication_id')
+      .notNull()
+      .references(() => publications.id, { onDelete: 'cascade' }),
+    slotId: text('slot_id').notNull(),
+    nodeId: text('node_id')
+      .notNull()
+      .references(() => customNodes.id),
+    position: integer('position').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.publicationId, table.slotId, table.nodeId] }),
+    index('idx_custom_node_bindings_node').on(table.nodeId),
+    index('idx_custom_node_bindings_slot').on(table.publicationId, table.slotId, table.position),
+  ],
+);
+
 export const builtinEdits = sqliteTable(
   'builtin_edits',
   {
@@ -620,5 +660,7 @@ export const schema = {
   pullClientKinds,
   nodePools,
   builtinEdits,
+  customNodes,
+  customNodeBindings,
   snapshots,
 };

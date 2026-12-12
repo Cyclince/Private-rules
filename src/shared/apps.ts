@@ -412,6 +412,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/nikkinikki-org/OpenWrt-nikki',
     howToKey: 'apps.howTo.nikki',
+    icon: '/app-icons/nikki-128.png',
   },
   {
     id: 'shellcrash',
@@ -427,6 +428,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/juewuy/ShellCrash',
     howToKey: 'apps.howTo.shellcrash',
+    icon: '/app-icons/shellcrash-128.png',
   },
   {
     id: 'gui-for-clash',
@@ -475,6 +477,7 @@ const APP_SOURCES = [
     pricing: 'unknown',
     officialUrl: 'https://github.com/immortalwrt/homeproxy',
     howToKey: 'apps.howTo.homeproxy',
+    icon: '/app-icons/homeproxy-128.png',
   },
   {
     id: 'clash-by-hako',

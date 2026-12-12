@@ -163,8 +163,8 @@ function clampConcurrency(requested: number | undefined): number {
  * (`inlineForPriority === false`) is never selected and therefore never fetched: the client keeps
  * pulling it as a normal remote rule resource.
  */
-export function selectRemoteInlineCandidates(input: RemoteInlinePlanInput): RemoteInlineCandidate[] {
-  if (!needsInlineRemoteBody(input.client)) return [];
+function planLocalFirstSources(input: RemoteInlinePlanInput) {
+  if (!needsInlineRemoteBody(input.client)) return undefined;
 
   const initialResolved = resolveTemplateCards(input.body, input.cards);
   let resolved = initialResolved;
@@ -179,14 +179,14 @@ export function selectRemoteInlineCandidates(input: RemoteInlinePlanInput): Remo
   const legacyPriorityCompat = usesLegacyRuleOrder(resolved.body, enabledCards);
   // Legacy (beta.3 card-library) order never inlines a non-GeoSite remote body, so there is nothing
   // for this prep to materialise and no request is made.
-  if (legacyPriorityCompat) return [];
+  if (legacyPriorityCompat && input.body.ruleOutput?.profiles[input.client] !== 'url-rulesets') return undefined;
 
   const orderedEmissions = orderTemplateRuleEmissions({
     enabledCards,
     body: resolved.body,
     catalogIndex: input.catalogIndex,
   });
-  const plan = planRulesetReferences({
+  return planRulesetReferences({
     cards: enabledCards,
     client: input.client,
     catalogIndex: input.catalogIndex,
@@ -198,7 +198,19 @@ export function selectRemoteInlineCandidates(input: RemoteInlinePlanInput): Remo
     orderedEmissions,
     legacyInlinePriorityCompat: false,
   });
+}
 
+export function selectGeositeInlineNames(input: RemoteInlinePlanInput): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const provider of planLocalFirstSources(input)?.providers ?? []) {
+    if (provider.inlineForPriority && provider.source.kind === 'geosite-hosted') names.add(provider.source.name);
+  }
+  return names;
+}
+
+export function selectRemoteInlineCandidates(input: RemoteInlinePlanInput): RemoteInlineCandidate[] {
+  const plan = planLocalFirstSources(input);
+  if (!plan) return [];
   const byUrl = new Map<string, RemoteInlineCandidate>();
   for (const provider of plan.providers) {
     if (!provider.inlineForPriority) continue;

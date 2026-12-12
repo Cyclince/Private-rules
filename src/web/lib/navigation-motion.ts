@@ -21,8 +21,9 @@ const SECTION_PATHS = new Set(['/', '/rules', '/subscriptions', '/templates', '/
 const DETAIL_PATH_PATTERNS = [
   /^\/rules\/[^/]+$/,
   /^\/subscriptions\/[^/]+$/,
-  // `/templates/new`, `/templates/groups` and `/templates/scenes` are sub-pages, not entity details.
-  /^\/templates\/(?!new$|groups$|scenes$)[^/]+$/,
+  /^\/subscriptions\/publications\/[^/]+$/,
+  // `/templates/new`, `/templates/groups`, `/templates/scenes`, `/templates/pro`, `/templates/modules`, and `/templates/pools` are sub-pages, not entity details.
+  /^\/templates\/(?!new$|groups$|scenes$|pro$|modules$|pools$)[^/]+$/,
 ];
 
 /** Strips the `/admin` basepath and trailing slashes so rules can match on either form. */

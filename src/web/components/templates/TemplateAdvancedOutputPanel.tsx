@@ -16,6 +16,7 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Switch } from '../ui/switch';
+import { TemplateRuleConversionsCard } from './TemplateRuleConversionsCard';
 
 const PublicationFormDialog = lazy(() =>
   import('../publications/PublicationFormDialog').then((m) => ({ default: m.PublicationFormDialog })),
@@ -27,6 +28,7 @@ const DeleteConfirmDialog = lazy(() =>
 type TemplateAdvancedOutputPanelProps = {
   templateId: string;
   readOnly: boolean;
+  hasUnsavedChanges?: boolean;
 };
 
 function accessBadgeVariant(access: PublicationWithLinks['access']): 'primary' | 'success' | 'outline' {
@@ -42,7 +44,11 @@ function accessBadgeVariant(access: PublicationWithLinks['access']): 'primary' |
  * - Full publication create/edit/delete
  * - Live compiled config preview via `PublicationPreviewPanel`
  */
-export function TemplateAdvancedOutputPanel({ templateId, readOnly }: TemplateAdvancedOutputPanelProps) {
+export function TemplateAdvancedOutputPanel({
+  templateId,
+  readOnly,
+  hasUnsavedChanges = false,
+}: TemplateAdvancedOutputPanelProps) {
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const queryClient = useQueryClient();
@@ -171,6 +177,16 @@ export function TemplateAdvancedOutputPanel({ templateId, readOnly }: TemplateAd
 
   return (
     <div className="flex flex-col gap-4" data-testid="advanced-output-panel">
+      {hasUnsavedChanges ? (
+        <div
+          role="status"
+          data-testid="output-unsaved-draft-notice"
+          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-warning/50 bg-warning/10 px-3.5 py-2.5 text-xs text-text"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <span>{t('templateDetail.outputSavedOnlyNotice')}</span>
+        </div>
+      ) : null}
       <Card>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -334,6 +350,8 @@ export function TemplateAdvancedOutputPanel({ templateId, readOnly }: TemplateAd
           </CardContent>
         </Card>
       ) : null}
+
+      <TemplateRuleConversionsCard templateId={templateId} hasUnsavedChanges={hasUnsavedChanges} />
 
       {formDialog.open ? (
         <Suspense fallback={null}>

@@ -67,12 +67,12 @@ export function isCommunityEntryLinkOnly(entry: CommunityCatalogEntry): entry is
 
 /** Link-only entries must never trigger server-side preview fetches. */
 export function canPreviewCommunityEntry(entry: CommunityCatalogEntry): entry is CommunityCatalogImportEntry {
-  return entry.kind === 'import';
+  return entry.kind === 'import' && entry.meta.canPreview;
 }
 
 /** Link-only entries must never be selected as an importable starter. */
 export function canSelectCommunityEntry(entry: CommunityCatalogEntry): entry is CommunityCatalogImportEntry {
-  return entry.kind === 'import';
+  return entry.kind === 'import' && entry.meta.canCreate;
 }
 
 /** Safe external URL for browsing upstream metadata (never a raw download trigger). */
@@ -94,8 +94,14 @@ export function selectCommunityEntry(
 }
 
 /** Builds the minimal `POST /api/templates/from-community` payload from a selection. */
-export function buildCreateFromCommunityPayload(selection: CommunityPlazaSelection): { catalogId: string } {
-  return { catalogId: selection.catalogId };
+export function buildCreateFromCommunityPayload(selection: CommunityPlazaSelection): {
+  catalogId: string;
+  expectedContentHash?: string;
+} {
+  return {
+    catalogId: selection.catalogId,
+    ...(selection.preview?.report.native ? { expectedContentHash: selection.preview.source.contentHash } : {}),
+  };
 }
 
 /** Picks the localized summary text provided by the community catalog metadata. */

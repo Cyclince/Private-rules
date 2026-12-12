@@ -17,10 +17,12 @@ import { Switch } from '../ui/switch';
 import { checkModuleToggleConflict } from '../../lib/module-checks';
 import { appendOverlayOp } from '../../lib/overlay-ops';
 import { describeModuleAvailability, templateClientIds } from './detail/template-detail-data';
+import type { TemplateWorkspace } from './useTemplateWorkspace';
 
 type TemplateModulesTabProps = {
   view: SimpleTemplateView;
   readOnly: boolean;
+  workspace?: TemplateWorkspace;
 };
 
 function clientLabel(client: string): string {
@@ -32,16 +34,16 @@ function clientLabel(client: string): string {
  * template's chosen software cannot compile them, and blocked when two enabled
  * modules conflict.
  */
-export function TemplateModulesTab({ view, readOnly }: TemplateModulesTabProps) {
+export function TemplateModulesTab({ view, readOnly, workspace }: TemplateModulesTabProps) {
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const queryClient = useQueryClient();
-  const detailQuery = useQuery(templateDetailQueryOptions(view.template.id));
+  const detailQuery = useQuery({ ...templateDetailQueryOptions(view.template.id), enabled: !workspace });
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
 
   const modules = useMemo<TemplateModuleBinding[]>(
-    () => detailQuery.data?.resolvedBody.modules ?? [],
-    [detailQuery.data?.resolvedBody.modules],
+    () => workspace?.resolvedBody?.modules ?? detailQuery.data?.resolvedBody.modules ?? [],
+    [detailQuery.data?.resolvedBody.modules, workspace?.resolvedBody?.modules],
   );
   const enabledMap = useMemo(() => new Map(modules.map((item) => [item.id, item.enabled])), [modules]);
   const templateClients = useMemo(() => templateClientIds(view), [view]);
@@ -69,14 +71,20 @@ export function TemplateModulesTab({ view, readOnly }: TemplateModulesTabProps) 
     onError: (err) => notify({ title: formatApiError(err, locale), variant: 'danger' }),
   });
 
+  const effectiveReadOnly = readOnly || Boolean(workspace?.isSaving);
+
   const handleToggle = (moduleId: string, nextEnabled: boolean) => {
-    if (readOnly) return;
+    if (effectiveReadOnly) return;
     const check = checkModuleToggleConflict(modules, moduleId, nextEnabled);
     if (!check.allowed) {
       setBlockedReason(check.reason ?? t('templates.editorModuleConflictFallback'));
       return;
     }
     setBlockedReason(null);
+    if (workspace) {
+      workspace.applyOp({ op: 'setModule', moduleId, enabled: nextEnabled });
+      return;
+    }
     mutation.mutate({ op: 'setModule', moduleId, enabled: nextEnabled });
   };
 
@@ -102,7 +110,7 @@ export function TemplateModulesTab({ view, readOnly }: TemplateModulesTabProps) 
             </div>
           ) : null}
 
-          {detailQuery.isLoading ? (
+          {!workspace && detailQuery.isLoading ? (
             <div className="flex flex-col gap-2">
               {[0, 1, 2].map((index) => (
                 <Skeleton key={index} className="h-16" />
@@ -172,7 +180,7 @@ export function TemplateModulesTab({ view, readOnly }: TemplateModulesTabProps) 
                           </div>
                           <Switch
                             checked={enabled}
-                            disabled={readOnly || !availability.supported || mutation.isPending}
+                            disabled={effectiveReadOnly || !availability.supported || mutation.isPending}
                             data-testid={`simple-module-switch-${mod.id}`}
                             aria-label={mod.name}
                             onCheckedChange={(checked) => handleToggle(mod.id, checked)}

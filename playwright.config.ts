@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import { E2E_ORIGIN, E2E_PORT } from './tests/helpers/e2e-env';
+import { E2E_DATABASE_PATH, E2E_ORIGIN, E2E_PORT } from './tests/helpers/e2e-env';
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -15,7 +15,7 @@ export default defineConfig({
       ADMIN_PASSWORD: 'e2e-password',
       SESSION_SECRET: '0123456789abcdef0123456789abcdef',
       RULE_TOKEN: 'e2e-rule-token',
-      DATABASE_PATH: './data/e2e.db',
+      DATABASE_PATH: E2E_DATABASE_PATH,
       HOST: '127.0.0.1',
       PORT: E2E_PORT,
       NODE_ENV: 'test',

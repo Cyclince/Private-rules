@@ -11,6 +11,8 @@ export const BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME = '0004_blocks_and_snapshots.sq
 export const SUBSCRIPTION_USAGE_MIGRATION_NAME = '0005_subscription_usage.sql';
 export const PULL_STATS_MIGRATION_NAME = '0006_pull_stats.sql';
 export const COMMUNITY_TEMPLATES_MIGRATION_NAME = '0007_community_templates_and_cache.sql';
+export const CUSTOM_NODES_MIGRATION_NAME = '0008_custom_nodes.sql';
+export const CUSTOM_NODE_BINDINGS_MIGRATION_NAME = '0009_custom_node_bindings.sql';
 
 /**
  * Core tables present since 1.0.0 (`0001_init.sql`). A 1.0.x database missing
@@ -950,6 +952,47 @@ CREATE TABLE IF NOT EXISTS remote_ruleset_cache (
 CREATE INDEX IF NOT EXISTS idx_remote_ruleset_cache_expires ON remote_ruleset_cache(expires_at);
 `;
 
+/** Bundled copy of `0008_custom_nodes.sql` (byte-for-byte, see migration.test.ts). */
+const CUSTOM_NODES_SQL = `-- Custom encrypted node library: exactly one share link per row.
+-- The raw URI is persisted only as AES-GCM ciphertext (uri_enc); the AAD is
+-- bound to the stable row id (\`custom-node:<id>:uri\`), so rotating the URI
+-- keeps the same binding and a copied ciphertext cannot be replayed.
+
+CREATE TABLE IF NOT EXISTS custom_nodes (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  protocol TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  uri_enc TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`;
+
+/** Bundled copy of `0009_custom_node_bindings.sql` (byte-for-byte, see migration.test.ts). */
+const CUSTOM_NODE_BINDINGS_SQL = `-- Custom node slot bindings: a publication slot may reference the encrypted
+-- custom node library instead of an airport subscription. Only stable node ids
+-- live here; the raw share link stays in \`custom_nodes.uri_enc\`, so no node URI
+-- can ever reach a template body. \`position\` keeps the compiled node order
+-- stable across requests.
+-- ALTER-free: safe to re-execute on an existing database.
+
+CREATE TABLE IF NOT EXISTS custom_node_bindings (
+  publication_id TEXT NOT NULL,
+  slot_id TEXT NOT NULL,
+  node_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (publication_id, slot_id, node_id),
+  FOREIGN KEY (publication_id) REFERENCES publications(id) ON DELETE CASCADE,
+  FOREIGN KEY (node_id) REFERENCES custom_nodes(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_custom_node_bindings_node ON custom_node_bindings(node_id);
+
+CREATE INDEX IF NOT EXISTS idx_custom_node_bindings_slot
+  ON custom_node_bindings(publication_id, slot_id, position);
+`;
+
 export const MIGRATIONS: readonly MigrationEntry[] = [
   { name: BASELINE_MIGRATION_NAME, sql: BASELINE_SQL },
   { name: INITIAL_1_1_0_MIGRATION_NAME, sql: SCHEMA_1_1_0_SQL },
@@ -973,5 +1016,13 @@ export const MIGRATIONS: readonly MigrationEntry[] = [
   {
     name: COMMUNITY_TEMPLATES_MIGRATION_NAME,
     sql: COMMUNITY_TEMPLATES_SQL,
+  },
+  {
+    name: CUSTOM_NODES_MIGRATION_NAME,
+    sql: CUSTOM_NODES_SQL,
+  },
+  {
+    name: CUSTOM_NODE_BINDINGS_MIGRATION_NAME,
+    sql: CUSTOM_NODE_BINDINGS_SQL,
   },
 ];

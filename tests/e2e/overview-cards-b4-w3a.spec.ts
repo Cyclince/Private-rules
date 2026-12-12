@@ -289,10 +289,10 @@ test.describe('B4-W3a overview card grid', () => {
     await expect(page.getByTestId('overview-bar-region-JP')).toContainText('10 个节点');
     await expect(page.getByTestId('overview-node-total')).toHaveText('30 个节点');
 
-    // Template overview: tier badge, module count and output client icons.
+    // Old templates still show their modules and output clients without a tier badge.
     await expect(page.getByTestId('dashboard-template-count')).toHaveText('1');
     await expect(page.getByTestId('dashboard-output-count')).toHaveText('2');
-    await expect(page.getByTestId('overview-template-row-tpl-a')).toContainText('进阶');
+    await expect(page.getByTestId('overview-template-row-tpl-a')).not.toContainText('进阶');
     await expect(page.getByTestId('overview-template-row-tpl-a')).toContainText('2 个模块');
     await expect(page.getByTestId('overview-template-row-tpl-a').getByTestId('app-icon-clash-verge-rev')).toBeVisible();
     await expect(page.getByTestId('overview-template-row-tpl-a').getByTestId('app-icon-sing-box')).toBeVisible();

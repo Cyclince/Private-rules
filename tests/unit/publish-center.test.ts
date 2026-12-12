@@ -4,11 +4,14 @@ import { getApp } from '../../src/shared/apps';
 import type { RuleCategory } from '../../src/types/domain-rules';
 import {
   appForTemplateClient,
+  appsForPublicationClients,
   matchesKindFilter,
   matchesStatusFilter,
   publicationMatchesApp,
   publicationStatus,
+  resolvePublicationDetailAppSelection,
   rulesetStatus,
+  sortPublications,
 } from '../../src/web/components/publish/publish-helpers';
 
 function publication(overrides: Partial<PublicationWithLinks> = {}): PublicationWithLinks {
@@ -91,5 +94,58 @@ describe('B4-W4 publish center helpers', () => {
     expect(appForTemplateClient('mihomo')?.id).toBe('clash-verge-rev');
     expect(appForTemplateClient('shadowrocket')?.id).toBe('shadowrocket');
     expect(appForTemplateClient('quantumult-x')?.id).toBe('quantumult-x');
+  });
+
+  it('sorts publications by alpha, client count, createdAt and updatedAt', () => {
+    const a = publication({
+      id: 'a',
+      slug: 'alpha',
+      clients: ['mihomo'],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    });
+    const b = publication({
+      id: 'b',
+      slug: 'beta',
+      clients: ['mihomo', 'shadowrocket'],
+      createdAt: '2026-01-02T00:00:00.000Z',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    });
+    expect(sortPublications([b, a], 'alpha', 'asc').map((p) => p.id)).toEqual(['a', 'b']);
+    expect(sortPublications([a, b], 'count', 'desc').map((p) => p.id)).toEqual(['b', 'a']);
+    expect(sortPublications([a, b], 'created', 'desc').map((p) => p.id)).toEqual(['b', 'a']);
+    expect(sortPublications([a, b], 'modified', 'desc').map((p) => p.id)).toEqual(['a', 'b']);
+  });
+
+  it('restricts selectable apps to published clients and surfaces explicit unpublished URL apps as unavailable', () => {
+    const published = appsForPublicationClients(['mihomo']);
+    expect(published.some((app) => app.id === 'clash-verge-rev')).toBe(true);
+    expect(published.some((app) => app.id === 'flclash')).toBe(true);
+    expect(published.some((app) => app.id === 'loon')).toBe(false);
+    expect(published.some((app) => app.id === 'homeproxy')).toBe(false);
+
+    const pub = publication({ clients: ['mihomo'] });
+    // Explicit unpublished URL app must not silently fall back to mihomo.
+    expect(resolvePublicationDetailAppSelection(pub, 'loon', 'clash-verge-rev')).toMatchObject({
+      activeApp: expect.objectContaining({ id: 'loon' }),
+      unavailableAppLabel: 'Loon',
+    });
+    expect(resolvePublicationDetailAppSelection(pub, 'homeproxy', 'clash-verge-rev')).toMatchObject({
+      activeApp: expect.objectContaining({ id: 'homeproxy' }),
+      unavailableAppLabel: 'HomeProxy',
+    });
+    expect(resolvePublicationDetailAppSelection(pub, 'unknown-app', 'clash-verge-rev')).toEqual({
+      activeApp: null,
+      unavailableAppLabel: 'unknown-app',
+    });
+    // Without URL ?app=, incompatible stored app falls back to published client default, while compatible stored app wins.
+    expect(resolvePublicationDetailAppSelection(pub, undefined, 'loon')).toMatchObject({
+      activeApp: expect.objectContaining({ id: 'clash-verge-rev' }),
+      unavailableAppLabel: null,
+    });
+    expect(resolvePublicationDetailAppSelection(pub, undefined, 'flclash')).toMatchObject({
+      activeApp: expect.objectContaining({ id: 'flclash' }),
+      unavailableAppLabel: null,
+    });
   });
 });

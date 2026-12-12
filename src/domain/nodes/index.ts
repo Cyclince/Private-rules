@@ -53,6 +53,7 @@ export {
   type VlessNode,
   type VmessNode,
 } from './parse';
+export { parsedNodeToInlineProxy, type InlineProxyConversion } from './clash-proxy';
 export {
   SUBSCRIPTION_ALERT_KINDS,
   deriveUsagePeriodKey,

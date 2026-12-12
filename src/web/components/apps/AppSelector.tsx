@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
-import { getApp } from '../../../shared/apps';
+import { getApp, type AppDefinition } from '../../../shared/apps';
 import { useI18n } from '../../i18n';
 import { AppIcon } from './AppIcon';
 import { AppPicker } from './AppPicker';
@@ -9,6 +9,8 @@ type AppSelectorProps = {
   /** Currently remembered software id, or null before the first choice. */
   appId: string | null;
   onChange: (appId: string | null) => void;
+  /** Optional subset of catalog apps to show in the picker. */
+  apps?: readonly AppDefinition[];
   testId?: string;
   className?: string;
 };
@@ -17,7 +19,7 @@ type AppSelectorProps = {
  * "你的软件：[图标 + 名称 ▾]" row used by the subscription list and detail pages.
  * Collapsed to the remembered software; opens the shared AppPicker for a new choice.
  */
-export function AppSelector({ appId, onChange, testId = 'app-selector', className = '' }: AppSelectorProps) {
+export function AppSelector({ appId, onChange, apps, testId = 'app-selector', className = '' }: AppSelectorProps) {
   const { t } = useI18n();
   const app = appId ? (getApp(appId) ?? null) : null;
   const [open, setOpen] = useState(() => !app);
@@ -52,6 +54,7 @@ export function AppSelector({ appId, onChange, testId = 'app-selector', classNam
       {open ? (
         <AppPicker
           mode="single"
+          apps={apps}
           value={appId ? [appId] : []}
           onChange={(next) => {
             onChange(next[0] ?? null);

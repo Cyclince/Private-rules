@@ -6,10 +6,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../..
 import { Input } from '../../ui/input';
 import {
   evaluateModuleSupport,
-  isStepSkippedForTier,
   mapSelectedAppsToClients,
   normalizeActiveSubscriptionRows,
-  WIZARD_COMPLEXITY_CARDS,
   type WizardState,
   type WizardStepNumber,
 } from './wizard-state';
@@ -30,7 +28,6 @@ type SummaryRow = {
   step: WizardStepNumber;
   label: string;
   value: string;
-  skipped: boolean;
 };
 
 export function WizardStepSummary({
@@ -47,21 +44,16 @@ export function WizardStepSummary({
   const { t } = useI18n();
   const { selectedApps } = mapSelectedAppsToClients(state.selectedAppIds);
   const activeSubs = normalizeActiveSubscriptionRows(state.subscriptions, state.skipSubscription);
-  const complexityCard = WIZARD_COMPLEXITY_CARDS.find((card) => card.id === state.complexity);
   const rulesetMap = new Map(availableRulesets.map((rs) => [rs.id, rs.name]));
   const selectedRulesCount = state.selectedRulesetIds.filter((id) => rulesetMap.has(id)).length;
   const enabledScenariosCount = state.scenarios.filter((sc) => sc.enabled).length;
-  const enabledModulesCount =
-    state.complexity === 'pro'
-      ? ENHANCEMENT_MODULE_METADATA.filter(
-          (mod) =>
-            evaluateModuleSupport(mod, state.selectedAppIds).status !== 'unsupported' && Boolean(state.modules[mod.id]),
-        ).length
-      : ENHANCEMENT_MODULE_METADATA.filter((mod) => mod.tierDefaults[state.complexity]).length;
+  const enabledModulesCount = ENHANCEMENT_MODULE_METADATA.filter(
+    (mod) =>
+      evaluateModuleSupport(mod, state.selectedAppIds).status !== 'unsupported' && Boolean(state.modules[mod.id]),
+  ).length;
 
-  const poolSummary = isStepSkippedForTier(6, state.complexity)
-    ? t('wizard.summary.poolsSkipped')
-    : state.groupMode === 'region' || state.complexity === 'pro'
+  const poolSummary =
+    state.groupMode === 'region'
       ? t('wizard.summary.poolsRegionSummary').replace('{count}', String(state.selectedRegions.length))
       : t(`wizard.groupMode.${state.groupMode}` as MessageKey);
 
@@ -70,7 +62,6 @@ export function WizardStepSummary({
       step: 1,
       label: t('wizard.summary.apps'),
       value: selectedApps.map((app) => app.name).join('、'),
-      skipped: false,
     },
     {
       step: 2,
@@ -81,51 +72,37 @@ export function WizardStepSummary({
               .replace('{count}', String(activeSubs.length))
               .replace('{names}', activeSubs.map((sub) => sub.name).join('、'))
           : t('wizard.summary.subSkipped'),
-      skipped: false,
     },
     {
       step: 3,
-      label: t('wizard.summary.complexity'),
-      value: `${complexityCard?.icon ?? ''} ${t(`wizard.tier.${state.complexity}.title` as MessageKey)}`.trim(),
-      skipped: false,
+      label: t('wizard.summary.scenarios'),
+      value:
+        enabledScenariosCount > 0
+          ? t('wizard.summary.scenariosCount').replace('{count}', String(enabledScenariosCount))
+          : t('wizard.summary.scenariosNone'),
     },
     {
       step: 4,
-      label: t('wizard.summary.scenarios'),
-      value: isStepSkippedForTier(4, state.complexity)
-        ? t('wizard.summary.scenariosSkipped')
-        : enabledScenariosCount > 0
-          ? t('wizard.summary.scenariosCount').replace('{count}', String(enabledScenariosCount))
-          : t('wizard.summary.scenariosNone'),
-      skipped: isStepSkippedForTier(4, state.complexity),
-    },
-    {
-      step: 5,
       label: t('wizard.summary.myRules'),
       value:
         selectedRulesCount > 0
           ? t('wizard.summary.myRulesCount').replace('{count}', String(selectedRulesCount))
           : t('wizard.summary.myRulesNone'),
-      skipped: false,
+    },
+    {
+      step: 5,
+      label: t('wizard.summary.pools'),
+      value: poolSummary,
     },
     {
       step: 6,
-      label: t('wizard.summary.pools'),
-      value: poolSummary,
-      skipped: isStepSkippedForTier(6, state.complexity),
-    },
-    {
-      step: 7,
       label: t('wizard.summary.modules'),
-      value: isStepSkippedForTier(7, state.complexity)
-        ? t('wizard.summary.modulesSkipped')
-        : t('wizard.summary.modulesCount').replace('{count}', String(enabledModulesCount)),
-      skipped: isStepSkippedForTier(7, state.complexity),
+      value: t('wizard.summary.modulesCount').replace('{count}', String(enabledModulesCount)),
     },
   ];
 
   return (
-    <Card data-testid="wizard-step-8">
+    <Card data-testid="wizard-step-7">
       <CardHeader>
         <CardTitle className="text-lg">{t('wizard.step8Title')}</CardTitle>
         <CardDescription>{t('wizard.step8Desc')}</CardDescription>
@@ -162,26 +139,19 @@ export function WizardStepSummary({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-xs text-text-muted">
                     <span>{row.label}</span>
-                    {row.skipped ? (
-                      <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px]">
-                        {t('wizard.stepSkippedBadge')}
-                      </span>
-                    ) : null}
                   </div>
                   <div className="mt-0.5 break-words text-sm font-medium text-text">{row.value}</div>
                 </div>
-                {!row.skipped ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    data-testid={`wizard-summary-edit-${row.step}`}
-                    onClick={() => onJumpStep(row.step)}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    <span>{t('wizard.summaryEditBtn')}</span>
-                  </Button>
-                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid={`wizard-summary-edit-${row.step}`}
+                  onClick={() => onJumpStep(row.step)}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>{t('wizard.summaryEditBtn')}</span>
+                </Button>
               </div>
             ))}
           </div>

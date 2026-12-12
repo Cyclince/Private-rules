@@ -20,11 +20,12 @@ export function buildPublicationLinks(
 ): PublicationClientLink[] {
   const encodedSlug = encodeURIComponent(publication.slug);
   const encodedToken = ruleToken ? encodeURIComponent(ruleToken) : '';
-  const hasBindings = publication.bindings.length > 0;
+  const hasCustomNodes = (publication.customBindings?.length ?? 0) > 0;
+  const hasBindings = publication.bindings.length > 0 || hasCustomNodes;
 
   return publication.clients.map((client) => {
     const meta = TEMPLATE_CLIENTS[client];
-    const supported = isTemplateClientSupported(client);
+    const supported = isTemplateClientSupported(client) && (!hasCustomNodes || meta.nodeAccess !== 'C');
     let url: string | null = null;
 
     if (supported && publication.access === 'public' && !hasBindings) {

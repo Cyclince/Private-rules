@@ -48,6 +48,8 @@ type RawRuleProvider = {
 };
 
 type RawProxyGroup = {
+  /** Native group id — only read when the source actually declares one (C4). */
+  id?: unknown;
   name?: unknown;
   type?: unknown;
   proxies?: unknown;
@@ -151,7 +153,9 @@ function parseInlinePayloadLines(payload: readonly string[], behavior: RemoteRul
  * compatibility report and `clientPatches.mihomo`.
  */
 export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptions): ImportedTemplateResult {
-  const rawDoc: unknown = parseYaml(yamlText);
+  const rawDoc: unknown = options?.routingOnly
+    ? parseYaml(yamlText, { maxAliasCount: 50, logLevel: 'error' })
+    : parseYaml(yamlText);
   if (!isRecord(rawDoc)) {
     throw new Error('Invalid mihomo YAML: top-level document must be a YAML mapping');
   }
@@ -265,6 +269,8 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
   const rawGroups = Array.isArray(rawDoc['proxy-groups']) ? (rawDoc['proxy-groups'] as RawProxyGroup[]) : [];
   const usedPoolIds = new Set<string>();
   const usedCardIds = new Set<string>();
+  // Native group ids declared by the source, keyed by the derived local card id (C4).
+  const cardNativeIds: Record<string, string> = {};
   const pools: NodePool[] = [];
   const nameToRef = new Map<string, PolicyRef>();
   const validNonRegionGroups: Array<{
@@ -340,6 +346,10 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
     const { cleanName } = splitLeadingEmoji(name);
     const cardId = allocateUniqueId(makeDeterministicSlug(cleanName, 'card'), usedCardIds);
     nameToRef.set(name, { kind: 'card', cardId });
+    // Keep the source's own group id when it declares one; never invent it.
+    if (typeof raw.id === 'string' && raw.id.trim()) {
+      cardNativeIds[cardId] = raw.id.trim();
+    }
     validNonRegionGroups.push({ raw, name, type: groupType });
   }
 
@@ -750,6 +760,7 @@ export function importMihomoYaml(yamlText: string, options?: ImportTemplateOptio
     name: options?.name?.trim() || '导入的 mihomo 模板',
     body,
     cards,
+    ...(Object.keys(cardNativeIds).length > 0 ? { cardNativeIds } : {}),
     report: {
       sourceFormat: 'mihomo-yaml',
       importedCards: cards.length,

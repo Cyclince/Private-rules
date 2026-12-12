@@ -18,6 +18,8 @@ import {
   BASELINE_MIGRATION_NAME,
   BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME,
   COMMUNITY_TEMPLATES_MIGRATION_NAME,
+  CUSTOM_NODE_BINDINGS_MIGRATION_NAME,
+  CUSTOM_NODES_MIGRATION_NAME,
   INITIAL_1_1_0_MIGRATION_NAME,
   MIGRATIONS,
   PULL_STATS_MIGRATION_NAME,
@@ -251,6 +253,8 @@ describe('1.1.0 schema and migrations', () => {
         SUBSCRIPTION_USAGE_MIGRATION_NAME,
         PULL_STATS_MIGRATION_NAME,
         COMMUNITY_TEMPLATES_MIGRATION_NAME,
+        CUSTOM_NODES_MIGRATION_NAME,
+        CUSTOM_NODE_BINDINGS_MIGRATION_NAME,
       ]);
 
       const orm = drizzle(db.native, { schema });
@@ -311,6 +315,8 @@ describe('1.1.0 schema and migrations', () => {
           SUBSCRIPTION_USAGE_MIGRATION_NAME,
           PULL_STATS_MIGRATION_NAME,
           COMMUNITY_TEMPLATES_MIGRATION_NAME,
+          CUSTOM_NODES_MIGRATION_NAME,
+          CUSTOM_NODE_BINDINGS_MIGRATION_NAME,
         ]);
         expect(firstRun.backupPath).toBe(`${dbPath}.bak-1.0.x`);
 
@@ -551,6 +557,8 @@ describe('1.1.0 schema and migrations', () => {
           SUBSCRIPTION_USAGE_MIGRATION_NAME,
           PULL_STATS_MIGRATION_NAME,
           COMMUNITY_TEMPLATES_MIGRATION_NAME,
+          CUSTOM_NODES_MIGRATION_NAME,
+          CUSTOM_NODE_BINDINGS_MIGRATION_NAME,
         ],
       });
 
@@ -654,7 +662,9 @@ describe('1.1.0 schema and migrations', () => {
             entry.name !== BLOCKS_AND_SNAPSHOTS_MIGRATION_NAME &&
             entry.name !== SUBSCRIPTION_USAGE_MIGRATION_NAME &&
             entry.name !== PULL_STATS_MIGRATION_NAME &&
-            entry.name !== COMMUNITY_TEMPLATES_MIGRATION_NAME,
+            entry.name !== COMMUNITY_TEMPLATES_MIGRATION_NAME &&
+            entry.name !== CUSTOM_NODES_MIGRATION_NAME &&
+            entry.name !== CUSTOM_NODE_BINDINGS_MIGRATION_NAME,
         );
         for (const migration of beta3Migrations) {
           for (const stmt of migration.sql
@@ -811,6 +821,8 @@ describe('1.1.0 schema and migrations', () => {
             SUBSCRIPTION_USAGE_MIGRATION_NAME,
             PULL_STATS_MIGRATION_NAME,
             COMMUNITY_TEMPLATES_MIGRATION_NAME,
+            CUSTOM_NODES_MIGRATION_NAME,
+            CUSTOM_NODE_BINDINGS_MIGRATION_NAME,
           ],
         });
 
@@ -1158,7 +1170,12 @@ describe('1.1.0 schema and migrations', () => {
 
         expect(await migrateDatabase(db)).toEqual({
           upgradedFromLegacy: false,
-          applied: [PULL_STATS_MIGRATION_NAME, COMMUNITY_TEMPLATES_MIGRATION_NAME],
+          applied: [
+            PULL_STATS_MIGRATION_NAME,
+            COMMUNITY_TEMPLATES_MIGRATION_NAME,
+            CUSTOM_NODES_MIGRATION_NAME,
+            CUSTOM_NODE_BINDINGS_MIGRATION_NAME,
+          ],
         });
 
         const tables = new Set(

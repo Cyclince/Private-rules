@@ -8,6 +8,7 @@ import {
   indentOnInput,
   indentUnit,
   syntaxHighlighting,
+  syntaxTree,
 } from '@codemirror/language';
 import { Annotation, Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
 import {
@@ -25,7 +26,7 @@ import { useI18n } from '../../../i18n';
 import { cn } from '../../../lib/cn';
 import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
-import { mikuEditorTheme } from '../CodeMirrorEditor';
+import { mikuEditorTheme } from '../codemirror-theme';
 
 /**
  * B4-W9a professional editor left pane (design §5.0).
@@ -116,10 +117,44 @@ const proTheme = EditorView.theme({
 /** Annotation used to tell cursor updates apart from user text edits. */
 const programmatic = Annotation.define<boolean>();
 
+export type YamlCursorField = { line: number; path: string[]; matcherKind?: string };
+
+function readCursorField(state: EditorState): YamlCursorField {
+  const line = state.doc.lineAt(state.selection.main.head);
+  const offset = Math.max(state.selection.main.head, line.from + (line.text.match(/^\s*/)?.[0].length ?? 0));
+  const path: string[] = [];
+  let matcherKind: string | undefined;
+  for (
+    let node: ReturnType<ReturnType<typeof syntaxTree>['resolveInner']> | null = syntaxTree(state).resolveInner(
+      offset,
+      1,
+    );
+    node;
+    node = node.parent
+  ) {
+    if (node.name !== 'Pair') continue;
+    const key = node.getChild('Key');
+    if (!key) continue;
+    path.unshift(state.sliceDoc(key.from, key.to).replace(/^["']|["']$/g, ''));
+    if (node.parent?.parent?.name === 'Item' || node.parent?.name === 'FlowMapping') {
+      for (const pair of node.parent.getChildren('Pair')) {
+        const kindKey = pair.getChild('Key');
+        const value = kindKey?.nextSibling?.nextSibling;
+        if (kindKey && value && state.sliceDoc(kindKey.from, kindKey.to) === 'kind') {
+          matcherKind ??= state.sliceDoc(value.from, value.to).replace(/^["']|["']$/g, '');
+          break;
+        }
+      }
+    }
+  }
+  return { line: line.number, path, ...(matcherKind ? { matcherKind } : {}) };
+}
+
 type ProYamlEditorProps = {
   value: string;
   onChange: (next: string) => void;
   onCursorLineChange?: (line: number) => void;
+  onCursorFieldChange?: (field: YamlCursorField) => void;
   /** 1-based lines rendered with the red problem marker. */
   issueLines: readonly number[];
   /** Set to a line number to scroll there and highlight it; bump `token` to re-jump. */
@@ -136,6 +171,7 @@ export function ProYamlEditor({
   value,
   onChange,
   onCursorLineChange,
+  onCursorFieldChange,
   issueLines,
   jump,
   readOnly = false,
@@ -152,6 +188,8 @@ export function ProYamlEditor({
   const onCursorRef = useRef(onCursorLineChange);
   onChangeRef.current = onChange;
   onCursorRef.current = onCursorLineChange;
+  const onFieldRef = useRef(onCursorFieldChange);
+  onFieldRef.current = onCursorFieldChange;
 
   const readOnlyCompartment = useRef(new Compartment());
   const [findOpen, setFindOpen] = useState(false);
@@ -197,6 +235,9 @@ export function ProYamlEditor({
         if (update.docChanged && onChangeRef.current) {
           onChangeRef.current(update.state.doc.toString());
         }
+        if ((update.docChanged || update.selectionSet) && onFieldRef.current) {
+          onFieldRef.current(readCursorField(update.state));
+        }
         if (
           (update.docChanged || update.selectionSet) &&
           !update.transactions.some((tr) => tr.annotation(programmatic))
@@ -214,6 +255,7 @@ export function ProYamlEditor({
       parent: container,
     });
     viewRef.current = view;
+    onFieldRef.current?.(readCursorField(view.state));
 
     return () => {
       view.destroy();

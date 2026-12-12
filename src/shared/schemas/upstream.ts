@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TEMPLATE_IMPORT_FORMATS } from '../template-import-formats';
 
 /** Transport validation only; callers must still use the SSRF-safe HTTP client. */
 const upstreamUrlSchema = z
@@ -16,7 +17,7 @@ export const templateUpstreamMetaSchema = z.object({
   author: z.string().trim().min(1).optional(),
   repoUrl: upstreamUrlSchema.optional(),
   license: z.string().trim().min(1).optional(),
-  format: z.enum(['acl4ssr-ini', 'mihomo-yaml']),
+  format: z.enum(TEMPLATE_IMPORT_FORMATS),
   sourceUrl: upstreamUrlSchema,
   etag: z.string().optional(),
   contentHash: z

@@ -97,9 +97,9 @@ test.describe('M3.5 reduced-motion accessibility across key routes and overlays'
       await page.getByTestId('login-password-input').fill('e2e-password');
       await page.getByTestId('login-submit').click();
       await expect(page).toHaveURL(/\/admin\/?$/);
-      await expect(page.getByTestId('app-shell')).toBeVisible();
+      await expect(page.getByTestId('app-shell').filter({ visible: true })).toBeVisible();
       await expectNearZeroMotion(page.getByTestId('desktop-sidebar'));
-      await expectNearZeroMotion(page.getByTestId('app-main'));
+      await expectNearZeroMotion(page.getByTestId('app-main').filter({ visible: true }));
       await expectNearZeroMotion(page.locator('[data-testid="app-main"] > .motion-page'));
       await expectNoHoverDisplacement(page.getByTestId('dashboard-manage-rulesets'));
       await expectNoHoverDisplacement(page.getByTestId('dashboard-new-template'));
@@ -142,13 +142,13 @@ test.describe('M3.5 reduced-motion accessibility across key routes and overlays'
       await expectNearZeroMotion(page.locator('[data-testid="app-main"] > .motion-page'));
       await expectNoHoverDisplacement(page.getByTestId(`subscription-card-${ruleset.id}`));
 
-      // 5. Templates wizard step transitions, tier cards, presets & node pool mode cards
+      // 5. Seven-step wizard step transitions, presets & node pool mode cards
       await page.goto('/admin/templates/new');
       await page.getByTestId('official-starter-toggle').click();
       await expect(page.getByTestId('wizard-step-1')).toBeVisible();
       await expectNearZeroMotion(page.getByTestId('wizard-step-panel'));
-      await page.getByTestId('app-picker-platform-mac').click();
-      const clientCard = page.getByTestId('app-option-clash-verge-rev');
+      await page.getByTestId('app-picker-platform-mac').filter({ visible: true }).click();
+      const clientCard = page.getByTestId('app-option-clash-verge-rev').filter({ visible: true });
       await expectNoHoverDisplacement(clientCard);
       if ((await clientCard.getAttribute('aria-selected')) !== 'true') {
         await clientCard.click();
@@ -157,17 +157,20 @@ test.describe('M3.5 reduced-motion accessibility across key routes and overlays'
       await expect(page.getByTestId('wizard-step-2')).toBeVisible();
       await expectNearZeroMotion(page.getByTestId('wizard-step-panel'));
       await page.getByTestId('wizard-next-btn').click();
+      // Step 3 is policy groups now; the old tier cards are gone.
       await expect(page.getByTestId('wizard-step-3')).toBeVisible();
-      await expectNoHoverDisplacement(page.getByTestId('wizard-tier-advanced'));
-      await page.getByTestId('wizard-tier-advanced').click();
-      await page.getByTestId('wizard-next-btn').click();
-      await expect(page.getByTestId('wizard-step-4')).toBeVisible();
       await expectNoHoverDisplacement(page.getByTestId('wizard-preset-recommended'));
       await page.getByTestId('wizard-next-btn').click();
+      await expect(page.getByTestId('wizard-step-4')).toBeVisible();
+      await page.getByTestId('wizard-next-btn').click();
       await expect(page.getByTestId('wizard-step-5')).toBeVisible();
+      await expectNoHoverDisplacement(page.getByTestId('wizard-group-mode-auto'));
       await page.getByTestId('wizard-next-btn').click();
       await expect(page.getByTestId('wizard-step-6')).toBeVisible();
-      await expectNoHoverDisplacement(page.getByTestId('wizard-group-mode-auto'));
+      await expectNearZeroMotion(page.getByTestId('wizard-step-panel'));
+      await page.getByTestId('wizard-next-btn').click();
+      await expect(page.getByTestId('wizard-step-7')).toBeVisible();
+      await expectNearZeroMotion(page.getByTestId('wizard-step-panel'));
 
       // 6. M4a: staggered list rows, detail header shared elements and page motion stay instant
       const staggerRow = page.getByTestId(`ruleset-row-${ruleset.id}`);
@@ -178,10 +181,12 @@ test.describe('M3.5 reduced-motion accessibility across key routes and overlays'
         const style = getComputedStyle(el);
         return {
           delay: style.animationDelay,
+          opacity: style.opacity,
           hasMotionAttribute: el.closest('.motion-page')?.getAttribute('data-motion'),
         };
       });
       expect(parseMaxDurationMs(staggerTiming.delay)).toBeLessThanOrEqual(1);
+      expect(staggerTiming.opacity).toBe('1');
       expect(staggerTiming.hasMotionAttribute).toBeTruthy();
 
       await staggerRow.getByTestId(`ruleset-item-${ruleset.id}`).click();

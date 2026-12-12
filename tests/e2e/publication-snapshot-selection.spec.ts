@@ -11,13 +11,14 @@ async function signInAdmin(page: Page) {
   expect(res.status()).toBe(200);
 }
 
-async function ensureAdvancedMode(page: Page, enabled: boolean) {
-  const toggle = page.getByTestId('template-advanced-toggle');
-  await expect(toggle).toBeVisible();
-  const isChecked = (await toggle.getAttribute('aria-checked')) === 'true';
-  if (isChecked !== enabled) {
-    await toggle.click();
+async function openVisualOutputTab(page: Page) {
+  const modeSwitch = page.getByTestId('template-mode-switch');
+  await expect(modeSwitch).toBeVisible();
+  if ((await modeSwitch.getAttribute('data-mode')) !== 'visual') {
+    await page.getByTestId('template-mode-visual').click();
+    await expect(modeSwitch).toHaveAttribute('data-mode', 'visual');
   }
+  await page.getByTestId('template-tab-output').click();
 }
 
 async function createTemplateWithSnapshot(page: Page, namePrefix: string, suffix: string) {
@@ -73,7 +74,7 @@ test.describe('AGY-C4-D03: PublicationFormDialog timestamped snapshot selection 
       expect(patchReject.status()).toBe(200);
 
       await page.goto(`/admin/templates/${templateId}?tab=output`);
-      await ensureAdvancedMode(page, true);
+      await openVisualOutputTab(page);
       await expect(page.getByTestId('advanced-output-panel')).toBeVisible();
 
       const pubSlug = `snap-create-${suffix}`;
@@ -181,7 +182,7 @@ test.describe('AGY-C4-D03: PublicationFormDialog timestamped snapshot selection 
       const pubId = ((await pubRes.json()) as { publication: { id: string } }).publication.id;
 
       await page.goto(`/admin/templates/${templateAId}?tab=output`);
-      await ensureAdvancedMode(page, true);
+      await openVisualOutputTab(page);
       await expect(page.getByTestId('advanced-output-panel')).toBeVisible();
 
       await page.getByTestId(`publication-edit-${pubId}`).click();
@@ -278,7 +279,7 @@ test.describe('AGY-C4-D03: PublicationFormDialog timestamped snapshot selection 
         : `legacy:${migratedPub.pinnedVersion}`;
 
       await page.goto(`/admin/templates/${legacyTplId}?tab=output`);
-      await ensureAdvancedMode(page, true);
+      await openVisualOutputTab(page);
       await expect(page.getByTestId('advanced-output-panel')).toBeVisible();
 
       await page.getByTestId(`publication-edit-${legacyPubId}`).click();
@@ -323,7 +324,7 @@ test.describe('AGY-C4-D03: PublicationFormDialog timestamped snapshot selection 
         });
       });
       await page.goto(`/admin/templates/${legacyTplId}?tab=output`);
-      await ensureAdvancedMode(page, true);
+      await openVisualOutputTab(page);
       await expect(page.getByTestId('advanced-output-panel')).toBeVisible();
       await page.getByTestId(`publication-edit-${legacyPubId}`).click();
       await expect(page.getByTestId('publication-form-dialog')).toBeVisible();
@@ -352,7 +353,7 @@ test.describe('AGY-C4-D03: PublicationFormDialog timestamped snapshot selection 
       const { templateId: templateCId, snapId: snapCId } = await createTemplateWithSnapshot(page, 'SnapZero', suffix);
 
       await page.goto(`/admin/templates/${templateCId}?tab=output`);
-      await ensureAdvancedMode(page, true);
+      await openVisualOutputTab(page);
       await expect(page.getByTestId('advanced-output-panel')).toBeVisible();
 
       await page.getByTestId('publications-create-btn').click();

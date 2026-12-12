@@ -111,7 +111,7 @@ export function createInitialCommunityWizardDraft(nowIso = new Date().toISOStrin
     catalogAuthor: null,
     catalogSpdx: null,
     templateName: '',
-    selectedClients: ['mihomo'],
+    selectedClients: [],
     subscriptionName: '',
     subscriptionUrl: '',
     skipSubscription: false,

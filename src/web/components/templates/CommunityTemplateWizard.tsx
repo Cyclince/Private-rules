@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import type { PublicationWithLinks } from '../../../server/routes/publications';
+import { getApp } from '../../../shared/apps';
 import {
   TEMPLATE_CLIENTS,
   TEMPLATE_CLIENT_IDS,
@@ -63,6 +64,7 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
+import type { CommunityCatalogSection } from './CommunityCatalogBrowser';
 import { CommunityTemplatePlaza } from './CommunityTemplatePlaza';
 import { WizardDoneLinks } from './WizardDoneLinks';
 
@@ -105,6 +107,10 @@ export type CommunityTemplateWizardProps = {
   draftKey?: string;
   resultKey?: string;
   initialPublicationId?: string;
+  initialAppId?: string;
+  catalogSection?: CommunityCatalogSection;
+  onCatalogAppChange?: (appId: string | undefined) => void;
+  onCatalogSectionChange?: (section: CommunityCatalogSection) => void;
   onPublicationIdChange?: (publicationId: string | null) => void;
 };
 
@@ -112,6 +118,10 @@ export function CommunityTemplateWizard({
   draftKey = DEFAULT_COMMUNITY_WIZARD_DRAFT_KEY,
   resultKey = DEFAULT_COMMUNITY_WIZARD_RESULT_KEY,
   initialPublicationId,
+  initialAppId,
+  catalogSection,
+  onCatalogAppChange,
+  onCatalogSectionChange,
   onPublicationIdChange,
 }: CommunityTemplateWizardProps) {
   const { t, locale } = useI18n();
@@ -122,7 +132,22 @@ export function CommunityTemplateWizard({
   const inTelegram = isTelegramSession(authQuery.data);
 
   // Lazy initializer avoids overwriting freshly restored sessionStorage data on mount.
-  const [draft, setDraft] = useState<CommunityWizardDraft>(() => loadCommunityWizardDraft({ draftKey }));
+  const [draft, setDraft] = useState<CommunityWizardDraft>(() => {
+    const loaded = loadCommunityWizardDraft({ draftKey });
+    const preselectedClient = initialAppId ? (getApp(initialAppId)?.templateClientId ?? null) : null;
+    const isFreshSession =
+      loaded.catalogId === null &&
+      loaded.step === 'start' &&
+      !loaded.templateName &&
+      !loaded.subscriptionName &&
+      !loaded.subscriptionUrl &&
+      loaded.operationResult.templateId === null &&
+      loaded.operationResult.publicationId === null;
+    if (preselectedClient && isFreshSession && loaded.selectedClients.length === 0) {
+      return { ...loaded, selectedClients: [preselectedClient] };
+    }
+    return loaded;
+  });
   const draftRef = useRef<CommunityWizardDraft>(draft);
   const [completedResult, setCompletedResult] = useState<CommunityWizardCompletedResult | null>(() =>
     loadCommunityWizardCompletedResult({ draftKey: resultKey }),
@@ -427,6 +452,14 @@ export function CommunityTemplateWizard({
       {effectiveStep === 'start' ? (
         <div data-testid="community-wizard-step-start">
           <CommunityTemplatePlaza
+            appId={initialAppId}
+            section={catalogSection}
+            onAppChange={(appId) => {
+              onCatalogAppChange?.(appId);
+              const client = appId ? getApp(appId)?.templateClientId : undefined;
+              if (!draft.catalogId) dispatchAndSave({ type: 'SET_CLIENTS', clients: client ? [client] : [] });
+            }}
+            onSectionChange={onCatalogSectionChange}
             onSelect={(selection) => {
               if (isPending) return;
               setBindError(null);

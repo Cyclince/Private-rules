@@ -184,6 +184,7 @@ export type WizardDeliveryApi = {
     catalogId: string;
     slug: string;
     name?: string;
+    expectedContentHash?: string;
   }) => Promise<{ template: TemplateRecord }>;
   listPublicationsBySlug: (templateId: string, slug: string) => Promise<{ publications: PublicationWithLinks[] }>;
   createPublication: (payload: {
@@ -318,6 +319,7 @@ export async function executeCommunityWizardDelivery(params: {
         const created = await api.createTemplate({
           catalogId,
           slug: pendingTemplateSlug,
+          ...(draft.preview?.report.native ? { expectedContentHash: draft.preview.source.contentHash } : {}),
           ...(trimmedName ? { name: trimmedName } : {}),
         });
         templateId = created.template.id;

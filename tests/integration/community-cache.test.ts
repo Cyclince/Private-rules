@@ -5,7 +5,12 @@ import { Miniflare } from 'miniflare';
 import { describe, expect, it } from 'vitest';
 import type { DatabasePort } from '../../src/application/ports/database';
 import { migrateDatabase } from '../../src/data/migrate';
-import { COMMUNITY_TEMPLATES_MIGRATION_NAME, MIGRATIONS } from '../../src/data/migrations';
+import {
+  COMMUNITY_TEMPLATES_MIGRATION_NAME,
+  CUSTOM_NODES_MIGRATION_NAME,
+  CUSTOM_NODE_BINDINGS_MIGRATION_NAME,
+  MIGRATIONS,
+} from '../../src/data/migrations';
 import { createRepositories } from '../../src/data/repositories';
 import {
   REMOTE_RULESET_MAX_ENTRY_BYTES,
@@ -102,7 +107,7 @@ describe.each<Runtime>(['sqlite', 'd1'])('community persistence on %s', (runtime
       await sourceSeed(database);
       expect(await migrateDatabase(database)).toEqual({
         upgradedFromLegacy: false,
-        applied: [COMMUNITY_TEMPLATES_MIGRATION_NAME],
+        applied: [COMMUNITY_TEMPLATES_MIGRATION_NAME, CUSTOM_NODES_MIGRATION_NAME, CUSTOM_NODE_BINDINGS_MIGRATION_NAME],
       });
       const repos = createRepositories(database);
       expect((await repos.sources.findById('good'))?.lastSuccessAt).toBe(T0);

@@ -16,7 +16,12 @@ export const zhCNCore = {
   'nav.groupTemplates': '配置模板',
   'nav.catalog': '规则目录',
   'nav.cards': '策略组',
+  'nav.modules': '模块组',
   'nav.templates': '模板',
+  'nav.templateCenter': '模板中心',
+  'nav.nodeManagement': '节点管理',
+  'nav.nodeSources': '节点来源',
+  'nav.nodes': '节点来源',
   'nav.publications': '发布',
   'nav.settings': '设置',
 

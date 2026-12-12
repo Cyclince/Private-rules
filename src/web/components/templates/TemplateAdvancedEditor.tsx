@@ -1,50 +1,27 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertTriangle,
-  Blocks,
-  Code2,
-  Layers,
-  RotateCcw,
-  Save,
-  Search,
-  ShieldCheck,
-  SlidersHorizontal,
-} from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { lintTemplate } from '../../../domain/templates/lint';
-import type { AppCard, CatalogEntry } from '../../../shared/schemas/card';
-import type {
-  TemplateBody,
-  TemplateOverlay,
-  TemplateOverlayOp,
-  TemplateRecord,
-} from '../../../shared/schemas/template';
-import { useI18n } from '../../i18n';
-import { api, formatApiError, readApiJson } from '../../lib/api';
-import { isTelegramSession } from '../../lib/auth-guard';
-import {
-  authMeQueryOptions,
-  cardsListQueryOptions,
-  catalogListQueryOptions,
-  invalidateTemplates,
-  templateDetailQueryOptions,
-} from '../../lib/query';
-import {
-  deleteTemplateDraft,
-  isDraftDifferentFromServer,
-  loadTemplateDraft,
-  saveTemplateDraft,
-  type TemplateDraftRecord,
-} from '../../lib/template-drafts';
-import { useToast } from '../../lib/toast';
-import { Badge } from '../ui/badge';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, Blocks, Code2, Layers, Search, ShieldCheck } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import type { LintReport } from '../../../domain/templates';
+import type { lintTemplate } from '../../../domain/templates/lint';
+import { resolveTemplateCards } from '../../../domain/templates/model';
+import type { AppCard } from '../../../shared/schemas/card';
+import { useI18n, type MessageKey } from '../../i18n';
 import { Button } from '../ui/button';
+import { formatApiError } from '../../lib/api';
+import { isTelegramSession } from '../../lib/auth-guard';
+import { authMeQueryOptions } from '../../lib/query';
+import { useToast } from '../../lib/toast';
 import { Card, CardContent } from '../ui/card';
-import { Input } from '../ui/input';
+import type { QuickObjectSelection } from './TemplateQuickEditDialog';
+import { InsertRulesetDialog } from './InsertRulesetDialog';
 import { TemplateCanvas, type EditorCenterTab } from './TemplateCanvas';
 import { TemplateCatalogSidebar } from './TemplateCatalogSidebar';
 import { TemplateLintPanel } from './TemplateLintPanel';
-import { appendOverlayOp, buildAddCardOp, resolveDraftBody } from './template-editor-helpers';
+import { TemplateWorkspaceBar } from './TemplateWorkspaceBar';
+import { buildAddCardOp } from './template-editor-helpers';
+import { useTemplateWorkspace, type TemplateWorkspace } from './useTemplateWorkspace';
+
+type LintTemplateFn = typeof lintTemplate;
 
 const TemplatePreviewPanel = lazy(() =>
   import('./TemplatePreviewPanel').then((m) => ({ default: m.TemplatePreviewPanel })),
@@ -54,16 +31,15 @@ const TemplateProbePanel = lazy(() => import('./TemplateProbePanel').then((m) =>
 export type EditorMobileStep = 'catalog' | 'editor' | 'inspect';
 export type EditorRightPanelTab = 'lint' | 'probe' | 'preview';
 
-function normalizeUpdatedAt(value?: string | null): string | null {
-  return typeof value === 'string' && value.trim().length > 0 ? value : null;
-}
-
 type TemplateAdvancedEditorProps = {
   templateId: string;
   activeStep: EditorMobileStep;
   activeTab: EditorCenterTab;
   activePanel: EditorRightPanelTab;
+  workspace?: TemplateWorkspace;
+  hideWorkspaceBar?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  onOpenQuickEdit?: (selection: QuickObjectSelection) => void;
   onUpdateSearch: (patch: {
     step?: EditorMobileStep;
     editorTab?: EditorCenterTab;
@@ -72,280 +48,82 @@ type TemplateAdvancedEditorProps = {
 };
 
 /**
- * Full beta.1 3-column template editor (dnd-kit canvas, linter, probe, CodeMirror preview,
- * and preview). Lazily loaded only when the user enables "高级编辑".
+ * Visual 3-column template editor (dnd-kit canvas, linter, probe, and preview).
+ * Lazily loaded only when the user opens "可视化编辑" (`mode=visual`).
  */
-export function TemplateAdvancedEditor({
+export function TemplateAdvancedEditor(props: TemplateAdvancedEditorProps) {
+  if (props.workspace) {
+    return <TemplateAdvancedEditorInner {...props} workspace={props.workspace} />;
+  }
+  return <StandaloneTemplateAdvancedEditor {...props} />;
+}
+
+function StandaloneTemplateAdvancedEditor(props: TemplateAdvancedEditorProps) {
+  const authQuery = useQuery(authMeQueryOptions());
+  const inTelegram = isTelegramSession(authQuery.data);
+  const workspace = useTemplateWorkspace(props.templateId, inTelegram);
+  return <TemplateAdvancedEditorInner {...props} workspace={workspace} />;
+}
+
+function TemplateAdvancedEditorInner({
   templateId,
+  onOpenQuickEdit,
   activeStep,
   activeTab,
   activePanel,
-  onDirtyChange,
+  workspace,
+  hideWorkspaceBar = false,
   onUpdateSearch,
-}: TemplateAdvancedEditorProps) {
-  const queryClient = useQueryClient();
+}: TemplateAdvancedEditorProps & { workspace: TemplateWorkspace }) {
   const { t, locale } = useI18n();
   const { notify } = useToast();
-
   const authQuery = useQuery(authMeQueryOptions());
   const inTelegram = isTelegramSession(authQuery.data);
 
-  const detailQuery = useQuery(templateDetailQueryOptions(templateId));
-  const cardsQuery = useQuery(cardsListQueryOptions({ limit: 200 }));
-  const catalogQuery = useQuery(catalogListQueryOptions({ limit: 200 }));
+  const { detailQuery, serverTemplate, resolvedBody, baselineBody } = workspace;
+  const effectiveReadOnly = inTelegram || workspace.isSaving;
 
-  const hydratedKeyRef = useRef<string | null>(null);
-  const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
-  const [description, setDescription] = useState('');
-  const [baseBody, setBaseBody] = useState<TemplateBody | null>(null);
-  const [overlay, setOverlay] = useState<TemplateOverlay>([]);
-  const [baselineBody, setBaselineBody] = useState<TemplateBody | null>(null);
-  const [baselineUpdatedAt, setBaselineUpdatedAt] = useState<string | null>(null);
-  const [versionNote, setVersionNote] = useState('');
-  const [showMeta, setShowMeta] = useState(false);
-
-  const [recoverableDraft, setRecoverableDraft] = useState<TemplateDraftRecord | null>(null);
-  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
-  const skipNextAutoSaveRef = useRef(true);
-  const savingRef = useRef(false);
-
-  const serverTemplate = detailQuery.data?.template;
-  const serverResolvedBody = detailQuery.data?.resolvedBody;
-  const serverTemplateRef = useRef(serverTemplate);
-  serverTemplateRef.current = serverTemplate;
-
-  const serverTemplateId = serverTemplate?.id;
-  const serverTemplateVersion = serverTemplate?.currentVersion;
-  const serverTemplateUpdatedAt = serverTemplate?.updatedAt;
+  const [lintFn, setLintFn] = useState<LintTemplateFn | null>(null);
+  const [insertDialogOpen, setInsertDialogOpen] = useState(false);
 
   useEffect(() => {
-    if (!serverTemplate || !serverResolvedBody) return;
-    const key = `${serverTemplate.id}:${serverTemplate.currentVersion}:${serverTemplate.updatedAt}`;
-    if (hydratedKeyRef.current === key) return;
-
-    hydratedKeyRef.current = key;
-    skipNextAutoSaveRef.current = true;
-    setName(serverTemplate.name);
-    setSlug(serverTemplate.slug);
-    setDescription(serverTemplate.description);
-    setBaseBody(serverTemplate.baseBody);
-    setOverlay(serverTemplate.overlay);
-    setBaselineBody(serverResolvedBody);
-    setBaselineUpdatedAt(normalizeUpdatedAt(serverTemplate.updatedAt));
-    setVersionNote('');
-    setDraftSavedAt(null);
-  }, [serverResolvedBody, serverTemplate]);
-
-  useEffect(() => {
-    if (!serverTemplateId) return;
-
     let cancelled = false;
-    void loadTemplateDraft(serverTemplateId).then((savedDraft) => {
-      if (cancelled) return;
-      const latestTemplate = serverTemplateRef.current;
-      if (savedDraft && latestTemplate && isDraftDifferentFromServer(savedDraft, latestTemplate)) {
-        setRecoverableDraft(savedDraft);
-      } else {
-        setRecoverableDraft(null);
+    void import('../../../domain/templates/lint').then((mod) => {
+      if (!cancelled) {
+        setLintFn(() => mod.lintTemplate);
       }
     });
-
     return () => {
       cancelled = true;
     };
-  }, [serverTemplateId, serverTemplateVersion, serverTemplateUpdatedAt]);
+  }, []);
 
-  const resolvedBody = useMemo(() => {
-    if (!baseBody) return null;
-    return resolveDraftBody(baseBody, overlay);
-  }, [baseBody, overlay]);
-
-  const isDirty = useMemo(() => {
-    if (!serverTemplate || !baseBody) return false;
-    return isDraftDifferentFromServer(
-      {
-        templateId: serverTemplate.id,
-        baseVersion: serverTemplate.currentVersion,
-        updatedAt: '',
-        name,
-        slug,
-        description,
-        baseBody,
-        overlay,
-        note: versionNote,
-      },
-      serverTemplate,
-    );
-  }, [baseBody, description, name, overlay, serverTemplate, slug, versionNote]);
-
-  useEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
-
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-
-  useEffect(() => {
-    if (!serverTemplate || !baseBody || inTelegram) return;
-    if (skipNextAutoSaveRef.current) {
-      skipNextAutoSaveRef.current = false;
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      if (!isDirty) {
-        if (draftSavedAt !== null) {
-          void deleteTemplateDraft(serverTemplate.id);
-          setDraftSavedAt(null);
-        }
-        return;
-      }
-      const nowIso = new Date().toISOString();
-      void saveTemplateDraft({
-        templateId: serverTemplate.id,
-        baseVersion: serverTemplate.currentVersion,
-        updatedAt: nowIso,
-        name,
-        slug,
-        description,
-        baseBody,
-        overlay,
-        note: versionNote,
-      }).then(() => {
-        setDraftSavedAt(nowIso);
-      });
-    }, 350);
-
-    return () => window.clearTimeout(timer);
-  }, [baseBody, description, draftSavedAt, inTelegram, isDirty, name, overlay, serverTemplate, slug, versionNote]);
-
-  const cards = useMemo(() => cardsQuery.data?.cards ?? [], [cardsQuery.data?.cards]);
-  const cardMap = useMemo(() => new Map<string, AppCard>(cards.map((card) => [card.id, card])), [cards]);
-  const catalogItems = useMemo(() => catalogQuery.data?.items ?? [], [catalogQuery.data?.items]);
-  const catalogIndex = useMemo<CatalogEntry[]>(() => {
-    return catalogItems
-      .filter((item): item is typeof item & { sourceUrl: string } => Boolean(item.sourceUrl))
-      .map((item) => ({
-        id: item.id,
-        provider: item.provider,
-        parentId: item.parentId,
-        name: item.name,
-        aliases: item.aliases,
-        category: item.category,
-        defaultRoute: item.defaultRoute,
-        sourceUrl: item.sourceUrl,
-        behavior: item.behavior,
-        format: item.format,
-        ruleCount: item.ruleCount,
-      }));
-  }, [catalogItems]);
-
-  const addedCardIds = useMemo(() => {
-    return new Set((resolvedBody?.cards ?? []).map((item) => item.cardId));
-  }, [resolvedBody]);
-
-  const lintReport = useMemo(() => {
-    if (!resolvedBody) {
-      return { ok: true, issues: [], errorCount: 0, warningCount: 0, infoCount: 0 };
-    }
-    return lintTemplate({
+  const lintReport = useMemo<LintReport | null>(() => {
+    if (!lintFn || !resolvedBody) return null;
+    return lintFn({
       body: resolvedBody,
-      cards: cardMap,
+      cards: workspace.cardMap,
       previousBody: baselineBody ?? undefined,
-      catalogIndex,
+      catalogIndex: workspace.catalogIndex,
     });
-  }, [baselineBody, cardMap, catalogIndex, resolvedBody]);
+  }, [baselineBody, lintFn, resolvedBody, workspace.cardMap, workspace.catalogIndex]);
 
   const reorderDiffIssue = useMemo(
-    () => lintReport.issues.find((issue) => issue.code === 'reorder-diff'),
-    [lintReport.issues],
+    () => lintReport?.issues.find((issue) => issue.code === 'reorder-diff'),
+    [lintReport],
   );
 
-  const handleApplyOp = (op: TemplateOverlayOp) => {
-    if (inTelegram) return;
-    setOverlay((prev) => appendOverlayOp(prev, op));
-  };
-
-  const handleApplyOps = (ops: TemplateOverlayOp[]) => {
-    if (inTelegram || ops.length === 0) return;
-    setOverlay((prev) => ops.reduce((acc, op) => appendOverlayOp(acc, op), prev));
-  };
+  const resolvedCards = useMemo(
+    () => (resolvedBody ? resolveTemplateCards(resolvedBody, workspace.cards).cards : []),
+    [resolvedBody, workspace.cards],
+  );
 
   const handleAddCardFromCatalog = (card: AppCard) => {
-    if (inTelegram || !resolvedBody) return;
-    if (addedCardIds.has(card.id)) return;
-    const op = buildAddCardOp(resolvedBody.cards, cardMap, card);
-    handleApplyOp(op);
+    if (effectiveReadOnly || workspace.hasInvalidCode || !resolvedBody) return;
+    if (workspace.addedCardIds.has(card.id)) return;
+    const op = buildAddCardOp(resolvedBody.cards, workspace.cardMap, card);
+    workspace.applyOp(op);
     notify({ title: `${t('templates.editorCardAddedToast')}: ${card.name}`, variant: 'success' });
-  };
-
-  const handleRestoreDraft = () => {
-    if (!recoverableDraft) return;
-    setName(recoverableDraft.name);
-    setSlug(recoverableDraft.slug);
-    setDescription(recoverableDraft.description);
-    setBaseBody(recoverableDraft.baseBody);
-    setOverlay(recoverableDraft.overlay);
-    setVersionNote(recoverableDraft.note);
-    setRecoverableDraft(null);
-    notify({ title: t('templates.editorDraftRestoredToast'), variant: 'success' });
-  };
-
-  const handleDiscardDraft = async () => {
-    if (!serverTemplate) return;
-    await deleteTemplateDraft(serverTemplate.id);
-    setRecoverableDraft(null);
-    setDraftSavedAt(null);
-  };
-
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (!serverTemplate || !baseBody) throw new Error('Template not loaded');
-      const expectedUpdatedAt = baselineUpdatedAt ?? normalizeUpdatedAt(serverTemplate.updatedAt) ?? undefined;
-      const res = await api.api.templates[':id'].$patch({
-        param: { id: serverTemplate.id },
-        json: {
-          name: name.trim() || serverTemplate.name,
-          slug: slug.trim() || serverTemplate.slug,
-          description: description.trim(),
-          baseBody,
-          overlay,
-          ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
-          ...(versionNote.trim() ? { note: versionNote.trim() } : {}),
-        },
-      });
-      return readApiJson<{ template: TemplateRecord; resolvedBody: TemplateBody }>(res);
-    },
-    onSuccess: async (data) => {
-      await deleteTemplateDraft(data.template.id);
-      skipNextAutoSaveRef.current = true;
-      hydratedKeyRef.current = `${data.template.id}:${data.template.currentVersion}:${data.template.updatedAt}`;
-      setName(data.template.name);
-      setSlug(data.template.slug);
-      setDescription(data.template.description);
-      setBaseBody(data.template.baseBody);
-      setOverlay(data.template.overlay);
-      setBaselineBody(data.resolvedBody);
-      setBaselineUpdatedAt(normalizeUpdatedAt(data.template.updatedAt));
-      setVersionNote('');
-      setDraftSavedAt(null);
-      setRecoverableDraft(null);
-      await invalidateTemplates(queryClient, data.template.id);
-      notify({ title: t('templates.editorSavedToast'), variant: 'success' });
-    },
-    onError: (err) => {
-      notify({ title: formatApiError(err, locale), variant: 'danger' });
-    },
-  });
-
-  const handleSaveVersion = () => {
-    if (inTelegram || savingRef.current || saveMutation.isPending) return;
-    savingRef.current = true;
-    saveMutation.mutate(undefined, {
-      onSettled: () => {
-        savingRef.current = false;
-      },
-    });
   };
 
   if (detailQuery.isLoading) {
@@ -376,130 +154,13 @@ export function TemplateAdvancedEditor({
 
   return (
     <div data-testid="template-editor-page" className="flex flex-col gap-3">
-      {/* Advanced Editor Action Bar */}
-      <div className="flex flex-col gap-2.5 rounded-[var(--radius-lg)] border border-border bg-surface px-3.5 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span data-testid="editor-template-title" className="truncate text-sm font-semibold text-text">
-                {name || serverTemplate.name}
-              </span>
-              {isDirty ? (
-                <Badge variant="warning" data-testid="editor-dirty-badge">
-                  {t('templates.editorDirtyBadge')}
-                </Badge>
-              ) : null}
-              {draftSavedAt ? (
-                <span data-testid="editor-draft-saved-indicator" className="text-[11px] text-text-muted">
-                  {t('templates.editorSavedDraftHint')}
-                </span>
-              ) : null}
-            </div>
-            <div className="truncate font-mono text-[11px] text-text-muted">
-              {slug || serverTemplate.slug} · {resolvedBody.cards.length} {t('templates.cardsCountSuffix')}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="sm" variant="outline" data-testid="editor-meta-toggle" onClick={() => setShowMeta((v) => !v)}>
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>{t('templates.editorMetaToggle')}</span>
-            </Button>
-
-            {!inTelegram ? (
-              <>
-                <Input
-                  data-testid="editor-version-note-input"
-                  value={versionNote}
-                  onChange={(e) => setVersionNote(e.target.value)}
-                  placeholder={t('templates.editorVersionNotePlaceholder')}
-                  className="h-8 w-36 text-xs sm:w-48"
-                />
-                <Button
-                  size="sm"
-                  data-testid="editor-save-version-btn"
-                  disabled={saveMutation.isPending}
-                  onClick={handleSaveVersion}
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  <span>{saveMutation.isPending ? t('common.loading') : t('templates.editorSaveVersionBtn')}</span>
-                </Button>
-              </>
-            ) : null}
-          </div>
-        </div>
-
-        {showMeta ? (
-          <div className="grid grid-cols-1 gap-2 border-t border-border/70 pt-2.5 sm:grid-cols-3">
-            <label className="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
-              <span>{t('templates.fieldName')}</span>
-              <Input
-                data-testid="editor-meta-name"
-                value={name}
-                disabled={inTelegram}
-                onChange={(e) => setName(e.target.value)}
-                className="h-8 text-xs"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
-              <span>{t('templates.fieldSlug')}</span>
-              <Input
-                data-testid="editor-meta-slug"
-                value={slug}
-                disabled={inTelegram}
-                onChange={(e) => setSlug(e.target.value)}
-                className="h-8 font-mono text-xs"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-[11px] font-medium text-text-muted">
-              <span>{t('templates.fieldDescription')}</span>
-              <Input
-                data-testid="editor-meta-description"
-                value={description}
-                disabled={inTelegram}
-                onChange={(e) => setDescription(e.target.value)}
-                className="h-8 text-xs"
-              />
-            </label>
-          </div>
-        ) : null}
-      </div>
-
-      {/* IndexedDB Draft Recovery Banner */}
-      {recoverableDraft && !inTelegram ? (
-        <div
-          role="status"
-          data-testid="editor-draft-recovery-banner"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-primary/50 bg-primary/10 px-3.5 py-2.5 text-xs"
-        >
-          <div className="flex items-center gap-2 text-text">
-            <RotateCcw className="h-4 w-4 shrink-0 text-primary" />
-            <div>
-              <span className="font-semibold">{t('templates.editorDraftBannerTitle')}</span>
-              <span className="ml-1.5 text-text-muted">{t('templates.editorDraftBannerDesc')}</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Button size="sm" data-testid="editor-restore-draft-btn" onClick={handleRestoreDraft}>
-              {t('templates.editorDraftRestoreBtn')}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              data-testid="editor-discard-draft-btn"
-              onClick={() => void handleDiscardDraft()}
-            >
-              {t('templates.editorDraftDiscardBtn')}
-            </Button>
-          </div>
-        </div>
-      ) : null}
+      {!hideWorkspaceBar ? <TemplateWorkspaceBar workspace={workspace} inTelegram={inTelegram} /> : null}
 
       {/* Mobile / Tablet Stepper (< lg) */}
       <nav
         aria-label="Editor steps"
         data-testid="editor-mobile-stepper"
-        className="grid grid-cols-3 gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-1 lg:hidden"
+        className={`grid grid-cols-3 gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-1 ${activeTab === 'mindmap' ? '' : 'lg:hidden'}`}
       >
         {(
           [
@@ -527,33 +188,83 @@ export function TemplateAdvancedEditor({
       </nav>
 
       {/* Main 3-Column Desktop Layout / Step-Switched Mobile Layout */}
-      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[235px_minmax(0,1fr)_315px] xl:grid-cols-[255px_minmax(0,1fr)_360px]">
-        <div className={activeStep === 'catalog' ? 'block min-w-0' : 'hidden min-w-0 lg:block'}>
+      <div
+        className={`grid grid-cols-1 items-start gap-3 ${activeTab === 'mindmap' ? '' : 'lg:grid-cols-[235px_minmax(0,1fr)_315px] xl:grid-cols-[255px_minmax(0,1fr)_360px]'}`}
+      >
+        <div
+          className={
+            activeStep === 'catalog' ? 'block min-w-0' : activeTab === 'mindmap' ? 'hidden' : 'hidden min-w-0 lg:block'
+          }
+        >
           <TemplateCatalogSidebar
-            cards={cards}
-            catalogItems={catalogItems}
-            addedCardIds={addedCardIds}
-            readOnly={inTelegram}
+            cards={workspace.cards}
+            catalogItems={workspace.catalogItems}
+            addedCardIds={workspace.addedCardIds}
+            readOnly={effectiveReadOnly}
             onAddCard={handleAddCardFromCatalog}
           />
         </div>
 
-        <div className={activeStep === 'editor' ? 'block min-w-0' : 'hidden min-w-0 lg:block'}>
+        <div
+          className={
+            activeStep === 'editor' ? 'block min-w-0' : activeTab === 'mindmap' ? 'hidden' : 'hidden min-w-0 lg:block'
+          }
+        >
           <TemplateCanvas
             body={resolvedBody}
-            cardMap={cardMap}
+            cardMap={workspace.cardMap}
+            externalSourceLabel={serverTemplate.upstreamMeta?.sourceName?.trim() || serverTemplate.name}
             activeTab={activeTab}
-            readOnly={inTelegram}
+            readOnly={effectiveReadOnly}
             reorderDiffIssue={reorderDiffIssue}
             onTabChange={(tab) => onUpdateSearch({ editorTab: tab })}
-            onApplyOp={handleApplyOp}
-            onApplyOps={handleApplyOps}
+            onApplyOp={workspace.applyOp}
+            onApplyOps={workspace.applyOps}
+            onOpenInsertRuleset={() => setInsertDialogOpen(true)}
+            layoutKey={templateId}
+            onAddObject={onOpenQuickEdit ? (kind, id) => onOpenQuickEdit({ kind, id }) : undefined}
+            onEditObject={
+              onOpenQuickEdit && !effectiveReadOnly
+                ? (kind, id) => onOpenQuickEdit({ kind, id, edit: true })
+                : undefined
+            }
           />
+          {activeTab === 'mindmap' ? (
+            <details
+              className="mt-3 rounded-md border border-border bg-surface p-3"
+              data-testid="workbench-visual-modules"
+            >
+              <summary className="cursor-pointer text-sm font-medium">
+                {t('workbench.module')} · {resolvedBody.modules.filter((mod) => mod.enabled).length}
+              </summary>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {resolvedBody.modules
+                  .filter((mod) => mod.enabled)
+                  .map((mod) => (
+                    <Button
+                      type="button"
+                      key={mod.id}
+                      variant="outline"
+                      size="sm"
+                      disabled={effectiveReadOnly}
+                      onClick={() => onOpenQuickEdit?.({ kind: 'module', id: mod.id, edit: true })}
+                    >
+                      {t(`wizard.module.${mod.id}.name` as MessageKey)}
+                    </Button>
+                  ))}
+                {!effectiveReadOnly && onOpenQuickEdit ? (
+                  <Button type="button" size="sm" variant="outline" onClick={() => onOpenQuickEdit({ kind: 'module' })}>
+                    {t('workbench.add')}
+                  </Button>
+                ) : null}
+              </div>
+            </details>
+          ) : null}
         </div>
 
         <aside
           data-testid="editor-right-panel"
-          className={`${activeStep === 'inspect' ? 'flex' : 'hidden lg:flex'} min-w-0 flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-surface p-3`}
+          className={`${activeStep === 'inspect' ? 'flex' : activeTab === 'mindmap' ? 'hidden' : 'hidden lg:flex'} min-w-0 flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-surface p-3`}
         >
           <div className="grid grid-cols-4 gap-1 rounded-[var(--radius-md)] border border-border bg-bg p-1">
             {(
@@ -562,7 +273,7 @@ export function TemplateAdvancedEditor({
                   id: 'lint',
                   label: t('templates.editorPanelLint'),
                   icon: ShieldCheck,
-                  count: lintReport.errorCount + lintReport.warningCount,
+                  count: lintReport ? lintReport.errorCount + lintReport.warningCount : 0,
                 },
                 { id: 'probe', label: t('templates.editorPanelProbe'), icon: Search },
                 { id: 'preview', label: t('templates.editorPanelPreview'), icon: Code2 },
@@ -592,34 +303,55 @@ export function TemplateAdvancedEditor({
           </div>
 
           {activePanel === 'lint' ? (
-            <TemplateLintPanel
-              templateId={serverTemplate.id}
-              body={resolvedBody}
-              previousBody={baselineBody}
-              localReport={lintReport}
-            />
+            lintReport ? (
+              <TemplateLintPanel
+                templateId={serverTemplate.id}
+                body={resolvedBody}
+                previousBody={baselineBody}
+                localReport={lintReport}
+              />
+            ) : (
+              <div className="flex flex-col gap-2 py-4" data-testid="editor-lint-loading">
+                <div className="h-8 animate-pulse rounded-[var(--radius-sm)] bg-surface-muted" />
+                <div className="h-24 animate-pulse rounded-[var(--radius-md)] bg-surface-muted" />
+                <p className="text-center text-xs text-text-muted">{t('common.loading')}</p>
+              </div>
+            )
           ) : (
             <Suspense fallback={<div className="h-56 animate-pulse rounded-[var(--radius-md)] bg-surface-muted" />}>
               {activePanel === 'probe' ? (
                 <TemplateProbePanel
                   templateId={serverTemplate.id}
                   body={resolvedBody}
-                  cardMap={cardMap}
-                  catalogIndex={catalogIndex}
+                  cardMap={workspace.cardMap}
+                  catalogIndex={workspace.catalogIndex}
                 />
               ) : activePanel === 'preview' ? (
                 <TemplatePreviewPanel
                   templateId={serverTemplate.id}
-                  templateName={name || serverTemplate.name}
+                  templateName={workspace.name || serverTemplate.name}
                   body={resolvedBody}
-                  cardMap={cardMap}
-                  catalogIndex={catalogIndex}
+                  cardMap={workspace.cardMap}
+                  catalogIndex={workspace.catalogIndex}
                 />
               ) : null}
             </Suspense>
           )}
         </aside>
       </div>
+
+      <InsertRulesetDialog
+        open={insertDialogOpen}
+        onOpenChange={setInsertDialogOpen}
+        templateId={serverTemplate.id}
+        resolvedBody={resolvedBody}
+        resolvedCards={resolvedCards}
+        globalCards={workspace.cards}
+        readOnly={effectiveReadOnly || workspace.hasInvalidCode}
+        dirtyBlocked={false}
+        onApplyOp={workspace.applyOp}
+        onApplyOps={workspace.applyOps}
+      />
     </div>
   );
 }

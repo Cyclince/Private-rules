@@ -1903,6 +1903,9 @@ export function computeOverlayFromBodies(baseBody: TemplateBody, targetBody: Tem
       general: targetBody.general ? structuredClone(targetBody.general) : null,
     });
   }
+  if (JSON.stringify(baseBody.ruleOutput) !== JSON.stringify(targetBody.ruleOutput)) {
+    ops.push({ op: 'setRuleOutput', ruleOutput: targetBody.ruleOutput ?? null });
+  }
   if (Boolean(baseBody.legacyGeodata) !== Boolean(targetBody.legacyGeodata)) {
     ops.push({ op: 'setLegacyGeodata', legacyGeodata: Boolean(targetBody.legacyGeodata) });
   }

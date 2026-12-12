@@ -58,12 +58,12 @@ async function installClipboardSpy(page: Page) {
   });
 }
 
-async function ensureAdvancedMode(page: Page, enabled: boolean) {
-  const toggle = page.getByTestId('template-advanced-toggle');
-  await expect(toggle).toBeVisible();
-  const isChecked = (await toggle.getAttribute('aria-checked')) === 'true';
-  if (isChecked !== enabled) {
-    await toggle.click();
+async function ensureVisualMode(page: Page) {
+  const modeSwitch = page.getByTestId('template-mode-switch');
+  await expect(modeSwitch).toBeVisible();
+  if ((await modeSwitch.getAttribute('data-mode')) !== 'visual') {
+    await page.getByTestId('template-mode-visual').click();
+    await expect(modeSwitch).toHaveAttribute('data-mode', 'visual');
   }
 }
 
@@ -240,7 +240,8 @@ test.describe('M2b Consolidated Scenes Library, Community Rules Picker, and Adva
         // ============================================================
         await page.goto(`/admin/templates/${templateId}?tab=output`);
         await expect(page.getByTestId('template-detail-page')).toBeVisible();
-        await ensureAdvancedMode(page, true);
+        await ensureVisualMode(page);
+        await page.getByTestId('template-tab-output').click();
         await expect(page.getByTestId('advanced-output-panel')).toBeVisible();
         await expectNoHorizontalOverflow(page);
 
@@ -348,11 +349,15 @@ test.describe('M2b Consolidated Scenes Library, Community Rules Picker, and Adva
         await page.getByTestId('preview-client-mihomo').click();
         await expect(page.getByTestId('publication-preview-code')).toBeVisible();
 
-        // Links moved to the publish center (beta.4 W4): the advanced output panel keeps the
-        // preview only, and every client address/copy action lives on the publication card.
+        // Links live in the publish center: wait for config kind + highlighted card, then open
+        // `/subscriptions/publications/:id` where client tabs & copy actions reside.
         await page.goto(`/admin/subscriptions?focus=${publicationId}`);
+        await expect(page.getByTestId('publish-kind-tab-config')).toHaveAttribute('aria-selected', 'true');
         await expect(page.getByTestId(`publication-card-${publicationId}`)).toBeVisible();
-        await expect(page.getByTestId(`publication-card-${publicationId}`)).toHaveAttribute('data-highlighted', 'true');
+        await expect(page.locator(`[data-publish-id="${publicationId}"]`)).toHaveAttribute('data-highlighted', 'true');
+        await page.getByTestId(`publication-card-${publicationId}`).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/subscriptions/publications/${publicationId}`));
+        await expect(page.getByTestId('publication-detail-page')).toBeVisible();
 
         const expectedLinks: Array<[string, string]> = [
           ['stash', 'stash.yaml'],
@@ -364,13 +369,14 @@ test.describe('M2b Consolidated Scenes Library, Community Rules Picker, and Adva
           ['mihomo', 'mihomo.yaml'],
         ];
         for (const [client, fileName] of expectedLinks) {
+          await page.getByTestId(`publication-client-tab-${client}`).click();
           // Token access: every client gets its own /t/<token>/<slug>/<file> address.
-          await expect(page.getByTestId(`publication-link-url-${publicationId}-${client}`)).toHaveText(
+          await expect(page.getByTestId('publication-app-link-url')).toHaveText(
             `${ORIGIN}/t/e2e-rule-token/${pubSlug}/${fileName}`,
           );
         }
         const expectedUrl = `${ORIGIN}/t/e2e-rule-token/${pubSlug}/mihomo.yaml`;
-        await page.getByTestId(`publication-copy-${publicationId}-mihomo`).click();
+        await page.getByTestId('publication-copy-app').click();
         const copiedTexts = await page.evaluate(
           () => (window as Window & { __copiedTexts?: string[] }).__copiedTexts ?? [],
         );
@@ -420,7 +426,7 @@ test.describe('M2b Consolidated Scenes Library, Community Rules Picker, and Adva
 
       await page.goto(`/admin/publications?selected=${publicationId}`);
       await expect(page).toHaveURL(new RegExp(`/admin/templates/${templateId}\\?tab=output`));
-      await ensureAdvancedMode(page, true);
+      await ensureVisualMode(page);
       await page.getByTestId('template-tab-nodes').click();
       await expect(page.getByTestId('session-secret-missing-alert')).toHaveCount(0);
       await expect(page.getByTestId(`node-slot-url-${slotId}`)).toBeEnabled();
@@ -500,7 +506,8 @@ test.describe('M2b Consolidated Scenes Library, Community Rules Picker, and Adva
       await expect(page.getByTestId('output-add-client-btn')).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
 
-      await ensureAdvancedMode(page, true);
+      await ensureVisualMode(page);
+      await page.getByTestId('template-tab-output').click();
       await expect(page.getByTestId('publications-create-btn')).toHaveCount(0);
       await expect(page.getByTestId(`publication-edit-${publicationId}`)).toHaveCount(0);
       await expect(page.getByTestId(`publication-delete-${publicationId}`)).toHaveCount(0);

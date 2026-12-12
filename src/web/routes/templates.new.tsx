@@ -1,6 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { getApp } from '../../shared/apps';
+import type { CommunityCatalogSection } from '../components/templates/CommunityCatalogBrowser';
 import { Button } from '../components/ui/button';
 import { loadPageTranslations, useI18n } from '../i18n';
 import { requireAuthBeforeLoad } from '../lib/auth-guard';
@@ -15,13 +17,24 @@ const QuickCreateWizard = lazy(() =>
 
 type TemplatesNewSearch = {
   publicationId?: string;
+  app?: string;
+  catalog?: CommunityCatalogSection;
 };
 
 export const Route = createFileRoute('/templates/new')({
   validateSearch: (search: Record<string, unknown>): TemplatesNewSearch => {
     const publicationId =
       typeof search.publicationId === 'string' && search.publicationId.trim() ? search.publicationId.trim() : undefined;
-    return publicationId ? { publicationId } : {};
+    const rawApp = typeof search.app === 'string' ? search.app.trim() : '';
+    const app = getApp(rawApp);
+    const catalog = search.catalog;
+    return {
+      ...(publicationId ? { publicationId } : {}),
+      ...(app && app.status !== 'planned' ? { app: app.id } : {}),
+      ...(catalog === 'native' || catalog === 'geo' || catalog === 'remote' || catalog === 'converter'
+        ? { catalog }
+        : {}),
+    };
   },
   beforeLoad: async ({ context, location }) => {
     await Promise.all([requireAuthBeforeLoad(context.queryClient, location.href), loadPageTranslations()]);
@@ -34,6 +47,12 @@ function NewTemplateWizardPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const [officialOpen, setOfficialOpen] = useState(false);
+
+  const validAppId = useMemo(() => {
+    if (!search.app) return undefined;
+    const matched = getApp(search.app);
+    return matched && matched.status !== 'planned' && matched.templateClientId ? matched.id : undefined;
+  }, [search.app]);
 
   return (
     <div
@@ -52,9 +71,13 @@ function NewTemplateWizardPage() {
         >
           <CommunityTemplateWizard
             initialPublicationId={search.publicationId}
+            initialAppId={search.app}
+            catalogSection={search.catalog}
+            onCatalogAppChange={(app) => void navigate({ search: (previous) => ({ ...previous, app }) })}
+            onCatalogSectionChange={(catalog) => void navigate({ search: (previous) => ({ ...previous, catalog }) })}
             onPublicationIdChange={(publicationId) => {
               void navigate({
-                search: publicationId ? { publicationId } : {},
+                search: (previous) => ({ ...previous, publicationId: publicationId ?? undefined }),
                 replace: true,
               });
             }}
@@ -85,7 +108,7 @@ function NewTemplateWizardPage() {
               </div>
             }
           >
-            <QuickCreateWizard />
+            <QuickCreateWizard initialAppId={validAppId} />
           </Suspense>
         </section>
       ) : (

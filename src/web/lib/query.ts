@@ -21,6 +21,7 @@ import type { SnapshotKind, SnapshotSummary } from '../../shared/schemas/snapsho
 import type { ComplexityTier, TemplateBody, TemplateGroupMode, TemplateRecord } from '../../shared/schemas/template';
 import type { ClientLink, DomainRule, RuleSettings, RuleSource, RulesData } from '../../types/domain-rules';
 import { api, readApiJson, type ApiClient } from './api';
+import { listCustomNodes } from './custom-nodes-api';
 import {
   authMeQueryOptions,
   coreQueryKeys,
@@ -119,6 +120,7 @@ export type TemplatesFilter = {
   q?: string;
   cursor?: string;
   limit?: number;
+  includeSourceClasses?: boolean;
 };
 
 export type CommunityTemplatesFilter = {
@@ -203,6 +205,10 @@ export const queryKeys = {
     all: ['publications'] as const,
     list: (filter?: PublicationsFilter) => [...queryKeys.publications.all, 'list', filter ?? {}] as const,
     detail: (id: string) => [...queryKeys.publications.all, 'detail', id] as const,
+  },
+  customNodes: {
+    all: ['custom-nodes'] as const,
+    list: () => [...queryKeys.customNodes.all, 'list'] as const,
   },
 } as const;
 
@@ -362,6 +368,7 @@ export function templatesListQueryOptions(filter: TemplatesFilter = {}, client: 
   const normalized: TemplatesFilter = {
     ...(filter.q ? { q: filter.q } : {}),
     ...(filter.cursor ? { cursor: filter.cursor } : {}),
+    ...(filter.includeSourceClasses ? { includeSourceClasses: true } : {}),
     limit: filter.limit ?? 100,
   };
   return queryOptions({
@@ -372,6 +379,7 @@ export function templatesListQueryOptions(filter: TemplatesFilter = {}, client: 
           query: {
             ...(normalized.q ? { q: normalized.q } : {}),
             ...(normalized.cursor ? { cursor: normalized.cursor } : {}),
+            ...(normalized.includeSourceClasses ? { includeSourceClasses: '1' as const } : {}),
             limit: String(normalized.limit ?? 100),
           },
         }),
@@ -589,4 +597,15 @@ export function invalidatePublications(queryClient: QueryClient, id?: string) {
     ]);
   }
   return queryClient.invalidateQueries({ queryKey: queryKeys.publications.all });
+}
+
+export function customNodesListQueryOptions() {
+  return queryOptions({
+    queryKey: queryKeys.customNodes.list(),
+    queryFn: () => listCustomNodes(),
+  });
+}
+
+export function invalidateCustomNodes(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({ queryKey: queryKeys.customNodes.all });
 }

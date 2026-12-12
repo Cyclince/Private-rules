@@ -30,6 +30,15 @@ const IMPORT_MOCK_ITEM = {
   tier: 'simple',
   groupMode: 'select',
   order: 10,
+  meta: {
+    familyId: 'acl4ssr',
+    variantId: 'acl4ssr-online-mini',
+    assetKind: 'converter',
+    sourceClass: 'remote',
+    canBrowse: true,
+    canPreview: true,
+    canCreate: true,
+  },
 } as const;
 
 const LINK_ONLY_MOCK_ITEM = {
@@ -50,12 +59,83 @@ const LINK_ONLY_MOCK_ITEM = {
   tier: 'pro',
   groupMode: 'select',
   order: 90,
+  meta: {
+    familyId: 'mihomo-yamls',
+    variantId: 'mihomo-yamls-general',
+    assetKind: 'profile',
+    sourceClass: 'remote',
+    nativeTarget: 'mihomo',
+    canBrowse: true,
+    canPreview: false,
+    canCreate: false,
+  },
 } as const;
 
 const MOCK_CATALOG_ITEMS = [IMPORT_MOCK_ITEM, LINK_ONLY_MOCK_ITEM] as const;
 
-test.describe('C3a1 Community Template Plaza & First-Run Redirect Removal', () => {
-  test('unauthenticated /admin/welcome redirects to login; authenticated /admin/welcome redirects to /admin', async ({
+test.describe('C3a1 Community Template Plaza & Welcome Entry', () => {
+  test('keeps native, Geo, mixed and remote sources separate across app deep links', async ({ page }) => {
+    await signInAdmin(page);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/admin/templates/new?app=quantumult-x');
+    await expect(page.getByTestId('plaza-card-lane-quantumult-x')).toBeVisible();
+    await expect(page.getByTestId('plaza-card-daitcl-mihomo-geo')).toHaveCount(0);
+    await expect(page.getByTestId('plaza-preview-btn-lane-quantumult-x')).toBeVisible();
+    await expect(page.getByTestId('plaza-select-btn-lane-quantumult-x')).toBeDisabled();
+    await page.getByTestId('catalog-browser-tab-geo').click();
+    await expect(page.getByTestId('catalog-browser-geosite-unsupported')).toBeVisible();
+    await page.getByTestId('catalog-browser-goto-remote-btn').click();
+    await expect(page).toHaveURL(/app=quantumult-x.*catalog=remote/);
+    await expect(page.getByTestId('plaza-card-lane-quantumult-x')).toBeVisible();
+    await page.getByTestId('catalog-browser-clear-app-btn').click();
+    await page.getByTestId('catalog-browser-tab-geo').click();
+    await expect(page.getByTestId('plaza-card-daitcl-mihomo-geo')).toBeVisible();
+    await expect(page.getByTestId('plaza-card-cocr-yaml')).toHaveCount(0);
+    await page.getByTestId('catalog-browser-geo-mixed-btn').click();
+    await expect(page.getByTestId('plaza-card-cocr-yaml')).toBeVisible();
+    await expect(page.getByTestId('plaza-card-daitcl-mihomo-geo')).toHaveCount(0);
+    await expect(page.getByTestId('plaza-card-yyds-mini-cn')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.goto('/admin/templates/new?app=egern&catalog=converter');
+    await expect(page.getByTestId('catalog-browser-rules-only-card')).toBeVisible();
+    await expect(page.getByTestId('plaza-select-btn-acl4ssr-online-mini')).toHaveCount(0);
+  });
+
+  test('creates a separate native template with its preview hash and no publication', async ({ page }) => {
+    await signInAdmin(page);
+    const hash = 'a'.repeat(64);
+    await page.route('**/api/community-templates/preview', (route) =>
+      route.fulfill({
+        json: {
+          source: { sourceName: 'Lane · Quantumult X', format: 'quantumult-x-conf', contentHash: hash },
+          summary: { groupCount: 2, ruleSourceCount: 3, poolCount: 0, groups: [], pools: [] },
+          report: { native: { target: 'quantumult-x', ruleCount: 3, remoteCount: 1 }, items: [] },
+        },
+      }),
+    );
+    await page.route('**/api/templates/from-community', (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        catalogId: 'lane-quantumult-x',
+        expectedContentHash: hash,
+        name: 'Native review',
+      });
+      return route.fulfill({ status: 201, json: { template: { id: 'tpl-native-review' } } });
+    });
+    let publicationWrites = 0;
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/publications') publicationWrites++;
+    });
+    await page.goto('/admin/templates/new?app=quantumult-x');
+    await page.getByTestId('plaza-preview-btn-lane-quantumult-x').click();
+    await expect(page.getByTestId('native-preview-details')).toBeVisible();
+    await page.getByTestId('plaza-select-btn-lane-quantumult-x').click();
+    await page.getByTestId('plaza-native-template-name').fill('Native review');
+    await page.getByTestId('plaza-create-from-community-btn').click();
+    await expect(page).toHaveURL(/\/templates\/tpl-native-review/);
+    expect(publicationWrites).toBe(0);
+  });
+
+  test('unauthenticated /admin/welcome redirects to login; authenticated /admin/welcome renders welcome page and enters workbench', async ({
     page,
   }) => {
     await page.goto('/admin/welcome');
@@ -63,6 +143,10 @@ test.describe('C3a1 Community Template Plaza & First-Run Redirect Removal', () =
 
     await signInAdmin(page);
     await page.goto('/admin/welcome');
+    await expect(page).toHaveURL(/\/admin\/welcome/);
+    await expect(page.getByTestId('welcome-page')).toBeVisible();
+
+    await page.getByTestId('welcome-workbench-link').click();
     await expect(page).toHaveURL(/\/admin\/?$/);
     await expect(page.getByTestId('dashboard-page')).toBeVisible();
   });
@@ -221,12 +305,19 @@ test.describe('C3a1 Community Template Plaza & First-Run Redirect Removal', () =
     await page.goto('/admin/templates/new');
     await expect(page.getByTestId('community-plaza')).toBeVisible();
     await expect(page.getByTestId('official-starter-panel')).toHaveCount(0);
+    await expect(page.getByTestId(/^plaza-filter-tier-/)).toHaveCount(0);
+    await expect(page.getByTestId('plaza-filter-source-all')).toBeVisible();
+    await expect(page.getByTestId('plaza-filter-mode-all')).toBeVisible();
 
+    await expect(page.getByTestId('catalog-browser-native-no-app')).toBeVisible();
+    await page.goto('/admin/templates/new?app=clash-verge-rev&catalog=remote');
     // Link-only card only offers upstream browse link, no preview/select buttons
     await expect(page.getByTestId('plaza-card-mihomo-yamls-general')).toBeVisible();
     await expect(page.getByTestId('plaza-browse-only-mihomo-yamls-general')).toBeVisible();
     await expect(page.getByTestId('plaza-preview-btn-mihomo-yamls-general')).toHaveCount(0);
     await expect(page.getByTestId('plaza-select-btn-mihomo-yamls-general')).toHaveCount(0);
+
+    await page.getByTestId('catalog-browser-tab-converter').click();
 
     // Preview importable entry
     await page.getByTestId('plaza-preview-btn-acl4ssr-online-mini').click();
@@ -243,7 +334,7 @@ test.describe('C3a1 Community Template Plaza & First-Run Redirect Removal', () =
       'acl4ssr-online-mini',
     );
     await page.getByTestId('community-wizard-back-to-start-btn').click();
-    await expect(page.getByTestId('plaza-catalog-grid')).toBeVisible();
+    await expect(page.getByTestId('catalog-browser-converter-grid')).toBeVisible();
 
     // Re-select -> proceed to Step 3 -> create template & publication -> verify delivery link -> open template editor
     await page.getByTestId('plaza-select-btn-acl4ssr-online-mini').click();

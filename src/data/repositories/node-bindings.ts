@@ -58,6 +58,10 @@ export class NodeBindingsRepository {
              last_node_count = NULL`,
         )
         .bind(row.publicationId, row.slotId, row.subscriptionUrlEnc, row.userAgent),
+      // An airport binding owns the slot: drop any custom node references for it.
+      this.rawDb
+        .prepare('DELETE FROM custom_node_bindings WHERE publication_id = ? AND slot_id = ?')
+        .bind(row.publicationId, row.slotId),
       this.rawDb
         .prepare('DELETE FROM node_snapshots WHERE publication_id = ? AND slot_id = ?')
         .bind(row.publicationId, row.slotId),
@@ -77,6 +81,9 @@ export class NodeBindingsRepository {
     await this.rawDb.batch([
       this.rawDb
         .prepare('DELETE FROM node_bindings WHERE publication_id = ? AND slot_id = ?')
+        .bind(publicationId, slotId),
+      this.rawDb
+        .prepare('DELETE FROM custom_node_bindings WHERE publication_id = ? AND slot_id = ?')
         .bind(publicationId, slotId),
       this.rawDb
         .prepare('DELETE FROM node_snapshots WHERE publication_id = ? AND slot_id = ?')

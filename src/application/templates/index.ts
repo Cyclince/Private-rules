@@ -1,4 +1,12 @@
+import { selectGeositeInlineNames } from '../remote-rulesets/remote-inline';
+import { selectTemplateRuleOutput } from '../../domain/templates/rule-output';
 import { resolveGeoSources, usesLegacyBeta3Cards, type StarterTemplateTier } from '../../builtin';
+import { getCommunityCatalogEntry } from '../../builtin/community-catalog';
+import { importNativeRouting } from '../../domain/templates/importers/native-routing';
+import { importNativeMihomo } from '../../domain/templates/importers/native-mihomo';
+import { classifyTemplateRuleSources } from '../../domain/templates/source-class';
+import { isNativeIniImportFormat } from '../../shared/template-import-formats';
+import type { CommunitySourceClass } from '../../shared/community-template-catalog';
 import {
   loadEffectiveBuiltinModules,
   loadEffectiveBuiltinTemplates,
@@ -16,11 +24,14 @@ import { id, slugify } from '../../domain/rules/slug';
 import { diffSnapshotObjects, summarizeChangedFields } from '../../domain/snapshots';
 import {
   FALLBACK_GROUP_MODE_NOTICE,
+  alignImportedCardIdentities,
   applyEnhancementModules,
   applyOverlay,
   buildDefaultIconPack,
   buildIconPackEntries,
+  buildImportOrigin,
   compileTemplate,
+  computeImportSourceKey,
   importMihomoYaml,
   importSubconverterIni,
   lintTemplate,
@@ -30,7 +41,10 @@ import {
   resolveIconPackOrder,
   resolveOverlayConflicts,
   resolveTemplateCards,
+  resolveTemplateSourceKey,
+  stampCardSourceIdentity,
   validateModuleCombination,
+  type CardIdentityConflict,
   type CompiledConfigResult,
   type ConflictResolution,
   type EnhancementModule,
@@ -46,6 +60,7 @@ import {
   type RebaseDiff,
 } from '../../domain/templates';
 import { emitsRulesForCardInTemplate } from '../../domain/templates/compilers/card-policy';
+import { reconcileRuleConversions } from '../../domain/templates/compilers/rule-conversions';
 import { migrateTemplateBody, prepareTemplateBodyForStorage } from '../../domain/templates/pools';
 import { safeFetchText } from '../../infrastructure/http/fetch';
 import { rewriteGithubUrl } from '../../lib/github-mirror';
@@ -85,6 +100,7 @@ import {
   type RulesetContentAccess,
 } from '../rulesets';
 import { recordSnapshot } from '../snapshots';
+import { serializeSnapshotBody, serializeSnapshotSummary } from '../snapshots/record';
 import {
   assertTemplateExpectedUpdatedAt,
   nextMonotonicTimestamp,
@@ -97,10 +113,12 @@ export type ListTemplatesOptions = {
   query?: string;
   cursor?: string;
   limit?: number;
+  includeSourceClasses?: boolean;
 };
 
 export type ListTemplatesResult = {
   templates: TemplateRecord[];
+  sourceClasses?: Record<string, { current: CommunitySourceClass; imported?: CommunitySourceClass }>;
   starters: readonly TemplateRecord[];
   total: number;
   nextCursor: string | null;
@@ -141,6 +159,8 @@ export type ImportTemplateInput = {
   slug?: string;
   description?: string;
   save?: boolean;
+  expectedContentHash?: string;
+  routingOnly?: boolean;
   note?: string;
 };
 
@@ -152,6 +172,8 @@ export type RebaseTemplateInput = {
   resolutions?: ConflictResolution[];
   apply?: boolean;
   note?: string;
+  expectedUpdatedAt?: string;
+  expectedContentHash?: string;
 };
 
 export type TemplateRulesetRuntimeContext = {
@@ -605,7 +627,7 @@ export async function loadTemplateRulesetContext(
 export async function prepareGeositeInlineRules(
   env: Env,
   ctx: TemplateRulesetRuntimeContext,
-  options: { client?: TemplateClientId; githubMirrorUrl?: string } = {},
+  options: { client?: TemplateClientId; githubMirrorUrl?: string; requiredNames?: ReadonlySet<string> } = {},
 ): Promise<GeositeInlineDiagnostic[]> {
   if (!needsInlineGeositeBody(options.client)) return [];
 
@@ -619,6 +641,7 @@ export async function prepareGeositeInlineRules(
       denied.push(name);
       return false;
     }
+    if (options.requiredNames && !options.requiredNames.has(name)) return false;
     const cached = ctx.geositeRules.get(name);
     return !cached || cached.length === 0;
   });
@@ -699,14 +722,52 @@ export async function listTemplates(env: Env, options: ListTemplatesOptions = {}
   const hasMore = nextOffset < total;
 
   const { starters } = await loadEffectiveBuiltinTemplates(env);
+  const sourceClasses =
+    options.includeSourceClasses && slice.length ? await summarizeTemplateSources(env, slice) : undefined;
 
   return {
     templates: slice,
+    ...(sourceClasses ? { sourceClasses } : {}),
     starters,
     total,
     nextCursor: hasMore ? String(nextOffset) : null,
     hasMore,
   };
+}
+
+async function summarizeTemplateSources(
+  env: Env,
+  templates: readonly TemplateRecord[],
+): Promise<NonNullable<ListTemplatesResult['sourceClasses']>> {
+  const bodies = templates.map(({ baseBody, overlay }) => applyOverlay(baseBody, overlay).resolved);
+  const legacyAt = bodies.findIndex(usesLegacyBeta3Cards);
+  const [cards, legacyCards, catalog] = await Promise.all([
+    loadCardLookup(env),
+    legacyAt >= 0 ? loadCardLookup(env, bodies[legacyAt]) : undefined,
+    loadCatalogIndexMap(env),
+  ]);
+  return Object.fromEntries(
+    templates.map((template, index) => {
+      const body = bodies[index];
+      const current = classifyTemplateRuleSources(
+        body,
+        (usesLegacyBeta3Cards(body) && legacyCards) || cards,
+        (matcher) => {
+          if (matcher.kind === 'ruleset') return { kind: 'unknown' };
+          const entry = catalog.get(matcher.entryId);
+          if (!entry) return { kind: 'unknown' };
+          if (entry.geosite) return { kind: 'geosite' };
+          if (entry.geoip) return { kind: 'geoip', name: entry.geoip };
+          return { kind: 'remote' };
+        },
+      );
+      const sourceId = template.upstreamMeta?.catalogId;
+      const imported =
+        template.baseBody.importOrigin?.sourceClass ??
+        (sourceId ? getCommunityCatalogEntry(sourceId)?.meta.sourceClass : undefined);
+      return [template.id, { current, ...(imported === undefined ? {} : { imported }) }];
+    }),
+  );
 }
 
 export async function getTemplateById(
@@ -935,7 +996,15 @@ async function runImporter(
   content: string | undefined,
   sourceUrl: string | undefined,
   name?: string,
+  routingOnly = false,
 ): Promise<ImportedTemplateResult> {
+  const native = isNativeIniImportFormat(format) || (routingOnly && format === 'mihomo-yaml');
+  if (native && sourceUrl) {
+    const url = new URL(sourceUrl);
+    if (url.username || url.password || url.search || url.hash) {
+      throw new AppError('VALIDATION_FAILED', '原生配置来源地址不能包含凭据或查询参数。');
+    }
+  }
   let rawText = content;
   if (rawText === undefined || rawText.trim().length === 0) {
     if (!sourceUrl?.trim()) {
@@ -950,7 +1019,33 @@ async function runImporter(
     rawText = fetched.text;
   }
 
-  return format === 'acl4ssr-ini' ? importSubconverterIni(rawText, { name }) : importMihomoYaml(rawText, { name });
+  if (!native) {
+    if (
+      format === 'acl4ssr-ini' &&
+      /^\s*\[(?:policy|proxy group|filter_local|filter_remote|remote rule)\]/im.test(rawText)
+    ) {
+      throw new AppError('VALIDATION_FAILED', '检测到客户端原生配置，请显式选择其客户端格式。');
+    }
+    return format === 'acl4ssr-ini' ? importSubconverterIni(rawText, { name }) : importMihomoYaml(rawText, { name });
+  }
+  const imported =
+    format === 'mihomo-yaml'
+      ? importNativeMihomo(rawText, { name })
+      : isNativeIniImportFormat(format)
+        ? importNativeRouting(format, rawText, { name })
+        : importSubconverterIni(rawText, { name });
+  if (imported.report.native) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawText));
+    imported.report.native.contentHash = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+  }
+  return imported;
+}
+
+function assertNativeImportIsSupported(imported: ImportedTemplateResult): void {
+  const items = imported.report.items.filter((item) => item.severity === 'block');
+  if (items.length > 0) throw new AppError('VALIDATION_FAILED', '原生配置有未解决的路由问题。', { items });
 }
 
 export async function importTemplate(
@@ -966,85 +1061,90 @@ export async function importTemplate(
       report: ImportedTemplateResult['report'];
     }
 > {
-  const imported = await runImporter(input.format, input.content, input.sourceUrl, input.name);
+  const imported = await runImporter(input.format, input.content, input.sourceUrl, input.name, input.routingOnly);
   if (input.save === false) {
     return { saved: false, imported };
   }
-
-  const repos = createRepositories(env.DB);
-  const existingLookup = await loadCardLookup(env);
-  const takenSlugs = new Set([...existingLookup.values()].map((c) => c.slug.toLowerCase()));
-  const timestamp = now();
-  const savedCards: AppCard[] = [];
-
-  // Persist imported custom cards that do not already exist in the card library.
-  for (const card of imported.cards) {
-    if (existingLookup.has(card.id)) continue;
-    let cardSlug = slugify(card.slug || card.name).toLowerCase();
-    if (takenSlugs.has(cardSlug)) {
-      let suffix = 2;
-      while (takenSlugs.has(`${cardSlug}-${suffix}`)) suffix += 1;
-      cardSlug = `${cardSlug}-${suffix}`;
+  if (imported.report.native) {
+    assertNativeImportIsSupported(imported);
+    if (!input.expectedContentHash || input.expectedContentHash !== imported.report.native.contentHash) {
+      throw new AppError('CONFLICT', '原生配置与已预览的内容版本不一致，请重新预览。');
     }
-    takenSlugs.add(cardSlug);
-
-    await repos.cards.create({
-      id: card.id,
-      slug: cardSlug,
-      name: card.name,
-      icon: card.icon ?? null,
-      category: card.category,
-      body: JSON.stringify({
-        stage: card.stage,
-        group: card.group,
-        matchers: card.matchers,
-        ...(card.hidden !== undefined ? { hidden: card.hidden } : {}),
-      }),
-      origin: 'user',
-      forkedFrom: null,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    });
-    const stored = await repos.cards.findById(card.id);
-    if (stored) savedCards.push(stored);
   }
 
+  const repos = createRepositories(env.DB);
+  const timestamp = now();
   const templateId = id('tpl');
   const templateName = input.name?.trim() || imported.name;
   const slug = await resolveUniqueTemplateSlug(env, input.slug || templateName, Boolean(input.slug));
 
-  const storedImportedBody = await prepareTemplatePoolsForSave(env, imported.body, {
+  // C4: external policy groups are private to the template. They land in
+  // `baseBody.embeddedCards` (which resolution reads ahead of the global library) instead of
+  // being written into `app_cards`, so two templates may carry same-name groups independently.
+  const sourceKey = computeImportSourceKey({ sourceUrl: input.sourceUrl }) ?? `tpl:${templateId}`;
+  const importedCards = stampCardSourceIdentity(imported.cards, {
+    sourceKey,
+    nativeIds: imported.cardNativeIds,
+  });
+  // Provenance keeps the *external* template name (never the raw URL) so the display stays
+  // independent of user renames; the identity key stays separate from the source version.
+  const importOrigin = buildImportOrigin({
+    sourceKey,
+    name: imported.name?.trim() || templateName,
+    format: input.format,
+  });
+
+  const bodyWithEmbedded: TemplateBody = {
+    ...imported.body,
+    embeddedCards: importedCards,
+    ...(importOrigin
+      ? {
+          importOrigin: {
+            ...importOrigin,
+            ...(imported.report.native?.contentHash ? { contentHash: imported.report.native.contentHash } : {}),
+          },
+        }
+      : {}),
+  };
+
+  const storedImportedBody = await prepareTemplatePoolsForSave(env, bodyWithEmbedded, {
     hints: { slug },
     timestamp,
   });
 
-  await repos.templates.create({
-    id: templateId,
-    slug,
-    name: templateName,
-    description: input.description ?? `导入自 ${input.format}`,
-    baseKind: imported.baseKind,
-    baseSourceUrl: input.sourceUrl?.trim() || null,
-    baseBody: JSON.stringify(storedImportedBody),
-    overlay: '[]',
-    currentVersion: 1,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  });
-
-  await recordSnapshot(env, {
+  const snapshot = repos.snapshots.buildInsertStatement({
+    id: id('snap'),
     kind: 'template',
     objectId: templateId,
     reason: 'import',
-    body: storedImportedBody,
-    summary: input.note?.trim() || {
-      key: 'i18n',
-      zhCN: `导入 ${input.format}`,
-      zhTW: `匯入 ${input.format}`,
-      en: `Imported (${input.format})`,
-    },
     createdAt: timestamp,
+    pinned: 0,
+    body: serializeSnapshotBody(storedImportedBody),
+    summary: serializeSnapshotSummary(
+      input.note?.trim() || {
+        key: 'i18n',
+        zhCN: `导入 ${input.format}`,
+        zhTW: `匯入 ${input.format}`,
+        en: `Imported (${input.format})`,
+      },
+    ),
   });
+  await repos.templates.createWithSnapshot(
+    {
+      id: templateId,
+      slug,
+      name: templateName,
+      description: input.description ?? `导入自 ${input.format}`,
+      baseKind: imported.baseKind,
+      baseSourceUrl: input.sourceUrl?.trim() || null,
+      baseBody: JSON.stringify(storedImportedBody),
+      overlay: '[]',
+      currentVersion: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    snapshot,
+  );
 
   const template = await repos.templates.findById(templateId);
   if (!template) throw new AppError('INTERNAL', '导入模板失败。');
@@ -1053,7 +1153,7 @@ export async function importTemplate(
     saved: true,
     template,
     resolvedBody: storedImportedBody,
-    cards: savedCards,
+    cards: importedCards,
     report: imported.report,
   };
 }
@@ -1069,6 +1169,8 @@ export async function rebaseTemplate(
       diff: RebaseDiff;
       conflicts: OverlayConflict[];
       hasConflicts: boolean;
+      identityConflicts?: CardIdentityConflict[];
+      contentHash?: string;
     }
   | {
       applied: true;
@@ -1077,23 +1179,73 @@ export async function rebaseTemplate(
       version: number;
       diff: RebaseDiff;
       conflicts: OverlayConflict[];
+      identityConflicts?: CardIdentityConflict[];
     }
 > {
   const repos = createRepositories(env.DB);
   const existing = await repos.templates.findById(templateId);
   if (!existing) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
 
+  const nativeRebase =
+    Boolean(existing.baseBody.importOrigin?.contentHash) ||
+    (existing.baseKind !== 'blank' && existing.baseKind !== 'builtin' && isNativeIniImportFormat(existing.baseKind));
+  const expectedUpdatedAt = nativeRebase
+    ? assertTemplateExpectedUpdatedAt(existing, input.expectedUpdatedAt)
+    : undefined;
+  if (nativeRebase && input.format && input.format !== existing.baseKind)
+    throw new AppError('VALIDATION_FAILED', '另一客户端的原生文件需要新建独立模板。');
+  if (nativeRebase && input.sourceUrl && input.sourceUrl.trim() !== existing.baseSourceUrl)
+    throw new AppError('VALIDATION_FAILED', '新上游地址需要审核更新或新建独立模板。');
   let newBaseBody = input.baseBody;
   let newBaseSourceUrl = input.sourceUrl?.trim() || existing.baseSourceUrl || null;
+  // C4: ambiguities found while re-aligning an external source's groups must block the rebase
+  // instead of silently repointing overlay references.
+  let identityConflicts: CardIdentityConflict[] = [];
+  let contentHash: string | undefined;
   if (!newBaseBody) {
     const format: ImportSourceFormat | undefined =
       input.format ??
-      (existing.baseKind === 'acl4ssr-ini' || existing.baseKind === 'mihomo-yaml' ? existing.baseKind : undefined);
+      (existing.baseKind !== 'blank' && existing.baseKind !== 'builtin' ? existing.baseKind : undefined);
     if (!format) {
       throw new AppError('VALIDATION_FAILED', '请提供新的 baseBody 或指定导入格式（acl4ssr-ini / mihomo-yaml）。');
     }
-    const imported = await runImporter(format, input.content, newBaseSourceUrl ?? undefined, existing.name);
-    newBaseBody = imported.body;
+    const imported = await runImporter(
+      format,
+      input.content,
+      newBaseSourceUrl ?? undefined,
+      existing.name,
+      nativeRebase,
+    );
+    assertNativeImportIsSupported(imported);
+    contentHash = imported.report.native?.contentHash;
+    if (contentHash && input.apply !== false && input.expectedContentHash !== contentHash)
+      throw new AppError('CONFLICT', '原生上游内容与预览不同，请重新预览。');
+    const sourceKey = resolveTemplateSourceKey(existing);
+    const stampedCards = stampCardSourceIdentity(imported.cards, {
+      sourceKey,
+      nativeIds: imported.cardNativeIds,
+    });
+    const aligned = alignImportedCardIdentities({
+      previousBody: existing.baseBody,
+      nextBody: {
+        ...imported.body,
+        embeddedCards: stampedCards,
+        ...(contentHash
+          ? {
+              importOrigin: {
+                ...existing.baseBody.importOrigin,
+                sourceKey,
+                format,
+                name: existing.baseBody.importOrigin?.name ?? existing.name,
+                contentHash,
+              },
+            }
+          : {}),
+      },
+      sourceKey,
+    });
+    newBaseBody = aligned.body;
+    identityConflicts = aligned.alignment.conflicts;
     if (input.sourceUrl?.trim()) newBaseSourceUrl = input.sourceUrl.trim();
   }
 
@@ -1110,19 +1262,25 @@ export async function rebaseTemplate(
     finalConflicts = appliedAfterResolve.conflicts;
   }
 
-  if (input.apply === false || (finalConflicts.length > 0 && (!input.resolutions || input.resolutions.length === 0))) {
+  if (
+    identityConflicts.length > 0 ||
+    input.apply === false ||
+    (finalConflicts.length > 0 && (!input.resolutions || input.resolutions.length === 0))
+  ) {
     return {
       applied: false,
       resolvedBody: finalResolved,
       diff: rebaseResult.diff,
       conflicts: finalConflicts,
-      hasConflicts: finalConflicts.length > 0,
+      hasConflicts: finalConflicts.length > 0 || identityConflicts.length > 0,
+      ...(contentHash ? { contentHash } : {}),
+      ...(identityConflicts.length > 0 ? { identityConflicts } : {}),
     };
   }
 
   assertValidModuleCombination(finalResolved);
   const previousResolved = applyOverlay(existing.baseBody, existing.overlay).resolved;
-  const timestamp = now();
+  const timestamp = nativeRebase ? nextMonotonicTimestamp(existing.updatedAt) : now();
   const storedBaseBody = await prepareTemplatePoolsForSave(env, normalizedBaseBody, {
     existingBody: existing.baseBody,
     hints: { slug: existing.slug },
@@ -1133,7 +1291,7 @@ export async function rebaseTemplate(
   });
   const changedFields = diffSnapshotObjects(previousResolved, storedResolvedBody).changedFields;
 
-  await repos.templates.saveSnapshotState({
+  const state = {
     id: existing.id,
     slug: existing.slug,
     name: existing.name,
@@ -1143,16 +1301,26 @@ export async function rebaseTemplate(
     baseBody: JSON.stringify(storedBaseBody),
     overlay: JSON.stringify(nextOverlay),
     updatedAt: timestamp,
-  });
-
-  await recordSnapshot(env, {
-    kind: 'template',
-    objectId: existing.id,
-    reason: 'save',
-    body: storedResolvedBody,
-    summary: input.note?.trim() || { key: 'changedFields', fields: changedFields },
-    createdAt: timestamp,
-  });
+  };
+  const summary = input.note?.trim() || { key: 'changedFields' as const, fields: changedFields };
+  if (expectedUpdatedAt) {
+    await persistTemplateStateWithAtomicSnapshot(env, {
+      ...state,
+      expectedUpdatedAt,
+      snapshotBody: storedResolvedBody,
+      snapshotSummary: summary,
+    });
+  } else {
+    await repos.templates.saveSnapshotState(state);
+    await recordSnapshot(env, {
+      kind: 'template',
+      objectId: existing.id,
+      reason: 'save',
+      body: storedResolvedBody,
+      summary,
+      createdAt: timestamp,
+    });
+  }
 
   const template = await repos.templates.findById(existing.id);
   if (!template) throw new AppError('TEMPLATE_NOT_FOUND', '模板不存在。');
@@ -1164,6 +1332,7 @@ export async function rebaseTemplate(
     version: template.currentVersion,
     diff: rebaseResult.diff,
     conflicts: finalConflicts,
+    identityConflicts: [],
   };
 }
 
@@ -1366,7 +1535,11 @@ export async function previewTemplateById(
   }
 
   const { template, resolvedBody } = await getTemplateById(env, templateId);
-  const effectiveBody = resolveEffectiveTemplateBody(template, resolvedBody, options);
+  const selected = selectTemplateRuleOutput(
+    resolveEffectiveTemplateBody(template, resolvedBody, options),
+    options.client,
+  );
+  const effectiveBody = selected.body;
 
   const [cards, catalogIndex, iconPack, settings, { modules: effectiveModules }] = await Promise.all([
     loadCardLookup(env, effectiveBody),
@@ -1385,6 +1558,17 @@ export async function previewTemplateById(
   // synchronous compile so they land in front of the following cards' rules.
   const geositeDiagnostics = await prepareGeositeInlineRules(env, rulesetCtx, {
     client: options.client,
+    ...(selected.profile === 'url-rulesets'
+      ? {
+          requiredNames: selectGeositeInlineNames({
+            body: effectiveBody,
+            client: options.client,
+            cards,
+            catalogIndex,
+            moduleRegistry: effectiveModules,
+          }),
+        }
+      : {}),
     githubMirrorUrl: settings.githubMirrorUrl || '',
   });
   // Non-GeoSite remote rulesets follow the same rule: on the local-first clients a remote ruleset
@@ -1418,8 +1602,12 @@ export async function previewTemplateById(
     experimentalFullConfig: options.experimentalFullConfig,
     moduleRegistry: effectiveModules,
   });
+  compiled.report.items.push(...selected.items);
   mergeGeositeInlineReportItems(compiled.report.items, geositeDiagnostics);
   mergeRemoteInlineReportItems(compiled.report.items, remoteDiagnostics);
+  // Source preparation runs after the synchronous compile: reconcile so a denied / missing / empty
+  // source is never reported to the output page as a successful conversion.
+  reconcileRuleConversions(compiled.report);
   return compiled;
 }
 

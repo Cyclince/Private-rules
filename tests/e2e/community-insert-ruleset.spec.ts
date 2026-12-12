@@ -246,7 +246,7 @@ function describeOverlayModifications(overlay: TemplateOverlay, cardNames: Map<s
 }
 
 test.describe('C3b2b community workbench: insert custom ruleset dialog, light row, undo, retry, readonly', () => {
-  test('select ruleset/target/position -> PATCH addCard+embeddedCard -> light row & My changes -> undo', async ({
+  test('select ruleset/target/position in visual mode -> same draft -> unified save -> light row & My changes -> undo', async ({
     page,
   }) => {
     await signInAdmin(page);
@@ -282,7 +282,12 @@ test.describe('C3b2b community workbench: insert custom ruleset dialog, light ro
       if (url.pathname.includes('/modifications/') && req.method() === 'DELETE') {
         const idx = Number(url.pathname.split('/').pop());
         const nextOverlay = currentTemplate.overlay.filter((_, i) => i !== idx);
-        currentTemplate = { ...currentTemplate, overlay: nextOverlay };
+        currentTemplate = {
+          ...currentTemplate,
+          overlay: nextOverlay,
+          currentVersion: currentTemplate.currentVersion + 1,
+          updatedAt: new Date().toISOString(),
+        };
         const applied = applyOverlay(currentTemplate.baseBody, nextOverlay);
         await route.fulfill({
           status: 200,
@@ -298,9 +303,18 @@ test.describe('C3b2b community workbench: insert custom ruleset dialog, light ro
         return;
       }
       if (req.method() === 'PATCH') {
-        const body = JSON.parse(req.postData() ?? '{}') as { overlay: TemplateOverlay; note?: string };
+        const body = JSON.parse(req.postData() ?? '{}') as {
+          overlay: TemplateOverlay;
+          note?: string;
+          expectedUpdatedAt?: string;
+        };
         patchBodies.push(body as Record<string, unknown>);
-        currentTemplate = { ...currentTemplate, overlay: body.overlay };
+        currentTemplate = {
+          ...currentTemplate,
+          overlay: body.overlay,
+          currentVersion: currentTemplate.currentVersion + 1,
+          updatedAt: new Date().toISOString(),
+        };
         const applied = applyOverlay(currentTemplate.baseBody, currentTemplate.overlay);
         await route.fulfill({
           status: 200,
@@ -317,8 +331,8 @@ test.describe('C3b2b community workbench: insert custom ruleset dialog, light ro
       });
     });
 
-    await page.goto(`/admin/templates/${template.id}`);
-    await expect(page.getByTestId('community-routing-workbench')).toBeVisible();
+    await page.goto(`/admin/templates/${template.id}?mode=visual`);
+    await expect(page.getByTestId('community-insert-ruleset-btn')).toBeVisible();
 
     await page.getByTestId('community-insert-ruleset-btn').click();
     await expect(page.getByTestId('insert-ruleset-dialog')).toBeVisible();
@@ -337,9 +351,20 @@ test.describe('C3b2b community workbench: insert custom ruleset dialog, light ro
     await page.getByTestId('insert-ruleset-submit-btn').click();
     await expect(page.getByTestId('insert-ruleset-dialog')).toBeHidden();
 
-    // Verify PATCH payload: addCard + embeddedCard + setManualCardOrder, no baseBody
-    expect(patchBodies).toHaveLength(1);
+    // Controlled workspace mode: ops staged in shared draft, zero PATCH until unified save
+    expect(patchBodies).toHaveLength(0);
+    await expect(page.getByTestId('editor-dirty-badge')).toBeVisible();
+
+    // Switch to simple mode -> fragment appears in the same draft before saving
+    await page.getByTestId('template-mode-simple').click();
+    await expect(page.getByTestId('template-simple-mode-panel')).toBeVisible();
+    await expect(page.locator('[data-testid^="simple-mode-fragment-my-rule-"]')).toBeVisible();
+
+    // Unified save-version sends overlay-only PATCH with expectedUpdatedAt
+    await page.getByTestId('editor-save-version-btn').click();
+    await expect.poll(() => patchBodies.length).toBe(1);
     expect(patchBodies[0].baseBody).toBeUndefined();
+    expect(patchBodies[0].expectedUpdatedAt).toBe(template.updatedAt);
     const sentOverlay = patchBodies[0].overlay as TemplateOverlay;
     const addOp = sentOverlay.find((op) => op.op === 'addCard');
     expect(addOp).toBeTruthy();
@@ -355,10 +380,10 @@ test.describe('C3b2b community workbench: insert custom ruleset dialog, light ro
 
     // Light row appears with "我的规则" badge
     const insertedId = addOp!.op === 'addCard' ? addOp!.cardId : '';
-    await expect(page.getByTestId(`community-fragment-row-${insertedId}`)).toBeVisible();
-    await expect(page.getByTestId(`community-fragment-my-rule-${insertedId}`)).toBeVisible();
+    await expect(page.getByTestId(`simple-mode-fragment-${insertedId}`)).toBeVisible();
+    await expect(page.getByTestId(`simple-mode-fragment-my-rule-${insertedId}`)).toBeVisible();
 
-    // Open My changes drawer -> locate the actual addCard opIndex (align moveCard ops precede it) -> undo addCard -> light row removed
+    // Open My changes drawer -> locate the actual addCard opIndex -> CAS undo addCard -> light row removed
     const addOpIndex = sentOverlay.findIndex((op) => op.op === 'addCard' && op.cardId === insertedId);
     expect(addOpIndex).toBeGreaterThan(-1);
     await page.getByTestId('template-modifications-btn').click();
@@ -367,17 +392,17 @@ test.describe('C3b2b community workbench: insert custom ruleset dialog, light ro
     await page.getByTestId(`modification-revert-btn-${addOpIndex}`).click();
     await page.getByTestId('modification-revert-confirm-btn').click();
 
-    await expect(page.getByTestId(`community-fragment-row-${insertedId}`)).toHaveCount(0);
+    await expect(page.getByTestId(`simple-mode-fragment-${insertedId}`)).toHaveCount(0);
   });
 
-  test('preserves selection on failure, disables controls while pending, and reuses cardId on lost-response retry', async ({
+  test('preserves draft on save failure, disables save while pending, and retries cleanly without duplicate segment', async ({
     page,
   }) => {
     await signInAdmin(page);
     const { template, simpleView } = buildCommunityFixture();
     let currentTemplate: TemplateRecord = structuredClone(template);
     let patchCount = 0;
-    const cardIdsSent: string[] = [];
+    const savedAddCardIds: string[] = [];
 
     await page.route('**/api/rulesets**', async (route) => {
       await route.fulfill({
@@ -405,18 +430,102 @@ test.describe('C3b2b community workbench: insert custom ruleset dialog, light ro
       if (req.method() === 'PATCH') {
         patchCount += 1;
         const body = JSON.parse(req.postData() ?? '{}') as { overlay: TemplateOverlay };
-        const addOp = body.overlay.find((op) => op.op === 'addCard');
-        if (addOp && addOp.op === 'addCard') {
-          cardIdsSent.push(addOp.cardId);
+        if (patchCount === 1) {
+          await new Promise((r) => setTimeout(r, 150));
+          await route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: { code: 'INTERNAL', message: 'Simulated save failure' } }),
+          });
+          return;
         }
-        // Delay first attempt so pending state is observable, then fail while server actually committed
-        // (simulating a lost response after commit)
-        await new Promise((r) => setTimeout(r, 150));
-        currentTemplate = { ...currentTemplate, overlay: body.overlay };
+        for (const op of body.overlay) {
+          if (op.op === 'addCard') savedAddCardIds.push(op.cardId);
+        }
+        currentTemplate = {
+          ...currentTemplate,
+          overlay: body.overlay,
+          currentVersion: currentTemplate.currentVersion + 1,
+          updatedAt: new Date().toISOString(),
+        };
+        const applied = applyOverlay(currentTemplate.baseBody, currentTemplate.overlay);
         await route.fulfill({
-          status: 500,
+          status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ error: { code: 'INTERNAL', message: 'Simulated response drop' } }),
+          body: JSON.stringify({ template: currentTemplate, resolvedBody: applied.resolved }),
+        });
+        return;
+      }
+      const applied = applyOverlay(currentTemplate.baseBody, currentTemplate.overlay);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ template: currentTemplate, resolvedBody: applied.resolved }),
+      });
+    });
+
+    await page.goto(`/admin/templates/${template.id}?mode=visual`);
+    await page.getByTestId('community-insert-ruleset-btn').click();
+    await expect(page.getByTestId('insert-ruleset-dialog')).toBeVisible();
+    await page.getByTestId('insert-ruleset-submit-btn').click();
+    await expect(page.getByTestId('insert-ruleset-dialog')).toBeHidden();
+    await expect(page.getByTestId('editor-dirty-badge')).toBeVisible();
+
+    await page.getByTestId('editor-save-version-btn').click();
+    await expect(page.getByTestId('editor-save-version-btn')).toBeDisabled();
+    await expect.poll(() => patchCount).toBe(1);
+    await expect(page.getByTestId('editor-dirty-badge')).toBeVisible();
+
+    // Retry unified save: completes without creating a duplicate segment
+    await page.getByTestId('editor-save-version-btn').click();
+    await expect.poll(() => patchCount).toBe(2);
+    await expect(page.getByTestId('editor-dirty-badge')).toHaveCount(0);
+    expect(savedAddCardIds).toHaveLength(1);
+  });
+
+  test('same draft: adding ruleset into an already-dirty draft merges into single unified save', async ({ page }) => {
+    await signInAdmin(page);
+    const { template, simpleView } = buildCommunityFixture();
+    let currentTemplate: TemplateRecord = structuredClone(template);
+    const patchPayloads: Array<{ overlay: TemplateOverlay }> = [];
+
+    await page.route('**/api/rulesets**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(buildRulesetsPayload()),
+      });
+    });
+
+    await page.route(`**/api/templates/${template.id}**`, async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.pathname.endsWith('/simple')) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(simpleView) });
+        return;
+      }
+      if (url.pathname.endsWith('/modifications')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ templateId: template.id, total: 0, modifications: [] }),
+        });
+        return;
+      }
+      if (req.method() === 'PATCH') {
+        const body = JSON.parse(req.postData() ?? '{}') as { overlay: TemplateOverlay };
+        patchPayloads.push(body);
+        currentTemplate = {
+          ...currentTemplate,
+          overlay: body.overlay,
+          currentVersion: currentTemplate.currentVersion + 1,
+          updatedAt: new Date().toISOString(),
+        };
+        const applied = applyOverlay(currentTemplate.baseBody, currentTemplate.overlay);
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ template: currentTemplate, resolvedBody: applied.resolved }),
         });
         return;
       }
@@ -429,18 +538,78 @@ test.describe('C3b2b community workbench: insert custom ruleset dialog, light ro
     });
 
     await page.goto(`/admin/templates/${template.id}`);
+    await page.getByTestId('simple-mode-card-switch-tpl:youtube').click();
+    await expect(page.getByTestId('editor-dirty-badge')).toBeVisible();
+    expect(patchPayloads).toHaveLength(0);
+
+    await page.getByTestId('template-mode-visual').click();
     await page.getByTestId('community-insert-ruleset-btn').click();
     await expect(page.getByTestId('insert-ruleset-dialog')).toBeVisible();
-
-    await page.getByTestId('insert-ruleset-submit-btn').click();
-    await expect(page.getByTestId('insert-ruleset-submit-btn')).toBeDisabled();
-    await expect(page.getByTestId('insert-ruleset-error')).toBeVisible();
-
-    // Retry: latest GET already has the committed cardId, so idempotent retry completes without creating a 2nd segment
     await page.getByTestId('insert-ruleset-submit-btn').click();
     await expect(page.getByTestId('insert-ruleset-dialog')).toBeHidden();
-    expect(patchCount).toBe(1);
-    expect(cardIdsSent).toHaveLength(1);
+    expect(patchPayloads).toHaveLength(0);
+
+    await page.getByTestId('editor-save-version-btn').click();
+    await expect.poll(() => patchPayloads.length).toBe(1);
+    expect(patchPayloads[0].overlay).toContainEqual({
+      op: 'setCardEnabled',
+      cardId: 'tpl:youtube',
+      enabled: false,
+    });
+    expect(patchPayloads[0].overlay.some((op) => op.op === 'addCard')).toBe(true);
+  });
+
+  test('disabled ruleset source fails closed in InsertRulesetDialog', async ({ page }) => {
+    await signInAdmin(page);
+    const { template, simpleView } = buildCommunityFixture();
+    const disabledOnlyPayload = {
+      data: {
+        categories: [
+          {
+            id: 'rs_disabled_e2e',
+            name: '已停用规则集',
+            slug: 'disabled-rules',
+            enabled: false,
+            ruleCount: 4,
+            publicLinksEnabled: false,
+            tokenLinksEnabled: true,
+            rules: [],
+            updatedAt: new Date().toISOString(),
+          },
+        ],
+        settings: {},
+      },
+      links: {},
+    };
+
+    await page.route('**/api/rulesets**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(disabledOnlyPayload),
+      });
+    });
+
+    await page.route(`**/api/templates/${template.id}**`, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith('/simple')) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(simpleView) });
+        return;
+      }
+      const applied = applyOverlay(template.baseBody, template.overlay);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ template, resolvedBody: applied.resolved }),
+      });
+    });
+
+    await page.goto(`/admin/templates/${template.id}?mode=visual`);
+    await page.getByTestId('community-insert-ruleset-btn').click();
+    await expect(page.getByTestId('insert-ruleset-dialog')).toBeVisible();
+    await expect(page.getByTestId('insert-ruleset-option-rs_disabled_e2e')).toHaveCount(0);
+    await expect(page.getByTestId('insert-ruleset-empty-rulesets')).toBeVisible();
+    await expect(page.getByTestId('insert-ruleset-submit-btn')).toBeDisabled();
   });
 
   test('blocks insert button in Telegram read-only mode', async ({ page }) => {
@@ -478,8 +647,8 @@ test.describe('C3b2b community workbench: insert custom ruleset dialog, light ro
       });
     });
 
-    await page.goto(`/admin/templates/${template.id}`);
-    await expect(page.getByTestId('community-routing-workbench')).toBeVisible();
+    await page.goto(`/admin/templates/${template.id}?mode=visual`);
+    await expect(page.getByTestId('templates-telegram-readonly')).toBeVisible();
     await expect(page.getByTestId('community-insert-ruleset-btn')).toBeDisabled();
   });
 });

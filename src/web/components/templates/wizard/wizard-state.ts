@@ -5,7 +5,6 @@ import { getApp, type AppDefinition } from '../../../../shared/apps';
 import type { TemplateClientId } from '../../../../shared/clients';
 import {
   MAX_TEMPLATE_SUBSCRIPTIONS,
-  type ComplexityTier,
   type NodeCombineMode,
   type PreviewSubscriptionErrorCode,
   type QuickCreatePreviewSummary,
@@ -23,13 +22,12 @@ import {
 } from '../../apps/AppPicker';
 import { readStoredSelectedAppId } from '../../apps/app-selection';
 
-export type WizardStepNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+const WIZARD_STEPS = [1, 2, 3, 4, 5, 6, 7] as const;
+export const TOTAL_WIZARD_STEPS = WIZARD_STEPS.length;
+export type WizardStepNumber = (typeof WIZARD_STEPS)[number];
 export type WizardStep = WizardStepNumber | 'done';
 export type WizardDirection = 'forward' | 'backward';
-export type WizardStepStatus = 'active' | 'completed' | 'skipped' | 'pending';
-
-export const WIZARD_STEPS: readonly WizardStepNumber[] = [1, 2, 3, 4, 5, 6, 7, 8];
-export const TOTAL_WIZARD_STEPS = 8;
+export type WizardStepStatus = 'active' | 'completed' | 'pending';
 
 export const WIZARD_CORE_REGION_CODES = ['HK', 'TW', 'JP', 'SG', 'US', 'KR'] as const;
 export const WIZARD_ALL_REGION_CODES = [
@@ -60,18 +58,6 @@ export type WizardSubscriptionRow = {
   errorCode: PreviewSubscriptionErrorCode | null;
   lastCheckedUrl: string;
 };
-
-export type WizardComplexityCardDef = {
-  id: ComplexityTier;
-  icon: string;
-  recommended: boolean;
-};
-
-export const WIZARD_COMPLEXITY_CARDS: readonly WizardComplexityCardDef[] = [
-  { id: 'simple', icon: '🌱', recommended: true },
-  { id: 'advanced', icon: '🌿', recommended: false },
-  { id: 'pro', icon: '🌳', recommended: false },
-];
 
 export type WizardScenarioCardDef = {
   id: WizardScenarioId;
@@ -185,9 +171,7 @@ export type WizardState = {
   subscriptions: WizardSubscriptionRow[];
   skipSubscription: boolean;
   combineMode: NodeCombineMode;
-  complexity: ComplexityTier;
   scenarios: QuickCreateScenarioInput[];
-  scenariosTouched: boolean;
   selectedRulesetIds: string[];
   rulesetRoutes: Record<string, WizardRouteTarget>;
   groupMode: WizardGroupMode;
@@ -196,53 +180,22 @@ export type WizardState = {
   includeProviderPools: boolean;
   selectedTraitPoolIds: string[];
   modules: Record<string, boolean>;
-  modulesTouched: boolean;
   templateName: string;
 };
 
-/** Returns true when a step is intentionally skipped for the selected complexity tier. */
-export function isStepSkippedForTier(step: WizardStepNumber, complexity: ComplexityTier): boolean {
-  if (complexity === 'simple') {
-    return step === 4 || step === 6 || step === 7;
-  }
-  return false;
+export function getNextWizardStep(current: WizardStepNumber): WizardStepNumber | null {
+  return current === TOTAL_WIZARD_STEPS ? null : WIZARD_STEPS[current];
 }
 
-/** Advances to the next non-skipped wizard step, or null after step 8. */
-export function getNextWizardStep(current: WizardStepNumber, complexity: ComplexityTier): WizardStepNumber | null {
-  for (let next = current + 1; next <= TOTAL_WIZARD_STEPS; next += 1) {
-    const candidate = next as WizardStepNumber;
-    if (!isStepSkippedForTier(candidate, complexity)) return candidate;
-  }
-  return null;
+export function getPrevWizardStep(current: WizardStepNumber): WizardStepNumber | null {
+  return WIZARD_STEPS[current - 2] ?? null;
 }
 
-/** Moves back to the previous non-skipped wizard step, or null before step 1. */
-export function getPrevWizardStep(current: WizardStepNumber, complexity: ComplexityTier): WizardStepNumber | null {
-  for (let prev = current - 1; prev >= 1; prev -= 1) {
-    const candidate = prev as WizardStepNumber;
-    if (!isStepSkippedForTier(candidate, complexity)) return candidate;
-  }
-  return null;
-}
-
-export function getStepStatuses(
-  currentStep: WizardStep,
-  complexity: ComplexityTier,
-): Array<{ step: WizardStepNumber; status: WizardStepStatus; skipped: boolean }> {
-  return WIZARD_STEPS.map((step) => {
-    const skipped = isStepSkippedForTier(step, complexity);
-    if (skipped) {
-      return { step, status: 'skipped', skipped: true };
-    }
-    if (currentStep === 'done' || step < currentStep) {
-      return { step, status: 'completed', skipped: false };
-    }
-    if (step === currentStep) {
-      return { step, status: 'active', skipped: false };
-    }
-    return { step, status: 'pending', skipped: false };
-  });
+export function getStepStatuses(currentStep: WizardStep): Array<{ step: WizardStepNumber; status: WizardStepStatus }> {
+  return WIZARD_STEPS.map((step) => ({
+    step,
+    status: currentStep === 'done' || step < currentStep ? 'completed' : step === currentStep ? 'active' : 'pending',
+  }));
 }
 
 export function getDefaultSelectedAppIds(options?: {
@@ -279,14 +232,6 @@ export function createSubscriptionRow(index: number, id?: string, namePattern = 
   };
 }
 
-export function getDefaultScenariosForTier(tier: ComplexityTier): QuickCreateScenarioInput[] {
-  return WIZARD_SCENARIO_CATALOG.map((def) => ({
-    id: def.id,
-    enabled: tier === 'pro' ? true : def.defaultEnabled,
-    ...(def.configurableRoute ? { route: def.defaultRoute } : {}),
-  }));
-}
-
 export function applyScenarioPreset(
   current: readonly QuickCreateScenarioInput[],
   preset: 'recommended' | 'all' | 'clear',
@@ -303,13 +248,13 @@ export function applyScenarioPreset(
   });
 }
 
-export function buildDefaultModuleStateForTier(complexity: ComplexityTier): Record<string, boolean> {
+function buildDefaultModuleState(): Record<string, boolean> {
   const ordered = [...ENHANCEMENT_MODULE_METADATA].sort(
     (a, b) => Number(b.defaultEnabled) - Number(a.defaultEnabled) || a.order - b.order,
   );
   const enabledSet = new Set<string>();
   for (const mod of ordered) {
-    if (!mod.tierDefaults[complexity]) continue;
+    if (!mod.defaultEnabled) continue;
     const conflictsDirect = (mod.conflictsWith ?? []).some((id) => enabledSet.has(id));
     if (conflictsDirect) continue;
     const conflictsReverse = [...enabledSet].some((acceptedId) => {
@@ -344,18 +289,15 @@ export function createInitialWizardState(options?: {
     subscriptions: [createSubscriptionRow(0, undefined, options?.defaultSubNamePattern)],
     skipSubscription: false,
     combineMode: 'merge',
-    complexity: 'simple',
-    scenarios: getDefaultScenariosForTier('advanced'),
-    scenariosTouched: false,
+    scenarios: applyScenarioPreset([], 'recommended'),
     selectedRulesetIds: [],
     rulesetRoutes: {},
     groupMode: 'region',
     selectedRegions: [...WIZARD_CORE_REGION_CODES],
     regionsTouched: false,
-    includeProviderPools: true,
-    selectedTraitPoolIds: WIZARD_TRAIT_POOL_PRESETS.map((p) => p.id),
-    modules: buildDefaultModuleStateForTier('pro'),
-    modulesTouched: false,
+    includeProviderPools: false,
+    selectedTraitPoolIds: [],
+    modules: buildDefaultModuleState(),
     templateName: options?.defaultTemplateName ?? '我的配置',
   };
 }
@@ -373,14 +315,6 @@ export function inferRulesetDefaultRoute(name: string): WizardRouteTarget {
     return 'reject';
   }
   return 'proxy';
-}
-
-export function clampRouteForTier(route: WizardRouteTarget, complexity: ComplexityTier): WizardRouteTarget {
-  if (complexity === 'simple') {
-    if (route === 'direct' || route === 'reject') return route;
-    return 'proxy';
-  }
-  return route;
 }
 
 export type MappedClientSelection = {
@@ -456,15 +390,12 @@ export function aggregateDetectedRegions(
 export function getCandidateRegionList(
   rows: readonly WizardSubscriptionRow[],
   skipSubscription: boolean,
-  complexity: ComplexityTier,
 ): Array<{ code: string; name: string; emoji: string; count?: number }> {
   const detected = aggregateDetectedRegions(rows, skipSubscription);
   const detectedSet = new Set(detected.map((item) => item.code));
-  const extraCodes =
-    complexity === 'pro' ? WIZARD_ALL_REGION_CODES : detected.length === 0 ? WIZARD_CORE_REGION_CODES : [];
 
   const list: Array<{ code: string; name: string; emoji: string; count?: number }> = [...detected];
-  for (const code of extraCodes) {
+  for (const code of WIZARD_ALL_REGION_CODES) {
     if (detectedSet.has(code)) continue;
     const def = getRegionDefinition(code);
     if (!def) continue;
@@ -588,75 +519,40 @@ export function buildQuickCreatePayload(
     .filter((id) => rulesetMap.has(id))
     .map((id) => {
       const rs = rulesetMap.get(id)!;
-      const rawRoute = state.rulesetRoutes[id] ?? inferRulesetDefaultRoute(rs.name);
       return {
         rulesetId: id,
-        route: clampRouteForTier(rawRoute, state.complexity),
+        route: state.rulesetRoutes[id] ?? inferRulesetDefaultRoute(rs.name),
       };
     });
 
-  const combineMode: NodeCombineMode =
-    state.complexity === 'simple' || activeSubs.length <= 1 ? 'merge' : state.combineMode;
-
-  if (state.complexity === 'simple') {
-    return {
-      name: state.templateName.trim() || '我的配置',
-      complexity: 'simple',
-      clients,
-      ...(mappedClients.clientDisplayNames.length > 0 ? { clientDisplayNames: mappedClients.clientDisplayNames } : {}),
-      ...(Object.keys(mappedClients.clientLabels).length > 0 ? { clientLabels: mappedClients.clientLabels } : {}),
-      scenarios: [
-        { id: 'domestic-direct', enabled: true },
-        { id: 'ad-block', enabled: true },
-      ],
-      rulesets,
-      groupMode: 'auto',
-      combineMode,
-      ...(activeSubs.length > 0 ? { subscriptions: activeSubs } : {}),
-    };
-  }
-
-  const detectedRegionStats = aggregateDetectedRegions(state.subscriptions, state.skipSubscription);
-  const detectedRegionCodes = detectedRegionStats.map((item) => item.code);
-  const effectiveGroupMode: WizardGroupMode = state.groupMode;
-  const selectedRegions = effectiveGroupMode === 'region' || state.complexity === 'pro' ? state.selectedRegions : [];
-
-  const modules =
-    state.complexity === 'pro'
-      ? ENHANCEMENT_MODULE_METADATA.map((mod) => {
-          const support = evaluateModuleSupport(mod, state.selectedAppIds);
-          return {
-            id: mod.id,
-            enabled: support.status === 'unsupported' ? false : Boolean(state.modules[mod.id]),
-          };
-        })
-      : undefined;
+  const combineMode: NodeCombineMode = activeSubs.length <= 1 ? 'merge' : state.combineMode;
+  const detectedRegionCodes = aggregateDetectedRegions(state.subscriptions, state.skipSubscription).map(
+    (item) => item.code,
+  );
+  const modules = ENHANCEMENT_MODULE_METADATA.map((mod) => ({
+    id: mod.id,
+    enabled:
+      Boolean(state.modules[mod.id]) && evaluateModuleSupport(mod, state.selectedAppIds).status !== 'unsupported',
+  }));
 
   return {
     name: state.templateName.trim() || '我的配置',
-    complexity: state.complexity,
+    // The existing API uses this value to accept all explicit pool and module options.
+    complexity: 'pro',
     clients,
     ...(mappedClients.clientDisplayNames.length > 0 ? { clientDisplayNames: mappedClients.clientDisplayNames } : {}),
     ...(Object.keys(mappedClients.clientLabels).length > 0 ? { clientLabels: mappedClients.clientLabels } : {}),
-    scenarios: state.scenarios.map((sc) => ({
-      id: sc.id,
-      enabled: sc.enabled,
-      ...(sc.route ? { route: sc.route } : {}),
-    })),
+    scenarios: state.scenarios,
     rulesets,
-    groupMode: effectiveGroupMode,
+    groupMode: state.groupMode,
     combineMode,
     ...(activeSubs.length > 0 ? { subscriptions: activeSubs } : {}),
     ...(detectedRegionCodes.length > 0 ? { detectedRegions: detectedRegionCodes } : {}),
     nodePoolOptions: {
-      selectedRegions,
-      ...(state.complexity === 'pro'
-        ? {
-            includeProviderPools: state.includeProviderPools,
-            traitPoolIds: [...state.selectedTraitPoolIds],
-          }
-        : {}),
+      selectedRegions: state.selectedRegions,
+      includeProviderPools: state.includeProviderPools,
+      traitPoolIds: state.selectedTraitPoolIds,
     },
-    ...(modules ? { modules } : {}),
+    modules,
   };
 }

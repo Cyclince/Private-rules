@@ -24,7 +24,6 @@ import {
   summarizeNodeSnapshot,
   type DashboardAirportSubscription,
   type DashboardSummary,
-  type DashboardTemplateCard,
 } from '../../lib/dashboard';
 import {
   buildOverviewIssues,
@@ -628,14 +627,6 @@ function RulesCard({ index }: { index: number }) {
   );
 }
 
-function tierKey(tier: DashboardTemplateCard['tier']): MessageKey {
-  return tier === 'simple'
-    ? 'wizard.tier.simple.title'
-    : tier === 'pro'
-      ? 'wizard.tier.pro.title'
-      : 'wizard.tier.advanced.title';
-}
-
 function TemplatesCard({ summary, index }: { summary: DashboardSummary | undefined; index: number }) {
   const { t } = useI18n();
   const templates = summary?.templates ?? [];
@@ -690,7 +681,6 @@ function TemplatesCard({ summary, index }: { summary: DashboardSummary | undefin
                   params={{ id: template.id }}
                   className="flex items-center gap-2 py-2 text-sm text-text hover:text-primary"
                 >
-                  <Badge variant="outline">{t(tierKey(template.tier))}</Badge>
                   <span className="min-w-0 flex-1 truncate font-medium">{template.name}</span>
                   <span className="shrink-0 text-xs text-text-muted">
                     {t('dashboard.templatesModules').replace('{count}', String(template.moduleCount))}

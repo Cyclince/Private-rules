@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TEMPLATE_IMPORT_FORMATS } from '../template-import-formats';
 import { appCardOverrideSchema, appCardSchema, groupHealthCheckSchema, groupTypeSchema, policyRefSchema } from './card';
 import { outputProfileSchema, templateClientIdSchema } from './publication';
 import {
@@ -12,7 +13,7 @@ import {
 import { templateUpstreamMetaSchema, type TemplateUpstreamMeta } from './upstream';
 
 /** Origins supported for template `base_kind` (design §8.3). */
-export const TEMPLATE_BASE_KIND_VALUES = ['blank', 'acl4ssr-ini', 'mihomo-yaml', 'builtin'] as const;
+export const TEMPLATE_BASE_KIND_VALUES = ['blank', ...TEMPLATE_IMPORT_FORMATS, 'builtin'] as const;
 export const templateBaseKindSchema = z.enum(TEMPLATE_BASE_KIND_VALUES);
 export type TemplateBaseKind = z.infer<typeof templateBaseKindSchema>;
 
@@ -152,6 +153,8 @@ export const generalSettingsSchema = z.object({
   allowLan: z.boolean().optional(),
   mixedPort: z.number().int().min(1).max(65_535).optional(),
   logLevel: logLevelSchema.optional(),
+  singboxResolveStrategy: z.enum(['prefer_ipv4', 'prefer_ipv6', 'ipv4_only', 'ipv6_only']).optional(),
+  singboxResolveBeforeCardId: z.string().trim().min(1).optional(),
 });
 export type GeneralSettings = z.output<typeof generalSettingsSchema>;
 
@@ -166,6 +169,46 @@ export type TemplateModuleBinding = z.output<typeof templateModuleBindingSchema>
 /** Raw client-specific patches keyed by client id. */
 export const clientPatchesSchema = z.partialRecord(templateClientIdSchema, z.string());
 export type ClientPatches = z.output<typeof clientPatchesSchema>;
+
+/** Source formats supported by the external-template importers (C4). */
+export const TEMPLATE_IMPORT_ORIGIN_FORMATS = TEMPLATE_IMPORT_FORMATS;
+export const templateImportOriginFormatSchema = z.enum(TEMPLATE_IMPORT_ORIGIN_FORMATS);
+export type TemplateImportOriginFormat = z.infer<typeof templateImportOriginFormatSchema>;
+
+/**
+ * Optional provenance summary for templates imported from an external source (C4).
+ * `sourceKey` is a stable identity (catalog id or hash of the credential-stripped
+ * canonical URL) kept separate from the source version (`upstreamMeta.contentHash`);
+ * raw URLs and credentials are never copied here.
+ */
+export const templateImportOriginSchema = z.object({
+  sourceKey: z.string().trim().min(1),
+  name: z.string().trim().min(1),
+  format: templateImportOriginFormatSchema,
+  familyId: z.string().trim().min(1).optional(),
+  variantId: z.string().trim().min(1).optional(),
+  revision: z
+    .string()
+    .regex(/^[a-f0-9]{40}$/)
+    .optional(),
+  contentHash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  sourceClass: z.enum(['geo', 'remote', 'mixed', 'local', 'unknown']).optional(),
+});
+export type TemplateImportOrigin = z.output<typeof templateImportOriginSchema>;
+
+export const ruleOutputProfileSchema = z.enum(['native-geo', 'url-rulesets']);
+export const templateRuleOutputSchema = z.object({
+  profiles: z.partialRecord(templateClientIdSchema, ruleOutputProfileSchema),
+  urlOverrides: z
+    .array(z.object({ cardId: z.string().trim().min(1), overrides: appCardOverrideSchema }))
+    .max(100)
+    .optional(),
+  urlCardOrder: z.array(z.string().trim().min(1)).max(300).optional(),
+});
+export type TemplateRuleOutput = z.output<typeof templateRuleOutputSchema>;
 
 /** Complete intermediate structure of a template body (design §10.2, beta.3 §2/§3). */
 export const templateBodySchema = z.object({
@@ -184,6 +227,8 @@ export const templateBodySchema = z.object({
   embeddedCards: z.array(appCardSchema).optional(),
   /** True once the user manually reorders cards (suppresses §A.1 auto-sorting). */
   manualCardOrder: z.boolean().optional(),
+  /** External import provenance summary for non-community imports (C4). */
+  importOrigin: templateImportOriginSchema.optional(),
   /** Policy group catalog edition: `'legacy'` pins beta.3/1.0.x definitions even if emojiPrefix toggles; `'v2'` selects the G2 catalog. */
   cardLibrary: z.enum(['legacy', 'v2']).optional(),
   /** Template-level naming style switch: prepends emoji prefixes when `true`; defaults to `false` on new templates. */
@@ -204,6 +249,7 @@ export const templateBodySchema = z.object({
   subscriptionPreviews: z.record(z.string(), quickCreatePreviewSummarySchema).optional(),
   /** When true, mihomo emits legacy GEOSITE/GEOIP rules instead of MetaCubeX `.mrs` rule-providers. */
   legacyGeodata: z.boolean().optional(),
+  ruleOutput: templateRuleOutputSchema.optional(),
 });
 export type TemplateBody = z.output<typeof templateBodySchema>;
 
@@ -361,6 +407,10 @@ export const templateOverlayOpSchema = z
       patch: z.string().nullable(),
     }),
     z.object({
+      op: z.literal('setRuleOutput'),
+      ruleOutput: templateRuleOutputSchema.nullable(),
+    }),
+    z.object({
       op: z.literal('setLegacyGeodata'),
       legacyGeodata: z.boolean(),
     }),
@@ -435,6 +485,7 @@ export const backupTemplateBodySchema = z
     cards: z.array(templateCardRefSchema).optional(),
     embeddedCards: z.array(appCardSchema).optional(),
     manualCardOrder: z.boolean().optional(),
+    importOrigin: templateImportOriginSchema.optional(),
     cardLibrary: z.enum(['legacy', 'v2']).optional(),
     emojiPrefix: z.boolean().optional(),
     groupMode: templateGroupModeSchema.optional(),
@@ -448,6 +499,7 @@ export const backupTemplateBodySchema = z
     clientPatches: clientPatchesSchema.optional(),
     subscriptionPreviews: z.record(z.string(), quickCreatePreviewSummarySchema).optional(),
     legacyGeodata: z.boolean().optional(),
+    ruleOutput: templateRuleOutputSchema.optional(),
   })
   .catchall(z.unknown());
 export type BackupTemplateBody = z.output<typeof backupTemplateBodySchema>;

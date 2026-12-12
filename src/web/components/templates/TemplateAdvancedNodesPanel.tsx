@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Save, Server } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { ExternalLink, Save, Server } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { AppCard } from '../../../shared/schemas/card';
 import type {
@@ -23,12 +24,14 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { appendOverlayOp, resolveDraftBody } from './template-editor-helpers';
+import type { TemplateWorkspace } from './useTemplateWorkspace';
 
 const TemplateCanvas = lazy(() => import('./TemplateCanvas').then((m) => ({ default: m.TemplateCanvas })));
 
 type TemplateAdvancedNodesPanelProps = {
   templateId: string;
   readOnly: boolean;
+  workspace?: TemplateWorkspace;
   onGoToOutput: () => void;
 };
 
@@ -37,14 +40,19 @@ type TemplateAdvancedNodesPanelProps = {
  * - Multi-slot encrypted bindings via existing `NodeSlotBindingsPanel`
  * - Multi-slot definitions, node filters, region groups, and health check via `TemplateCanvas` (`groups` tab)
  */
-export function TemplateAdvancedNodesPanel({ templateId, readOnly, onGoToOutput }: TemplateAdvancedNodesPanelProps) {
+export function TemplateAdvancedNodesPanel({
+  templateId,
+  readOnly,
+  workspace,
+  onGoToOutput,
+}: TemplateAdvancedNodesPanelProps) {
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const queryClient = useQueryClient();
 
-  const detailQuery = useQuery(templateDetailQueryOptions(templateId));
+  const detailQuery = useQuery({ ...templateDetailQueryOptions(templateId), enabled: !workspace });
   const pubsQuery = useQuery(publicationsListQueryOptions({ templateId, limit: 100 }));
-  const cardsQuery = useQuery(cardsListQueryOptions({ limit: 200 }));
+  const cardsQuery = useQuery({ ...cardsListQueryOptions({ limit: 200 }), enabled: !workspace });
 
   const publications = useMemo(() => pubsQuery.data?.publications ?? [], [pubsQuery.data?.publications]);
   const [selectedPubId, setSelectedPubId] = useState<string | null>(null);
@@ -61,56 +69,68 @@ export function TemplateAdvancedNodesPanel({ templateId, readOnly, onGoToOutput 
 
   const selectedPub = publications.find((p) => p.id === selectedPubId) ?? publications[0] ?? null;
 
-  const serverTemplate = detailQuery.data?.template;
-  const [baseBody, setBaseBody] = useState<TemplateBody | null>(null);
-  const [overlay, setOverlay] = useState<TemplateOverlay>([]);
-  const [dirty, setDirty] = useState(false);
+  const serverTemplate = workspace?.serverTemplate ?? detailQuery.data?.template;
+  const [localBaseBody, setLocalBaseBody] = useState<TemplateBody | null>(null);
+  const [localOverlay, setLocalOverlay] = useState<TemplateOverlay>([]);
+  const [localDirty, setLocalDirty] = useState(false);
 
   useEffect(() => {
-    if (!serverTemplate) return;
-    setBaseBody(serverTemplate.baseBody);
-    setOverlay(serverTemplate.overlay);
-    setDirty(false);
-  }, [serverTemplate]);
+    if (workspace || !serverTemplate) return;
+    setLocalBaseBody(serverTemplate.baseBody);
+    setLocalOverlay(serverTemplate.overlay);
+    setLocalDirty(false);
+  }, [serverTemplate, workspace]);
 
   const resolvedBody = useMemo(() => {
-    if (!baseBody) return null;
-    return resolveDraftBody(baseBody, overlay);
-  }, [baseBody, overlay]);
+    if (workspace) return workspace.resolvedBody;
+    if (!localBaseBody) return null;
+    return resolveDraftBody(localBaseBody, localOverlay);
+  }, [localBaseBody, localOverlay, workspace]);
 
   const cardMap = useMemo(() => {
+    if (workspace) return workspace.cardMap;
     const cards = cardsQuery.data?.cards ?? [];
     return new Map<string, AppCard>(cards.map((card) => [card.id, card]));
-  }, [cardsQuery.data?.cards]);
+  }, [cardsQuery.data?.cards, workspace]);
+
+  const effectiveReadOnly = readOnly || Boolean(workspace?.isSaving);
 
   const handleApplyOp = (op: TemplateOverlayOp) => {
-    if (readOnly) return;
-    setOverlay((prev) => appendOverlayOp(prev, op));
-    setDirty(true);
+    if (effectiveReadOnly) return;
+    if (workspace) {
+      workspace.applyOp(op);
+      return;
+    }
+    setLocalOverlay((prev) => appendOverlayOp(prev, op));
+    setLocalDirty(true);
   };
 
   const handleApplyOps = (ops: TemplateOverlayOp[]) => {
-    if (readOnly || ops.length === 0) return;
-    setOverlay((prev) => ops.reduce((acc, op) => appendOverlayOp(acc, op), prev));
-    setDirty(true);
+    if (effectiveReadOnly || ops.length === 0) return;
+    if (workspace) {
+      workspace.applyOps(ops);
+      return;
+    }
+    setLocalOverlay((prev) => ops.reduce((acc, op) => appendOverlayOp(acc, op), prev));
+    setLocalDirty(true);
   };
 
   const saveSlotsMutation = useMutation({
     mutationFn: async () => {
-      if (!serverTemplate || !baseBody) throw new Error('Template not loaded');
+      if (!serverTemplate || !localBaseBody) throw new Error('Template not loaded');
       return readApiJson<{ template: TemplateRecord; resolvedBody: TemplateBody }>(
         await api.api.templates[':id'].$patch({
           param: { id: serverTemplate.id },
           json: {
-            baseBody,
-            overlay,
+            baseBody: localBaseBody,
+            overlay: localOverlay,
             note: '更新节点槽位与地区组配置',
           },
         }),
       );
     },
     onSuccess: async (data) => {
-      setDirty(false);
+      setLocalDirty(false);
       await Promise.all([invalidateTemplates(queryClient, data.template.id), invalidatePublications(queryClient)]);
       notify({
         title: `${t('templates.editorSavedToast')} (v${data.template.currentVersion})`,
@@ -121,6 +141,16 @@ export function TemplateAdvancedNodesPanel({ templateId, readOnly, onGoToOutput 
       notify({ title: formatApiError(err, locale), variant: 'danger' });
     },
   });
+
+  const isDirty = workspace ? workspace.hasUnsavedChanges : localDirty;
+  const isSaving = workspace ? workspace.isSaving : saveSlotsMutation.isPending;
+  const handleSave = () => {
+    if (workspace) {
+      workspace.handleSaveVersion();
+    } else {
+      saveSlotsMutation.mutate();
+    }
+  };
 
   return (
     <div className="flex flex-col gap-4" data-testid="advanced-nodes-panel">
@@ -135,21 +165,31 @@ export function TemplateAdvancedNodesPanel({ templateId, readOnly, onGoToOutput 
               </CardTitle>
               <CardDescription>{t('publications.nodesDesc')}</CardDescription>
             </div>
-            {publications.length > 1 ? (
-              <div className="flex flex-wrap items-center gap-1.5" data-testid="advanced-nodes-pub-selector">
-                {publications.map((pub) => (
-                  <Button
-                    key={pub.id}
-                    size="sm"
-                    variant={selectedPub?.id === pub.id ? 'primary' : 'outline'}
-                    data-testid={`advanced-nodes-pub-${pub.id}`}
-                    onClick={() => setSelectedPubId(pub.id)}
-                  >
-                    <span className="font-mono text-xs">{pub.slug}</span>
-                  </Button>
-                ))}
-              </div>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/nodes"
+                data-testid="template-nodes-manage-sources"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2.5 text-xs font-medium text-text hover:bg-surface-muted"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-text-muted" />
+                <span>{t('publications.manageNodeSources')}</span>
+              </Link>
+              {publications.length > 1 ? (
+                <div className="flex flex-wrap items-center gap-1.5" data-testid="advanced-nodes-pub-selector">
+                  {publications.map((pub) => (
+                    <Button
+                      key={pub.id}
+                      size="sm"
+                      variant={selectedPub?.id === pub.id ? 'primary' : 'outline'}
+                      data-testid={`advanced-nodes-pub-${pub.id}`}
+                      onClick={() => setSelectedPubId(pub.id)}
+                    >
+                      <span className="font-mono text-xs">{pub.slug}</span>
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -183,17 +223,17 @@ export function TemplateAdvancedNodesPanel({ templateId, readOnly, onGoToOutput 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <CardTitle className="text-base">{t('templateDetail.advancedNodesConfigTitle')}</CardTitle>
-                {dirty ? <Badge variant="warning">{t('templates.editorDirtyBadge')}</Badge> : null}
+                {isDirty ? <Badge variant="warning">{t('templates.editorDirtyBadge')}</Badge> : null}
               </div>
               {!readOnly ? (
                 <Button
                   size="sm"
                   data-testid="advanced-nodes-save-btn"
-                  disabled={!dirty || saveSlotsMutation.isPending}
-                  onClick={() => saveSlotsMutation.mutate()}
+                  disabled={!isDirty || isSaving || Boolean(workspace?.hasInvalidCode)}
+                  onClick={handleSave}
                 >
                   <Save className="h-3.5 w-3.5" />
-                  <span>{saveSlotsMutation.isPending ? t('common.loading') : t('templates.editorSaveVersionBtn')}</span>
+                  <span>{isSaving ? t('common.loading') : t('templates.editorSaveVersionBtn')}</span>
                 </Button>
               ) : null}
             </div>
@@ -205,7 +245,7 @@ export function TemplateAdvancedNodesPanel({ templateId, readOnly, onGoToOutput 
                 body={resolvedBody}
                 cardMap={cardMap}
                 activeTab="groups"
-                readOnly={readOnly}
+                readOnly={effectiveReadOnly}
                 onTabChange={() => {}}
                 onApplyOp={handleApplyOp}
                 onApplyOps={handleApplyOps}

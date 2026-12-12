@@ -1,4 +1,5 @@
 import type { OutputProfile } from '../../../shared/clients';
+import { buildRuleConversions } from './rule-conversions';
 import type { Condition, NodeFilter, PolicyRef } from '../../../shared/schemas/card';
 import type { DnsProfile, TemplateBody } from '../../../shared/schemas/template';
 import { compileClientNodeFilter } from '../../nodes';
@@ -829,7 +830,11 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
         countedProviderIds.add(providerId);
         activeRuleProviders += 1;
       }
-      rules.push(`RULE-SET,${sanitizeShadowrocketUrl(remoteUrl)},${policyName}`);
+      const ruleType =
+        matcher.kind === 'remote' && matcher.nativeClient === 'shadowrocket' && matcher.nativeDomainSet
+          ? 'DOMAIN-SET'
+          : 'RULE-SET';
+      rules.push(`${ruleType},${sanitizeShadowrocketUrl(remoteUrl)},${policyName}`);
     }
     if (binding.resolvedGeo?.geoip) {
       emitGeoipRule(binding.resolvedGeo.geoip.name, binding.resolvedGeo.geoip.noResolve, policyName);
@@ -910,6 +915,18 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
     .map((section) => `${section.header}\n${section.lines.join('\n')}`);
   const content = `${headerLines.join('\n')}\n\n${renderedSections.join('\n\n')}\n`;
 
+  // Per-source rule conversion details for the template output page (A3).
+  const ruleConversions = buildRuleConversions({
+    client: 'shadowrocket',
+    plan,
+    emissions: orderedEmissions,
+    items,
+    resolveAction: (card) => resolveRulePolicyName(card, cardGroupNameById),
+    // Shadowrocket has no native GeoSite keyword: the planner converts GeoSite into a self-hosted
+    // text ruleset, so a resolved GeoSite database rule is never emitted here. GeoIP is native.
+    resolveMatcherMode: ({ source }) => (source === 'geoip' ? 'native' : undefined),
+  });
+
   return {
     client: 'shadowrocket',
     output,
@@ -920,6 +937,7 @@ export function compileShadowrocket(input: CompileTemplateInput): CompiledConfig
       client: 'shadowrocket',
       output,
       items,
+      ruleConversions,
       stats: {
         proxyProviders: 0,
         inlineProxies: 0,

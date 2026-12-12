@@ -22,6 +22,8 @@ export function appendOverlayOp(overlay: TemplateOverlay, op: TemplateOverlayOp)
   switch (op.op) {
     case 'setGroupMode':
       return replaceSingleton((item) => item.op === 'setGroupMode');
+    case 'setRuleOutput':
+      return replaceSingleton((item) => item.op === 'setRuleOutput');
     case 'setOutput':
       return replaceSingleton((item) => item.op === 'setOutput');
     case 'setFinal':

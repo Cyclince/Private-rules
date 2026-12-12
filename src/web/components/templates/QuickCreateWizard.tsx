@@ -9,7 +9,6 @@ import type {
 } from '../../../application/templates/quick-create';
 import { ENHANCEMENT_MODULE_METADATA } from '../../../domain/templates/modules/metadata';
 import type {
-  ComplexityTier,
   NodeCombineMode,
   PreviewSubscriptionErrorCode,
   WizardGroupMode,
@@ -30,7 +29,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui
 import { WizardDoneLinks } from './WizardDoneLinks';
 import { WizardProgress } from './wizard/WizardProgress';
 import { WizardStepApps } from './wizard/WizardStepApps';
-import { WizardStepComplexity } from './wizard/WizardStepComplexity';
 import { WizardStepModules } from './wizard/WizardStepModules';
 import { WizardStepMyRules } from './wizard/WizardStepMyRules';
 import { WizardStepNodePools } from './wizard/WizardStepNodePools';
@@ -41,12 +39,10 @@ import './wizard/wizard-motion.css';
 import {
   aggregateDetectedRegions,
   applyScenarioPreset,
-  buildDefaultModuleStateForTier,
   buildQuickCreatePayload,
   createInitialWizardState,
   createSubscriptionRow,
   getCandidateRegionList,
-  getDefaultScenariosForTier,
   getNextWizardStep,
   getPrevWizardStep,
   inferRulesetDefaultRoute,
@@ -102,7 +98,11 @@ function normalizePreviewPayload(
   };
 }
 
-export function QuickCreateWizard() {
+export type QuickCreateWizardProps = {
+  initialAppId?: string;
+};
+
+export function QuickCreateWizard({ initialAppId }: QuickCreateWizardProps = {}) {
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const queryClient = useQueryClient();
@@ -115,6 +115,7 @@ export function QuickCreateWizard() {
     createInitialWizardState({
       defaultTemplateName: t('wizard.defaultTemplateName'),
       defaultSubNamePattern: t('wizard.subDefaultName'),
+      rememberedAppId: initialAppId,
     }),
   );
   const [nameTouched, setNameTouched] = useState(false);
@@ -166,9 +167,8 @@ export function QuickCreateWizard() {
   }, [categories]);
 
   const candidateRegionCodes = useMemo(
-    () =>
-      getCandidateRegionList(state.subscriptions, state.skipSubscription, state.complexity).map((item) => item.code),
-    [state.subscriptions, state.skipSubscription, state.complexity],
+    () => getCandidateRegionList(state.subscriptions, state.skipSubscription).map((item) => item.code),
+    [state.subscriptions, state.skipSubscription],
   );
 
   const navigateStep = (target: WizardStep, explicitDirection?: 'forward' | 'backward') => {
@@ -269,7 +269,7 @@ export function QuickCreateWizard() {
 
   const handleBack = () => {
     if (state.step === 'done') return;
-    const prev = getPrevWizardStep(state.step, state.complexity);
+    const prev = getPrevWizardStep(state.step);
     if (prev) navigateStep(prev, 'backward');
   };
 
@@ -291,18 +291,8 @@ export function QuickCreateWizard() {
         return;
       }
     }
-    const next = getNextWizardStep(state.step, state.complexity);
+    const next = getNextWizardStep(state.step);
     if (next) navigateStep(next, 'forward');
-  };
-
-  const handleChangeComplexity = (tier: ComplexityTier) => {
-    setModuleConflictNotice(null);
-    setState((prev) => ({
-      ...prev,
-      complexity: tier,
-      scenarios: prev.scenariosTouched ? prev.scenarios : getDefaultScenariosForTier(tier),
-      modules: prev.modulesTouched ? prev.modules : buildDefaultModuleStateForTier(tier),
-    }));
   };
 
   const handleCopyDoneUrl = async (id: string, url: string) => {
@@ -363,7 +353,6 @@ export function QuickCreateWizard() {
       <Card className="p-4">
         <WizardProgress
           step={state.step}
-          complexity={state.complexity}
           maxReachedStep={state.maxReachedStep}
           onJumpStep={(target) => navigateStep(target)}
         />
@@ -475,15 +464,6 @@ export function QuickCreateWizard() {
         ) : null}
 
         {state.step === 3 ? (
-          <WizardStepComplexity
-            complexity={state.complexity}
-            onChangeComplexity={handleChangeComplexity}
-            onBack={handleBack}
-            onNext={handleNext}
-          />
-        ) : null}
-
-        {state.step === 4 ? (
           <WizardStepPolicyGroups
             scenarios={state.scenarios}
             regionCodes={candidateRegionCodes}
@@ -491,20 +471,17 @@ export function QuickCreateWizard() {
               setState((prev) => ({
                 ...prev,
                 scenarios: applyScenarioPreset(prev.scenarios, preset),
-                scenariosTouched: true,
               }));
             }}
             onToggleScenario={(id: WizardScenarioId, enabled: boolean) => {
               setState((prev) => ({
                 ...prev,
-                scenariosTouched: true,
                 scenarios: prev.scenarios.map((sc) => (sc.id === id ? { ...sc, enabled } : sc)),
               }));
             }}
             onChangeScenarioRoute={(id: WizardScenarioId, route: WizardRouteTarget) => {
               setState((prev) => ({
                 ...prev,
-                scenariosTouched: true,
                 scenarios: prev.scenarios.map((sc) => (sc.id === id ? { ...sc, route } : sc)),
               }));
             }}
@@ -513,9 +490,8 @@ export function QuickCreateWizard() {
           />
         ) : null}
 
-        {state.step === 5 ? (
+        {state.step === 4 ? (
           <WizardStepMyRules
-            complexity={state.complexity}
             rulesets={categories}
             selectedRulesetIds={state.selectedRulesetIds}
             rulesetRoutes={state.rulesetRoutes}
@@ -541,9 +517,8 @@ export function QuickCreateWizard() {
           />
         ) : null}
 
-        {state.step === 6 ? (
+        {state.step === 5 ? (
           <WizardStepNodePools
-            complexity={state.complexity}
             groupMode={state.groupMode}
             selectedRegions={state.selectedRegions}
             includeProviderPools={state.includeProviderPools}
@@ -578,9 +553,8 @@ export function QuickCreateWizard() {
           />
         ) : null}
 
-        {state.step === 7 ? (
+        {state.step === 6 ? (
           <WizardStepModules
-            complexity={state.complexity}
             selectedAppIds={state.selectedAppIds}
             modules={state.modules}
             conflictNotice={moduleConflictNotice}
@@ -599,7 +573,6 @@ export function QuickCreateWizard() {
               }
               setState((prev) => ({
                 ...prev,
-                modulesTouched: true,
                 modules: result.next,
               }));
             }}
@@ -608,7 +581,7 @@ export function QuickCreateWizard() {
           />
         ) : null}
 
-        {state.step === 8 ? (
+        {state.step === 7 ? (
           <WizardStepSummary
             state={state}
             availableRulesets={categories}

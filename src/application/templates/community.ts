@@ -2,6 +2,7 @@ import {
   filterCommunityCatalog,
   getCommunityCatalogEntry,
   isLinkOnlyCommunityEntry,
+  type CommunityCatalogCapability,
   type CommunityCatalogEntry,
   type CommunityCatalogImportEntry,
   type CommunityCatalogKind,
@@ -11,12 +12,20 @@ import { createRepositories } from '../../data/repositories';
 import { id, slugify } from '../../domain/rules/slug';
 import { diffSnapshotObjects } from '../../domain/snapshots';
 import {
+  alignImportedCardIdentities,
   applyOverlay,
+  computeImportSourceKey,
   importMihomoYaml,
   importSubconverterIni,
   rebaseOverlay,
+  remapTemplateBodyCardIds,
+  resolveCardIdentityResolutions,
   resolveOverlayConflicts,
+  resolveTemplateSourceKey,
+  stampCardSourceIdentity,
   validateModuleCombination,
+  type CardIdentityConflict,
+  type CardIdentityResolution,
   type ConflictResolution,
   type ImportCompatibilityReport,
   type ImportSourceFormat,
@@ -28,7 +37,17 @@ import { buildTemplateCardMap } from '../../domain/templates/model';
 import { migrateTemplateBody, prepareTemplateBodyForStorage } from '../../domain/templates/pools';
 import { safeFetchText, type DnsResolver } from '../../infrastructure/http/fetch';
 import { rewriteGithubUrl } from '../../lib/github-mirror';
+import type { AppId } from '../../shared/apps';
+import type {
+  CommunityAssetKind,
+  CommunityNativeTarget,
+  CommunitySourceClass,
+  CommunitySourceFormat,
+} from '../../shared/community-template-catalog';
 import { AppError } from '../../shared/errors';
+import { importNativeRouting } from '../../domain/templates/importers/native-routing';
+import { importNativeMihomo } from '../../domain/templates/importers/native-mihomo';
+import { isNativeIniImportFormat } from '../../shared/template-import-formats';
 import type {
   ComplexityTier,
   TemplateBody,
@@ -188,6 +207,24 @@ function resolveCommunitySourceInput(input: {
   };
 }
 
+function trackedCommunitySource(template: TemplateRecord, writing: boolean): string {
+  const meta = template.upstreamMeta;
+  if (!meta) throw new AppError('VALIDATION_FAILED', '模板没有可检查的上游。');
+  if (!template.baseBody.importOrigin?.familyId || !meta.catalogId) return meta.sourceUrl;
+  const entry = getCommunityCatalogEntry(meta.catalogId);
+  if (!entry || entry.kind !== 'import' || !entry.meta.canPreview || (writing && !entry.meta.canCreate)) {
+    throw new AppError('VALIDATION_FAILED', '该原生来源已停止相应的预览或同步操作。');
+  }
+  if (
+    entry.format !== meta.format ||
+    entry.meta.variantId !== template.baseBody.importOrigin.variantId ||
+    entry.spdx !== meta.license
+  ) {
+    throw new AppError('VALIDATION_FAILED', '上游变体、格式或许可发生变化，需要重新审核。');
+  }
+  return entry.rawUrl;
+}
+
 async function fetchCommunityText(
   env: Env,
   sourceUrl: string,
@@ -228,8 +265,76 @@ async function fetchCommunityText(
   };
 }
 
-function parseCommunityContent(format: ImportSourceFormat, text: string, name?: string): ImportedTemplateResult {
+function parseCommunityContent(
+  format: ImportSourceFormat,
+  text: string,
+  name?: string,
+  native = false,
+): ImportedTemplateResult {
+  if (isNativeIniImportFormat(format)) return importNativeRouting(format, text, { name });
+  if (native && format === 'mihomo-yaml') return importNativeMihomo(text, { name });
   return format === 'acl4ssr-ini' ? importSubconverterIni(text, { name }) : importMihomoYaml(text, { name });
+}
+
+/**
+ * C4: re-aligns a freshly parsed upstream body with the template's stored groups.
+ *
+ * A group that already existed keeps its local id (matched by sourceKey + native id, else by a
+ * unique original name), so overlays, `cardRef`, `PolicyRef.cardId`, `ruleOnly.targetCardId`
+ * and `pool.members` are all remapped in one deterministic pass and reordering never renumbers
+ * groups. Groups already present upstream are not merged across sources: same-name groups from a
+ * different sourceKey stay distinct. Unresolved ambiguities are returned, never silently applied.
+ */
+/**
+ * Keeps a caller-supplied card id out of an error message beyond a short printable label.
+ * Identity errors never echo anything from the fetched upstream document.
+ */
+function sanitizeCardIdForError(cardId: string): string {
+  const cleaned = cardId.replace(/[^\w.:@-]/g, '').slice(0, 64);
+  return cleaned || '(empty)';
+}
+
+function buildAlignedCandidateBaseBody(
+  existing: TemplateRecord,
+  imported: ImportedTemplateResult,
+  contentHash?: string,
+): { body: TemplateBody; identityConflicts: CardIdentityConflict[] } {
+  const sourceKey = resolveTemplateSourceKey(existing);
+  const stampedCards = stampCardSourceIdentity(imported.cards, {
+    sourceKey,
+    nativeIds: imported.cardNativeIds,
+  });
+  const aligned = alignImportedCardIdentities({
+    previousBody: existing.baseBody,
+    nextBody: {
+      ...imported.body,
+      embeddedCards: stampedCards,
+      ...(existing.baseBody.importOrigin
+        ? {
+            importOrigin: {
+              ...existing.baseBody.importOrigin,
+              ...(imported.body.importOrigin ?? {}),
+              sourceKey,
+              name: existing.baseBody.importOrigin.name,
+              ...(contentHash && imported.report.native ? { contentHash } : {}),
+              ...(existing.baseBody.importOrigin.familyId && existing.upstreamMeta?.catalogId
+                ? (() => {
+                    const entry = getCommunityCatalogEntry(existing.upstreamMeta.catalogId);
+                    return entry?.meta.reviewedRevision
+                      ? { revision: entry.meta.reviewedRevision, sourceClass: entry.meta.sourceClass }
+                      : {};
+                  })()
+                : {}),
+            },
+          }
+        : {}),
+    },
+    sourceKey,
+  });
+  return {
+    body: migrateTemplateBody(aligned.body, { slug: existing.slug }),
+    identityConflicts: aligned.alignment.conflicts,
+  };
 }
 
 export type ListCommunityCatalogInput = {
@@ -237,6 +342,12 @@ export type ListCommunityCatalogInput = {
   tier?: ComplexityTier;
   mode?: TemplateGroupMode;
   kind?: CommunityCatalogKind;
+  app?: AppId;
+  target?: CommunityNativeTarget;
+  assetKind?: CommunityAssetKind;
+  sourceClass?: CommunitySourceClass;
+  format?: CommunitySourceFormat;
+  capability?: CommunityCatalogCapability;
 };
 
 export function listCommunityCatalog(input: ListCommunityCatalogInput = {}): {
@@ -247,6 +358,12 @@ export function listCommunityCatalog(input: ListCommunityCatalogInput = {}): {
     source: input.source,
     tier: input.tier,
     kind: input.kind,
+    app: input.app,
+    target: input.target,
+    assetKind: input.assetKind,
+    sourceClass: input.sourceClass,
+    format: input.format,
+    capability: input.capability,
   });
   if (input.mode !== undefined) {
     items = items.filter((entry) => entry.groupMode === input.mode);
@@ -314,7 +431,15 @@ export async function previewCommunityTemplate(
   }
 
   const contentHash = await sha256Hex(fetched.text);
-  const imported = parseCommunityContent(source.format, fetched.text, source.sourceName);
+  if (source.catalogEntry?.meta.contentHash && source.catalogEntry.meta.contentHash !== contentHash) {
+    throw new AppError('CONFLICT', '下载内容与已审核的文件摘要不符。');
+  }
+  const imported = parseCommunityContent(
+    source.format,
+    fetched.text,
+    source.sourceName,
+    source.catalogEntry?.source === 'native-community',
+  );
   const visibleGroups = imported.cards.filter((card) => !card.ruleOnly);
 
   return {
@@ -340,7 +465,7 @@ export async function previewCommunityTemplate(
       groups: visibleGroups.map((card) => ({
         id: card.id,
         name: card.name,
-        type: card.group.type,
+        type: card.group.surgeSmart ? 'smart' : card.group.type,
         stage: card.stage,
         matcherCount: card.matchers.length,
       })),
@@ -359,6 +484,7 @@ export type CreateTemplateFromCommunityInput = {
   catalogId?: string;
   url?: string;
   format?: ImportSourceFormat;
+  expectedContentHash?: string;
   name?: string;
   slug?: string;
   description?: string;
@@ -375,6 +501,9 @@ export async function createTemplateFromCommunity(
   report: ImportCompatibilityReport;
 }> {
   const source = resolveCommunitySourceInput(input);
+  if (source.catalogEntry && !source.catalogEntry.meta.canCreate) {
+    throw new AppError('VALIDATION_FAILED', '该原生文件目前仅开放预览，尚未通过创建验证。');
+  }
   const fetched = await fetchCommunityText(env, source.sourceUrl, { overrides });
   if (fetched.status !== 200) {
     throw new AppError('UPSTREAM_FAILED', `拉取社区模板失败（HTTP ${fetched.status}）。`, {
@@ -383,15 +512,55 @@ export async function createTemplateFromCommunity(
   }
 
   const contentHash = await sha256Hex(fetched.text);
+  if (source.catalogEntry?.meta.contentHash && source.catalogEntry.meta.contentHash !== contentHash) {
+    throw new AppError('CONFLICT', '下载内容与已审核的文件摘要不符。');
+  }
+  if (
+    (isNativeIniImportFormat(source.format) || source.catalogEntry?.source === 'native-community') &&
+    input.expectedContentHash !== contentHash
+  ) {
+    throw new AppError('CONFLICT', '原生文件与已预览内容不一致，请重新预览。');
+  }
   const templateName = input.name?.trim() || source.sourceName;
-  const imported = parseCommunityContent(source.format, fetched.text, templateName);
+  const imported = parseCommunityContent(
+    source.format,
+    fetched.text,
+    templateName,
+    source.catalogEntry?.source === 'native-community',
+  );
+  const blocking = imported.report.items.filter((item) => item.severity === 'block');
+  if (blocking.length) throw new AppError('VALIDATION_FAILED', '原生文件有未解决的路由问题。', { items: blocking });
   const timestamp = now();
+  const templateId = id('tpl');
   const slug = await resolveUniqueCommunitySlug(env, input.slug || templateName, Boolean(input.slug));
 
   // Keep community cards isolated inside `baseBody.embeddedCards` instead of polluting global `app_cards`.
+  // C4: stamp each group with its source identity so a later sync can re-align by identity.
+  const templateSourceKey =
+    computeImportSourceKey({ sourceId: source.catalogEntry?.id, sourceUrl: source.sourceUrl }) ?? `tpl:${templateId}`;
+  const importedCards = stampCardSourceIdentity(imported.cards, {
+    sourceKey: templateSourceKey,
+    nativeIds: imported.cardNativeIds,
+  });
   const bodyWithEmbedded: TemplateBody = {
     ...imported.body,
-    embeddedCards: imported.body.embeddedCards ?? imported.cards,
+    embeddedCards: importedCards,
+    ...(source.catalogEntry?.source === 'native-community'
+      ? {
+          importOrigin: {
+            sourceKey: templateSourceKey,
+            name: source.sourceName,
+            format: source.format,
+            familyId: source.catalogEntry.meta.familyId,
+            variantId: source.catalogEntry.meta.variantId,
+            sourceClass: source.catalogEntry.meta.sourceClass,
+            contentHash,
+            ...(source.catalogEntry.meta.reviewedRevision
+              ? { revision: source.catalogEntry.meta.reviewedRevision }
+              : {}),
+          },
+        }
+      : {}),
   };
   const storedBaseBody = await prepareTemplatePoolsForSave(env, bodyWithEmbedded, {
     hints: { slug },
@@ -414,7 +583,6 @@ export async function createTemplateFromCommunity(
     hasUpdate: false,
   };
 
-  const templateId = id('tpl');
   const repos = createRepositories(env.DB);
   const snapshotId = id('snap');
   const snapshotSummary = serializeSnapshotSummary(
@@ -483,6 +651,8 @@ export type CheckUpstreamResult =
       hasConflicts: boolean;
       resolvedBody: TemplateBody;
       report: ImportCompatibilityReport;
+      /** C4: group-identity ambiguities that a sync would have to resolve explicitly. */
+      identityConflicts: CardIdentityConflict[];
     }
   | {
       status: 'error';
@@ -521,9 +691,11 @@ export async function checkTemplateUpstream(
   const timestamp = now();
 
   let fetched: Awaited<ReturnType<typeof fetchCommunityText>>;
+  let sourceUrl = meta.sourceUrl;
   try {
-    fetched = await fetchCommunityText(env, meta.sourceUrl, {
-      etag: meta.etag,
+    sourceUrl = trackedCommunitySource(existing, false);
+    fetched = await fetchCommunityText(env, sourceUrl, {
+      etag: sourceUrl === meta.sourceUrl ? meta.etag : undefined,
       overrides,
     });
   } catch (err) {
@@ -577,6 +749,13 @@ export async function checkTemplateUpstream(
   }
 
   const nextHash = await sha256Hex(fetched.text);
+  const reviewedHash =
+    existing.baseBody.importOrigin?.familyId && meta.catalogId
+      ? getCommunityCatalogEntry(meta.catalogId)?.meta.contentHash
+      : undefined;
+  if (reviewedHash && nextHash !== reviewedHash) {
+    return { status: 'error', hasUpdate: Boolean(meta.hasUpdate), errorCode: 'CONFLICT', upstreamMeta: meta };
+  }
   if (meta.contentHash && nextHash === meta.contentHash) {
     const upToDateMeta: TemplateUpstreamMeta = {
       ...meta,
@@ -596,16 +775,17 @@ export async function checkTemplateUpstream(
 
   let imported: ImportedTemplateResult;
   let rebaseResult: ReturnType<typeof rebaseOverlay>;
+  let identityConflicts: CardIdentityConflict[] = [];
   try {
-    imported = parseCommunityContent(meta.format, fetched.text, existing.name);
-    const candidateBaseBody = migrateTemplateBody(
-      {
-        ...imported.body,
-        embeddedCards: imported.body.embeddedCards ?? imported.cards,
-      },
-      { slug: existing.slug },
+    imported = parseCommunityContent(
+      meta.format,
+      fetched.text,
+      existing.name,
+      meta.catalogId ? getCommunityCatalogEntry(meta.catalogId)?.source === 'native-community' : false,
     );
-    rebaseResult = rebaseOverlay(existing.baseBody, candidateBaseBody, existing.overlay);
+    const alignedCandidate = buildAlignedCandidateBaseBody(existing, imported, nextHash);
+    identityConflicts = alignedCandidate.identityConflicts;
+    rebaseResult = rebaseOverlay(existing.baseBody, alignedCandidate.body, existing.overlay);
   } catch (err) {
     const errorCode = err instanceof AppError ? err.code : 'UPSTREAM_PARSE_FAILED';
     const errorMeta: TemplateUpstreamMeta = {
@@ -639,14 +819,22 @@ export async function checkTemplateUpstream(
     upstreamMeta: updateMeta,
     diff: rebaseResult.diff,
     conflicts: rebaseResult.conflicts,
-    hasConflicts: rebaseResult.hasConflicts,
+    // An unresolved group identity blocks a sync just like an overlay conflict does.
+    hasConflicts: rebaseResult.hasConflicts || identityConflicts.length > 0,
     resolvedBody: rebaseResult.resolved,
     report: imported.report,
+    identityConflicts,
   };
 }
 
 export type SyncUpstreamInput = {
   resolutions?: ConflictResolution[];
+  /**
+   * C4: explicit user decisions for the ambiguous group identities reported by
+   * `checkTemplateUpstream`. Each `importedCardId` must take part in a *current*
+   * `identityConflicts` entry; `targetCardId: null` keeps the group as a new one.
+   */
+  identityResolutions?: CardIdentityResolution[];
   note?: string;
   expectedUpdatedAt?: string;
 };
@@ -658,6 +846,8 @@ export type SyncUpstreamResult =
       diff: RebaseDiff;
       conflicts: OverlayConflict[];
       hasConflicts: true;
+      /** C4: ambiguous group identities that blocked the sync; nothing was repointed. */
+      identityConflicts?: CardIdentityConflict[];
     }
   | {
       applied: true;
@@ -684,7 +874,8 @@ export async function syncTemplateUpstream(
     throw new AppError('VALIDATION_FAILED', '该模板未关联上游社区源。');
   }
 
-  const fetched = await fetchCommunityText(env, meta.sourceUrl, { overrides });
+  const sourceUrl = trackedCommunitySource(existing, true);
+  const fetched = await fetchCommunityText(env, sourceUrl, { overrides });
   if (fetched.status !== 200) {
     throw new AppError('UPSTREAM_FAILED', `拉取上游社区模板失败（HTTP ${fetched.status}）。`, {
       status: fetched.status,
@@ -692,14 +883,59 @@ export async function syncTemplateUpstream(
   }
 
   const nextHash = await sha256Hex(fetched.text);
-  const imported = parseCommunityContent(meta.format, fetched.text, existing.name);
-  const normalizedBaseBody = migrateTemplateBody(
-    {
-      ...imported.body,
-      embeddedCards: imported.body.embeddedCards ?? imported.cards,
-    },
-    { slug: existing.slug },
+  const entry = meta.catalogId ? getCommunityCatalogEntry(meta.catalogId) : undefined;
+  if (existing.baseBody.importOrigin?.familyId && entry?.meta.contentHash && entry.meta.contentHash !== nextHash) {
+    throw new AppError('CONFLICT', '上游正文与已审核的文件摘要不符。');
+  }
+  const imported = parseCommunityContent(
+    meta.format,
+    fetched.text,
+    existing.name,
+    entry?.source === 'native-community',
   );
+  const blocked = imported.report.items.filter((item) => item.severity === 'block');
+  if (blocked.length) throw new AppError('VALIDATION_FAILED', '上游原生配置有未解决的路由问题。', { items: blocked });
+  const alignedCandidate = buildAlignedCandidateBaseBody(existing, imported, nextHash);
+
+  // C4: apply the user's explicit identity decisions *before* the overlay is rebased, so the overlay
+  // ops, `pool.members`, `final` and every `ruleOnly.targetCardId` see the final group ids in the
+  // same change. Nothing is inferred here: `resolveCardIdentityResolutions` accepts a decision only
+  // for an imported group of a current conflict and only a stored candidate target, and the actual
+  // rewrite goes through the same deterministic `remapTemplateBodyCardIds` pass as an import.
+  const identityResolution = resolveCardIdentityResolutions({
+    conflicts: alignedCandidate.identityConflicts,
+    resolutions: input.identityResolutions,
+    storedCards: existing.baseBody.embeddedCards ?? [],
+    bodyCardIds: [
+      ...(alignedCandidate.body.embeddedCards ?? []).map((card) => card.id),
+      ...alignedCandidate.body.cards.map((ref) => ref.cardId),
+    ],
+    sourceKey: resolveTemplateSourceKey(existing),
+  });
+  if (!identityResolution.ok) {
+    const summary = identityResolution.errors
+      .slice(0, 5)
+      .map((error) => `${error.reason}:${sanitizeCardIdForError(error.importedCardId)}`)
+      .join(', ');
+    throw new AppError('VALIDATION_FAILED', `身份冲突解决参数无效（${summary}）。`, {
+      identityResolutionErrors: identityResolution.errors,
+    });
+  }
+  const identityMapping = identityResolution.mapping;
+  const hasIdentityMapping = Object.keys(identityMapping).length > 0;
+  const normalizedBaseBody = hasIdentityMapping
+    ? remapTemplateBodyCardIds(alignedCandidate.body, identityMapping)
+    : alignedCandidate.body;
+  if (
+    hasIdentityMapping &&
+    (normalizedBaseBody.embeddedCards ?? []).some((card) => identityMapping[card.id] !== undefined)
+  ) {
+    // Defensive: the remap pass refuses to collapse two groups onto one id. It must never fall back
+    // to the untouched body while the conflicts are reported as resolved.
+    throw new AppError('INTERNAL', '身份映射未能应用，已中止本次同步。');
+  }
+  // Only conflicts that still involve an undecided imported group keep blocking the sync.
+  const identityConflicts = identityResolution.conflicts;
 
   const rebaseResult = rebaseOverlay(existing.baseBody, normalizedBaseBody, existing.overlay);
   let nextOverlay = existing.overlay;
@@ -761,13 +997,16 @@ export async function syncTemplateUpstream(
     });
   }
 
-  if (finalConflicts.length > 0) {
+  if (finalConflicts.length > 0 || identityConflicts.length > 0) {
+    // Keep the local bindings untouched and report the ambiguity explicitly instead of
+    // pretending the sync completed.
     return {
       applied: false,
       resolvedBody: finalResolved,
       diff: rebaseResult.diff,
       conflicts: finalConflicts,
       hasConflicts: true,
+      ...(identityConflicts.length > 0 ? { identityConflicts } : {}),
     };
   }
 
@@ -792,7 +1031,8 @@ export async function syncTemplateUpstream(
 
   const nextMeta: TemplateUpstreamMeta = {
     ...meta,
-    ...(fetched.etag ? { etag: fetched.etag } : {}),
+    sourceUrl,
+    ...(existing.baseBody.importOrigin?.familyId ? { etag: fetched.etag } : fetched.etag ? { etag: fetched.etag } : {}),
     contentHash: nextHash,
     lastCheckedAt: timestamp,
     lastSyncedAt: timestamp,
@@ -807,7 +1047,7 @@ export async function syncTemplateUpstream(
     name: existing.name,
     description: existing.description,
     baseKind: existing.baseKind,
-    baseSourceUrl: existing.baseSourceUrl ?? meta.sourceUrl,
+    baseSourceUrl: existing.baseBody.importOrigin?.familyId ? sourceUrl : (existing.baseSourceUrl ?? meta.sourceUrl),
     upstreamMeta: JSON.stringify(nextMeta),
     baseBody: JSON.stringify(storedBaseBody),
     overlay: JSON.stringify(nextOverlay),
@@ -1046,6 +1286,15 @@ function describeOverlayOp(
         targetId: 'final',
         i18nKey: 'modifications.finalSet',
         params: { final: op.final },
+      };
+    case 'setRuleOutput':
+      return {
+        opIndex,
+        op: op.op,
+        kind: 'routing',
+        targetId: 'ruleOutput',
+        i18nKey: 'modifications.ruleOutputSet',
+        params: {},
       };
     case 'setLegacyGeodata':
       return {

@@ -1,18 +1,16 @@
 import { Check } from 'lucide-react';
 import { useI18n, type MessageKey } from '../../../i18n';
 import { getStepStatuses, TOTAL_WIZARD_STEPS, type WizardStep, type WizardStepNumber } from './wizard-state';
-import type { ComplexityTier } from '../../../../shared/schemas/quick-create';
 
 type WizardProgressProps = {
   step: WizardStep;
-  complexity: ComplexityTier;
   maxReachedStep: WizardStepNumber;
   onJumpStep: (target: WizardStepNumber) => void;
 };
 
-export function WizardProgress({ step, complexity, maxReachedStep, onJumpStep }: WizardProgressProps) {
+export function WizardProgress({ step, maxReachedStep, onJumpStep }: WizardProgressProps) {
   const { t } = useI18n();
-  const statuses = getStepStatuses(step, complexity);
+  const statuses = getStepStatuses(step);
   const ratio = step === 'done' ? 1 : step / TOTAL_WIZARD_STEPS;
 
   return (
@@ -35,10 +33,10 @@ export function WizardProgress({ step, complexity, maxReachedStep, onJumpStep }:
         />
       </div>
 
-      {/* 8-step overview: 4x2 on mobile (<= 390px) and 8 columns on desktop */}
-      <nav aria-label={t('wizard.title')} className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+      {/* 7-step overview: 4x2 on mobile (<= 390px) and 7 columns on desktop */}
+      <nav aria-label={t('wizard.title')} className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
         {statuses.map((item) => {
-          const canJump = step !== 'done' && !item.skipped && item.step !== step && item.step <= maxReachedStep;
+          const canJump = step !== 'done' && item.step !== step && item.step <= maxReachedStep;
           const shortLabel = t(`wizard.stepShort.${item.step}` as MessageKey);
 
           return (
@@ -57,23 +55,12 @@ export function WizardProgress({ step, complexity, maxReachedStep, onJumpStep }:
                   ? 'border-primary bg-primary/10 text-text font-semibold'
                   : item.status === 'completed'
                     ? 'border-success/35 bg-success/8 text-text'
-                    : item.status === 'skipped'
-                      ? 'border-dashed border-border bg-surface-muted/40 text-text-muted opacity-75'
-                      : 'border-border bg-surface text-text-muted'
+                    : 'border-border bg-surface text-text-muted'
               } ${canJump ? 'cursor-pointer hover:border-primary/50' : 'cursor-default'}`}
             >
               <div className="flex w-full items-center justify-between gap-1">
                 <span className="font-mono text-[10px] opacity-80">{item.step}</span>
-                {item.status === 'completed' ? (
-                  <Check className="h-3 w-3 shrink-0 text-success" />
-                ) : item.status === 'skipped' ? (
-                  <span
-                    data-testid={`wizard-progress-skipped-${item.step}`}
-                    className="truncate text-[10px] text-text-muted"
-                  >
-                    {t('wizard.stepSkippedBadge')}
-                  </span>
-                ) : null}
+                {item.status === 'completed' ? <Check className="h-3 w-3 shrink-0 text-success" /> : null}
               </div>
               <span className="w-full truncate">{shortLabel}</span>
             </button>

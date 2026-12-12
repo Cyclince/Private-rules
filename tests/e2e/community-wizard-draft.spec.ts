@@ -30,6 +30,15 @@ const IMPORT_MOCK_ITEM = {
   tier: 'simple',
   groupMode: 'select',
   order: 10,
+  meta: {
+    familyId: 'acl4ssr',
+    variantId: 'acl4ssr-online-mini',
+    assetKind: 'converter',
+    sourceClass: 'remote',
+    canBrowse: true,
+    canPreview: true,
+    canCreate: true,
+  },
 } as const;
 
 test.describe('C3a2a Community 3-Step Wizard Draft Persistence', () => {
@@ -165,7 +174,7 @@ test.describe('C3a2a Community 3-Step Wizard Draft Persistence', () => {
       });
     });
 
-    await page.goto('/admin/templates/new');
+    await page.goto('/admin/templates/new?app=clash-verge-rev&catalog=converter');
     await expect(page.getByTestId('community-wizard')).toBeVisible();
     await expect(page.getByTestId('community-wizard-step-start')).toBeVisible();
 
@@ -338,7 +347,7 @@ test.describe('C3a2a Community 3-Step Wizard Draft Persistence', () => {
       });
     });
 
-    await page.goto('/admin/templates/new');
+    await page.goto('/admin/templates/new?app=clash-verge-rev&catalog=converter');
     await page.getByTestId('plaza-select-btn-acl4ssr-online-mini').click();
     await page.getByTestId('community-wizard-template-name-input').fill('Delayed Template');
     await page.getByTestId('community-wizard-bind-next-btn').click();

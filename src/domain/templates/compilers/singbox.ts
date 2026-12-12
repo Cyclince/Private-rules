@@ -1,4 +1,5 @@
 import { DEFAULT_RESOLVED_GEO_SOURCES, buildSingboxSrsUrl } from '../../../builtin/geo-sources';
+import { buildRuleConversions, type RuleConversionMode } from './rule-conversions';
 import { rewriteGithubUrl } from '../../../lib/github-mirror';
 import type { OutputProfile } from '../../../shared/clients';
 import type { Condition, InlineRule, PolicyRef } from '../../../shared/schemas/card';
@@ -2196,13 +2197,28 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
     return owner.cardId;
   };
 
+  let resolveEmitted = false;
   for (const { card, matcher, matcherIndex } of orderedEmissions) {
+    if (
+      !resolveEmitted &&
+      body.general?.singboxResolveBeforeCardId === card.cardId &&
+      body.general.singboxResolveStrategy
+    ) {
+      routeRules.push({ action: 'resolve', strategy: body.general.singboxResolveStrategy });
+      resolveEmitted = true;
+    }
     // `hidden` only suppresses a card's own group; `ruleOnly` segments are hidden by design.
     if (!emitsRulesForCard(card)) continue;
     const ruleOnly = isRuleOnlyCard(card);
     // A ruleOnly segment never owns an outbound; its rules target the owner card's group.
     const ruleTargetCardId = ruleOnly ? resolveRuleOnlyOwnerCardId(card) : card.cardId;
-    if (!ruleTargetCardId) {
+    const builtin = ruleOnly && !card.effective.targetCardId ? card.effective.nativeBuiltinPolicy : undefined;
+    const builtinTarget: ResolvedRuleTarget | undefined = builtin
+      ? builtin === 'DIRECT'
+        ? { kind: 'outbound', tag: DIRECT_TAG }
+        : { kind: 'reject', drop: builtin === 'REJECT-DROP' }
+      : undefined;
+    if (!ruleTargetCardId && !builtinTarget) {
       if (ruleOnly) {
         items.push({
           code: 'MISSING_CARD_REFERENCE',
@@ -2213,7 +2229,7 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
       }
       continue;
     }
-    const target = resolveCardRuleTarget(ruleTargetCardId);
+    const target = builtinTarget ?? (ruleTargetCardId ? resolveCardRuleTarget(ruleTargetCardId) : null);
     if (!target) {
       if (ruleOnly) {
         items.push({
@@ -2265,6 +2281,17 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
     } else if (!emittedPrivate && binding.providerIds.length === 0) {
       skippedRules += 1;
     }
+  }
+
+  if (body.general?.singboxResolveStrategy && !body.general.singboxResolveBeforeCardId) {
+    routeRules.push({ action: 'resolve', strategy: body.general.singboxResolveStrategy });
+  }
+  if (body.general?.singboxResolveBeforeCardId && !resolveEmitted) {
+    items.push({
+      code: 'MISSING_CARD_REFERENCE',
+      severity: 'error',
+      message: 'Native resolve action position is missing.',
+    });
   }
 
   // 9. Resolve `route.final`
@@ -2436,6 +2463,32 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
 
   const content = `${JSON.stringify(doc, null, 2)}\n`;
 
+  // Per-source rule conversion details for the template output page (A3).
+  //
+  // sing-box never receives a native Geo database keyword in `route.rules`: every GeoSite/GeoIP entry
+  // is referenced as a `.srs` `rule_set` (a remote reference), and a private-IP ruleset collapses into
+  // the native `ip_is_private` rule. A provider that produced neither is reported as unavailable.
+  const conversionOverrides = new Map<string, RuleConversionMode>();
+  for (const provider of rulesetPlan.providers) {
+    conversionOverrides.set(
+      provider.id,
+      providerRuleSetTag.has(provider.id)
+        ? 'remote-reference'
+        : providerNativePrivate.has(provider.id)
+          ? 'native'
+          : 'unavailable',
+    );
+  }
+
+  const ruleConversions = buildRuleConversions({
+    client: 'sing-box',
+    plan: rulesetPlan,
+    emissions: orderedEmissions,
+    items,
+    overrides: conversionOverrides,
+    resolveMatcherMode: () => 'remote-reference',
+  });
+
   return {
     client: 'sing-box',
     output,
@@ -2446,6 +2499,7 @@ export function compileSingbox(input: CompileTemplateInput): CompiledConfigResul
       client: 'sing-box',
       output,
       items,
+      ruleConversions,
       stats: {
         proxyProviders: 0,
         inlineProxies: allInlinedNodes.length,

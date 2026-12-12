@@ -1133,4 +1133,74 @@ describe('private Telegram webhook, commands, and Mini App sessions', () => {
     await sendCommand('/panel');
     expect(fake.sent.at(-1)?.text).toContain('打开私有规则面板');
   });
+
+  it('renders the menu while a slow answerCallbackQuery is still pending', async () => {
+    const waitFor = async (predicate: () => boolean, timeoutMs = 3000) => {
+      const started = Date.now();
+      while (!predicate()) {
+        if (Date.now() - started > timeoutMs) throw new Error('等待超时');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    };
+    const editedBefore = fake.edited.length;
+    // The ack path must be reached, so the per-minute callback budget is raised for this
+    // tap (earlier cases in this file already spent part of the default 30/min window).
+    const limit = env.TELEGRAM!.rateLimitPerMinute;
+    env.TELEGRAM!.rateLimitPerMinute = 1000;
+    fake.holdAnswers();
+    try {
+      const response = await webhook(
+        JSON.stringify({
+          update_id: updateSeq++,
+          callback_query: {
+            id: 'callback-slow-ack',
+            data: 'home',
+            from: { id: 1001, first_name: 'Admin' },
+            message: { message_id: 6501, date: Math.floor(Date.now() / 1000), chat: { id: 1001 } },
+          },
+        }),
+      );
+      expect(response.status).toBe(200);
+      // The webhook returns before the scheduled handler finishes, so wait for the menu:
+      // it must render even though the ack promise is still open.
+      await waitFor(() => fake.edited.length > editedBefore);
+      expect(fake.answersInFlight).toBe(1);
+      expect(fake.answered.at(-1)).toMatchObject({ callbackQueryId: 'callback-slow-ack' });
+      expect(fake.edited.at(-1)?.text).toContain('Private Rules Bot');
+    } finally {
+      fake.releaseAnswers();
+      env.TELEGRAM!.rateLimitPerMinute = limit;
+    }
+    // Releasing the ack lets the handler settle: nothing is left running in the background.
+    await drainTasks();
+    expect(fake.answersInFlight).toBe(0);
+  });
+
+  it('answers unauthorized callbacks with a single alert and runs no business operation', async () => {
+    const editedBefore = fake.edited.length;
+    const answeredBefore = fake.answered.length;
+    const sentBefore = fake.sent.length;
+    await clickButton('home', 1001, 4242);
+    expect(fake.answered.length - answeredBefore).toBe(1);
+    expect(fake.answered.at(-1)).toMatchObject({ showAlert: true, text: '你没有使用此 Bot 的权限。' });
+    expect(fake.edited).toHaveLength(editedBefore);
+    expect(fake.sent).toHaveLength(sentBefore);
+  });
+
+  it('answers a throttled callback exactly once and renders no menu', async () => {
+    const limit = env.TELEGRAM!.rateLimitPerMinute;
+    await clickButton('home'); // consume one slot of the current window
+    const editedBefore = fake.edited.length;
+    const answeredBefore = fake.answered.length;
+    env.TELEGRAM!.rateLimitPerMinute = 1;
+    try {
+      await clickButton('home');
+    } finally {
+      env.TELEGRAM!.rateLimitPerMinute = limit;
+    }
+    // Exactly one answer: the alert is the only ack, never an empty ack plus an alert.
+    expect(fake.answered.length - answeredBefore).toBe(1);
+    expect(fake.answered.at(-1)).toMatchObject({ showAlert: true, text: '操作过于频繁' });
+    expect(fake.edited).toHaveLength(editedBefore);
+  });
 });

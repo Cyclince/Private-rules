@@ -27,11 +27,13 @@ describe('Miku theme WCAG AA contrast audit', () => {
     const source = await readFile(resolve(process.cwd(), 'src/web/components/layout/SectionSubNav.tsx'), 'utf8');
     // The regression: base `text-text-muted` and active `text-primary-foreground` are both
     // text-colour utilities; in one class string the generated CSS order decides the winner.
-    expect(source).toMatch(/inactiveProps=\{\{\s*className:\s*'[^']*text-text-muted/);
-    const baseClass = /className="([^"]*motion-press[^"]*)"/.exec(source)?.[1] ?? '';
-    expect(baseClass).not.toContain('text-text-muted');
-    const activeClass = /(?<!in)activeProps=\{\{[\s\S]*?className:\s*'([^']+)'/.exec(source)?.[1] ?? '';
-    expect(activeClass).toContain('text-primary-foreground');
+    const inactive = /const INACTIVE_TAB_CLASS = '([^']+)'/.exec(source)?.[1] ?? '';
+    const active = /const ACTIVE_TAB_CLASS = '([^']+)'/.exec(source)?.[1] ?? '';
+    expect(inactive).toContain('text-text-muted');
+    expect(inactive).not.toContain('text-primary-foreground');
+    expect(active).toContain('text-primary-foreground');
+    expect(active).not.toContain('text-text-muted');
+    expect(source).toContain('active ? ACTIVE_TAB_CLASS : INACTIVE_TAB_CLASS');
   });
 
   it('passes WCAG AA (>= 4.5:1) for every foreground/background pair in dark and light themes', async () => {

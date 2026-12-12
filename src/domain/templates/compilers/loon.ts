@@ -1,3 +1,5 @@
+import type { ManualRuleReference } from './types';
+import { URL_PROFILE_INLINE_LIMIT } from '../rule-output-limit';
 import type { OutputProfile } from '../../../shared/clients';
 import type { Condition, NodeFilter, PolicyRef, RemoteRuleBehavior } from '../../../shared/schemas/card';
 import type { DnsProfile, TemplateBody } from '../../../shared/schemas/template';
@@ -22,6 +24,7 @@ import { getNormalizedBodyPools } from '../pools';
 import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
 import { emitsRulesForCard, isRuleOnlyCard, resolveRulePolicyName } from './card-policy';
 import { plannerWarningsToItems } from './plan-warnings';
+import { buildRuleConversions, type RuleConversionMode } from './rule-conversions';
 import {
   emitPriorityInlinedProviderRules,
   evaluatePoolEmptyProtection,
@@ -679,7 +682,8 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
     catalogIndex: input.catalogIndex,
   });
 
-  const legacyPriorityCompat = usesLegacyRuleOrder(body, enabledCards);
+  const urlFirst = body.ruleOutput?.profiles['loon'] === 'url-rulesets';
+  const legacyPriorityCompat = !urlFirst && usesLegacyRuleOrder(body, enabledCards);
   const plan = planRulesetReferences({
     cards: enabledCards,
     client: 'loon',
@@ -1017,9 +1021,20 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
   const remoteRuleLines: string[] = [];
   const emittedRemoteKeys = new Set<string>();
   let skippedRules = 0;
+  let expandedProviderRules = 0;
   let activeRuleProviders = 0;
   const countedProviderIds = new Set<string>();
   const reportedProcessNameCards = new Set<string>();
+  /** Provider IDs whose real emission path in this compiler differs from the plan (actual path wins). */
+  const conversionOverrides = new Map<string, RuleConversionMode>();
+  const bindingConversions = new Map<string, RuleConversionMode>();
+  const recordMode = (key: string, providerId: string, mode: RuleConversionMode) => {
+    if (urlFirst) bindingConversions.set(`${key}:${providerId}`, mode);
+    else conversionOverrides.set(providerId, mode);
+  };
+  const manualRuleReferences: ManualRuleReference[] = [];
+  /** Provider IDs that ended up as an active `[Remote Rule]` reference. */
+  const remoteReferenceProviderIds = new Set<string>();
 
   const getProviderRemoteUrl = (provider: PlannedProvider): string | undefined => {
     switch (provider.source.kind) {
@@ -1046,7 +1061,8 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
     if (!emitsRulesForCard(card)) continue;
     const policyName = resolveRulePolicyName(card, cardGroupNameById);
     if (!policyName) continue;
-    const binding = bindingMap.get(`${card.cardId}:${matcherIndex}`);
+    const bindingKey = `${card.cardId}:${matcherIndex}`;
+    const binding = bindingMap.get(bindingKey);
 
     if (matcher.kind === 'geoip') {
       emitGeoipRule(matcher.name, Boolean(matcher.noResolve), policyName);
@@ -1094,6 +1110,7 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
             ' 的本地来源已被停用或同步为空，已跳过该规则集条目，不回退上游 MetaCubeX 正文。',
           location: { cardId: card.cardId, providerId: provider.id },
         });
+        recordMode(bindingKey, providerId, 'unavailable');
         skippedRules += 1;
         continue;
       }
@@ -1111,7 +1128,20 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
       // non-GeoSite remote/ruleset legacy behavior below byte-identical.
       const hasPreparedGeositeBody =
         provider.source.kind === 'geosite-hosted' && payload !== undefined && payload.length > 0;
-      if (binding.inlinedForPriority || provider.inlineForPriority || hasPreparedGeositeBody) {
+      if (binding.inlinedForPriority || (!urlFirst && (provider.inlineForPriority || hasPreparedGeositeBody))) {
+        if (urlFirst && payload && expandedProviderRules + payload.length > URL_PROFILE_INLINE_LIMIT) {
+          items.push({
+            code: 'URL_PROFILE_INLINE_LIMIT',
+            severity: 'error',
+            message: `URL 规则集配置需要保留此来源的优先级，但展开会超过 ${URL_PROFILE_INLINE_LIMIT} 条。请调整规则顺序或为此端配置等价来源。`,
+            location: { cardId: card.cardId, providerId },
+          });
+          recordMode(bindingKey, providerId, 'unavailable');
+          skippedRules += payload.length;
+          continue;
+        }
+        const firstEmittedLine = localRules.length;
+        const skippedBeforeInline = skippedRules;
         skippedRules += emitPriorityInlinedProviderRules({
           clientLabel: 'Loon',
           cardId: card.cardId,
@@ -1134,6 +1164,19 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
           deniedGeositeNames: input.deniedGeositeNames,
           deniedRemoteUrls: input.deniedRemoteUrls,
         });
+        if (urlFirst && skippedRules > skippedBeforeInline) {
+          items.push({
+            code: 'UNSUPPORTED_RULE_TYPE',
+            severity: 'error',
+            location: { cardId: card.cardId, providerId },
+            message: 'URL 规则集配置有无法等价展开的规则，请改用此端支持的规则集或调整该来源。',
+          });
+        }
+        const emittedRules = localRules
+          .slice(firstEmittedLine)
+          .filter((line) => line.trim() && !line.trim().startsWith('#')).length;
+        if (urlFirst) expandedProviderRules += emittedRules;
+        recordMode(bindingKey, providerId, emittedRules > 0 ? 'inline' : 'unavailable');
         if (!countedProviderIds.has(providerId)) {
           countedProviderIds.add(providerId);
           activeRuleProviders += 1;
@@ -1166,8 +1209,28 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
       }
 
       const safeUrl = sanitizeLoonUrl(remoteUrl);
+      remoteReferenceProviderIds.add(providerId);
+      if (urlFirst) recordMode(bindingKey, providerId, experimentalFullConfig ? 'remote-reference' : 'unavailable');
       const dedupeEntry = `${safeUrl}|${policyName}`;
       if (!emittedRemoteKeys.has(dedupeEntry)) {
+        if (urlFirst && input.includeManualRuleReferences && !experimentalFullConfig) {
+          const url = URL.canParse(safeUrl) ? new URL(safeUrl) : undefined;
+          const denied = provider.originalUrl && input.deniedRemoteUrls?.has(provider.originalUrl);
+          if (
+            !denied &&
+            url &&
+            (url.protocol === 'https:' || url.protocol === 'http:') &&
+            !url.username &&
+            !url.password &&
+            !url.search
+          ) {
+            manualRuleReferences.push({
+              url: safeUrl,
+              policy: policyName,
+              updateIntervalSec: provider.updateIntervalSec,
+            });
+          }
+        }
         emittedRemoteKeys.add(dedupeEntry);
         const tag = sanitizeLoonGroupName(`${provider.id}-${card.cardId}`, provider.id);
         remoteRuleLines.push(`${safeUrl}, policy=${policyName}, tag=${tag}, enabled=true`);
@@ -1296,9 +1359,34 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
     content = `${headerLines.join('\n')}\n\n${renderedSections.join('\n\n')}\n`;
   }
 
+  if (!experimentalFullConfig) {
+    // Safe-default rules-only resource: every remote rule line is emitted as a comment, so the client
+    // never fetches it. No source may be reported as an active reference in that mode.
+    for (const providerId of remoteReferenceProviderIds) {
+      if (conversionOverrides.has(providerId)) continue;
+      conversionOverrides.set(providerId, 'unavailable');
+    }
+  }
+
+  // Per-source rule conversion details for the template output page (A3).
+  const ruleConversions = buildRuleConversions({
+    client: 'loon',
+    plan,
+    emissions: orderedEmissions,
+    items,
+    inlinePayloadAvailable: (providerId) => {
+      const payload = inlinePayloads.get(providerId);
+      return payload !== undefined && payload.length > 0;
+    },
+    resolveAction: (card) => resolveRulePolicyName(card, cardGroupNameById),
+    overrides: conversionOverrides,
+    resolveProviderMode: (bindingId, providerId) => bindingConversions.get(`${bindingId}:${providerId}`),
+  });
+
   return {
     client: 'loon',
     output,
+    ...(manualRuleReferences.length ? { manualRuleReferences } : {}),
     contentType: 'text/plain; charset=utf-8',
     extension: '.conf',
     content,
@@ -1306,6 +1394,17 @@ export function compileLoon(input: CompileTemplateInput): CompiledConfigResult {
       client: 'loon',
       output,
       items,
+      ruleConversions,
+      ...(urlFirst
+        ? {
+            ruleOutputSummary: {
+              profile: 'url-rulesets' as const,
+              bytes: new TextEncoder().encode(content).length,
+              remoteReferences: emittedRemoteKeys.size,
+              expandedRules: expandedProviderRules,
+            },
+          }
+        : {}),
       stats: {
         proxyProviders: 0,
         inlineProxies: 0,

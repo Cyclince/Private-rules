@@ -94,6 +94,7 @@ describe('PI-C2b2 hosted remote rulesets and on-demand GeoSite hosting', () => {
     cardId: string,
     access: 'public' | 'token',
     clients: TemplateClientId[] = ['mihomo'],
+    ruleOutput?: TemplateBody['ruleOutput'],
   ): Promise<void> => {
     const timestamp = nowIso();
     const templateId = `tpl-${key}`;
@@ -109,6 +110,7 @@ describe('PI-C2b2 hosted remote rulesets and on-demand GeoSite hosting', () => {
       output: 'full',
       dns: { mode: 'fake-ip' },
       modules: [],
+      ...(ruleOutput ? { ruleOutput } : {}),
     };
     const repos = createRepositories(env.DB);
     await repos.templates.create({
@@ -182,6 +184,32 @@ describe('PI-C2b2 hosted remote rulesets and on-demand GeoSite hosting', () => {
     const wrongToken = await app.request(`/sub/wrong-token/remote/${tokenHash}/qx`, {}, env);
     expect(wrongToken.status).toBe(404);
     expect(fetchCalls).toBe(tokenAfterFetch);
+  });
+
+  it('hosts only effective sources of an active client variant with the publication access mode', async () => {
+    const original = 'https://provider.example/original.list';
+    const compatible = 'https://provider.example/compatible.list';
+    const cardId = await seedCard('variant', [{ kind: 'remote', url: original, behavior: 'domain', format: 'text' }]);
+    await seedPublication('variant', cardId, 'token', ['quantumult-x'], {
+      profiles: { 'quantumult-x': 'url-rulesets' },
+      urlOverrides: [
+        { cardId, overrides: { matchers: [{ kind: 'remote', url: compatible, behavior: 'domain', format: 'text' }] } },
+      ],
+    });
+    upstream = (url) => {
+      expect(url).toBe(compatible);
+      return new Response('DOMAIN-SUFFIX,variant.example', { status: 200 });
+    };
+    const hash = await hashFor(compatible);
+    expect((await app.request(`/sub/remote/${hash}/qx`, {}, env)).status).toBe(404);
+    expect((await app.request(`/sub/${env.RULE_TOKEN}/remote/${await hashFor(original)}/qx`, {}, env)).status).toBe(
+      404,
+    );
+    expect(fetchCalls).toBe(0);
+    const response = await app.request(`/sub/${env.RULE_TOKEN}/remote/${hash}/qx`, {}, env);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('host-suffix,variant.example');
+    expect(fetchCalls).toBe(1);
   });
 
   it('serves one allowlisted source in every supported client format and honours ETag/304', async () => {
@@ -336,7 +364,7 @@ describe('PI-C2b2 hosted remote rulesets and on-demand GeoSite hosting', () => {
     expect(fetchCalls).toBe(0);
   });
 
-  it('skips an unsupported binary without an outbound request', async () => {
+  it('blocks an enabled unsupported binary source without an outbound request', async () => {
     const cardId = await seedCard('binary', [
       { kind: 'remote', url: 'https://example.com/rules/unknown.mrs', behavior: 'domain', format: 'mrs' },
       localMatcher,
@@ -345,8 +373,9 @@ describe('PI-C2b2 hosted remote rulesets and on-demand GeoSite hosting', () => {
 
     for (const client of localFirstClients) {
       const response = await pull('binary', client);
-      expect(response.status).toBe(200);
-      expect(await response.text()).toContain('later.example.com');
+      expect(response.status).toBe(409);
+      const result = (await response.json()) as { details?: { items?: Array<{ code: string }> } };
+      expect(result.details?.items?.some((item) => item.code === 'UNSUPPORTED_BINARY_RULESET')).toBe(true);
     }
     expect(fetchCalls).toBe(0);
   });

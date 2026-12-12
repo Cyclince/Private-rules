@@ -119,6 +119,16 @@ function collectStaticGraph(roots: Iterable<string>): Set<string> {
   return visited;
 }
 
+/** Explicit page wrappers are required route payloads, even when Router loads them dynamically. */
+function collectRequiredRouteGraph(file: string): Set<string> {
+  const roots = [file];
+  const source = readFileSync(join(ASSETS_DIR, file), 'utf8');
+  for (const match of source.matchAll(/import\(\s*["']\.\/([^"']+\.js)["']\s*\)/g)) {
+    if (/Page-[^/]+\.js$/.test(match[1])) roots.push(match[1]);
+  }
+  return collectStaticGraph(roots);
+}
+
 function formatKb(bytes: number): string {
   return `${(bytes / 1000).toFixed(2)} kB`;
 }
@@ -252,7 +262,7 @@ function main() {
   }
 
   for (const { route, file } of routes) {
-    const graph = collectStaticGraph([file]);
+    const graph = collectRequiredRouteGraph(file);
     const incrementFiles = [...graph].filter((dep) => !shellJs.has(dep)).sort();
     const incrementKb = sumGzipKb(incrementFiles);
     if (route === 'index') dashboardFirstScreenKb = shellGzipKb + incrementKb;
@@ -315,6 +325,28 @@ function main() {
         `Lazy TemplateAdvancedEditor increment ${advKb.toFixed(2)} kB exceeds ${TEMPLATE_EDITOR_JS_BUDGET_KB} kB gzip budget`,
       );
     }
+  }
+
+  // New editing views are measured after the shared workspace, using the existing editor budgets.
+  const workspaceChunk = readdirSync(ASSETS_DIR).find(
+    (name) => name.startsWith('TemplateWorkspacePage-') && name.endsWith('.js'),
+  );
+  const workspaceLoaded = new Set(shellJs);
+  if (workspaceChunk) for (const dep of collectStaticGraph([workspaceChunk])) workspaceLoaded.add(dep);
+  for (const [prefix, budget] of [
+    ['TemplateCodeModePanel', TEMPLATE_PRO_EDITOR_JS_BUDGET_KB],
+    ['TemplateMindMapCanvas', STRUCTURE_DIAGRAM_JS_BUDGET_KB],
+  ] as const) {
+    const chunk = readdirSync(ASSETS_DIR).find((name) => name.startsWith(`${prefix}-`) && name.endsWith('.js'));
+    if (!chunk) continue;
+    const loaded = new Set(workspaceLoaded);
+    if (prefix === 'TemplateMindMapCanvas' && advancedEditorChunk) {
+      for (const dep of collectStaticGraph([advancedEditorChunk])) loaded.add(dep);
+    }
+    const increment = [...collectStaticGraph([chunk])].filter((dep) => !loaded.has(dep));
+    const size = sumGzipKb(increment);
+    console.info(`  [lazy] ${prefix}: ${size.toFixed(2)} kB gzip (budget <= ${budget} kB)`);
+    if (size > budget) violations.push(`${prefix} increment ${size.toFixed(2)} kB exceeds ${budget} kB gzip budget`);
   }
 
   // B4-W9a: measure the lazily loaded two-pane pro editor separately (<= 160 kB gzip).

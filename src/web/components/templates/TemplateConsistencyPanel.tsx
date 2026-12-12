@@ -33,6 +33,7 @@ import { appForTemplateClient } from '../publish/publish-helpers';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { RuleConversionsTable } from './RuleConversionsTable';
 
 type TemplateConsistencyPanelProps = {
   templateId: string;
@@ -695,6 +696,16 @@ export function TemplateConsistencyPanel({
                                     </ul>
                                   )}
                                 </div>
+                              </div>
+
+                              <div className="rounded-[var(--radius-sm)] border border-border bg-surface p-2.5">
+                                <div className="mb-1.5 text-[11px] font-semibold text-text">
+                                  {t('ruleConversions.cardTitle')}
+                                </div>
+                                <RuleConversionsTable
+                                  entries={row.summary.ruleConversions}
+                                  testIdPrefix={`consistency-conversions-${client}`}
+                                />
                               </div>
 
                               <div className="rounded-[var(--radius-sm)] border border-border bg-surface p-2.5">

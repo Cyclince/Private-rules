@@ -1,12 +1,27 @@
+import { selectGeositeInlineNames } from '../remote-rulesets/remote-inline';
+import { selectTemplateRuleOutput } from '../../domain/templates/rule-output';
 import { resolveGeoSources } from '../../builtin/geo-sources';
-import { createRepositories, type NodeBindingRow } from '../../data/repositories';
+import {
+  createRepositories,
+  type CustomNodeBindingRow,
+  type CustomNodeRow,
+  type NodeBindingRow,
+} from '../../data/repositories';
+import {
+  parseNodeSubscription,
+  parsedNodeToInlineProxy,
+  type NodeParseReport,
+  type ParsedNode,
+} from '../../domain/nodes';
 import { id, slugify } from '../../domain/rules/slug';
 import {
   applyOverlay,
   compileTemplate,
   lintTemplate,
+  type CompatibilityItem,
   type CompiledConfigResult,
   type CompiledNodeSlotBinding,
+  type InlineProxyNode,
   type LintReport,
 } from '../../domain/templates';
 import { decryptNodeSecret, encryptNodeSecret, maskSubscriptionUrl } from '../../infrastructure/crypto/node-secrets';
@@ -26,6 +41,8 @@ import type { Env } from '../../types';
 import { loadEffectiveBuiltinModules } from '../builtin-edits';
 import { loadCardLookup } from '../cards';
 import { loadCatalogIndexMap } from '../catalog';
+import { customNodeAad } from '../custom-nodes';
+import { reconcileRuleConversions } from '../../domain/templates/compilers/rule-conversions';
 import {
   mergeGeositeInlineReportItems,
   mergeRemoteInlineReportItems,
@@ -103,6 +120,31 @@ export type MaskedNodeBinding = {
   usage?: NodeBindingUsage;
 };
 
+/**
+ * One slot's custom-node references, mirrored for the admin detail payload.
+ * Only stable node ids plus non-secret metadata (name / protocol / enabled)
+ * leave the server: the raw share link stays encrypted in
+ * `custom_nodes.uri_enc`, so a template body or a binding response can never
+ * carry a node URI.
+ */
+export type PublicationCustomNodeBinding = {
+  publicationId: string;
+  slotId: string;
+  kind: 'custom';
+  count: number;
+  nodeIds: string[];
+  nodes: MaskedCustomNode[];
+};
+
+export type MaskedCustomNode = {
+  nodeId: string;
+  name: string;
+  protocol: string;
+  enabled: boolean;
+  /** Protocol-only placeholder; never the plaintext share link. */
+  maskedUri: string;
+};
+
 export type PublicationDetail = Publication & {
   templateName: string;
   templateSlug: string;
@@ -111,6 +153,8 @@ export type PublicationDetail = Publication & {
   effectiveOutput: OutputProfile;
   slots: TemplateBody['slots'];
   bindings: MaskedNodeBinding[];
+  /** Custom-node references per slot (`kind: 'custom'`), never a share link. */
+  customBindings: PublicationCustomNodeBinding[];
   sessionSecretConfigured: boolean;
 };
 
@@ -151,6 +195,17 @@ export type UpdatePublicationInput = {
   access?: PublicationAccess;
   output?: OutputProfile | null;
   experimentalFullConfig?: boolean;
+};
+
+/**
+ * Plaintext result of `revealNodeSlotBinding`. Returned only by the dedicated
+ * reveal endpoint (admin cookie session); never part of list/detail payloads.
+ */
+export type RevealedNodeBinding = {
+  publicationId: string;
+  slotId: string;
+  subscriptionUrl: string;
+  userAgent?: string;
 };
 
 export type UpsertNodeBindingInput = {
@@ -194,6 +249,10 @@ export type ResolvedPublicationDelivery =
       output: OutputProfile;
       client: TemplateClientId;
       bindingRows: NodeBindingRow[];
+      /** Custom-node references of every slot (airport and custom never mix in one slot). */
+      customBindingRows: CustomNodeBindingRow[];
+      /** Referenced custom nodes that still exist in the library (disabled rows included, missing rows omitted). */
+      customNodes: CustomNodeRow[];
       cacheIdentity: PublicationCacheIdentity;
       /** Pre-resolved encrypted node snapshots for B-class deliveries. */
       resolvedSnapshots?: Map<string, ResolvedSlotNodesResult>;
@@ -373,19 +432,202 @@ export async function loadResolvedBodyForPublication(
   };
 }
 
+/** Loads the referenced custom nodes and keeps only the ones still in the library. */
+async function loadCustomNodeRows(
+  findById: (nodeId: string) => Promise<CustomNodeRow | null>,
+  nodeIds: readonly string[],
+): Promise<CustomNodeRow[]> {
+  const unique = [...new Set(nodeIds)];
+  if (unique.length === 0) return [];
+  const rows = await Promise.all(unique.map((nodeId) => findById(nodeId)));
+  return rows.filter((row): row is CustomNodeRow => Boolean(row));
+}
+
+/**
+ * Groups slot references into the admin-facing shape. Ordering is the persisted
+ * `position`, i.e. exactly the order the compiler emits the nodes in.
+ */
+function groupCustomNodeBindings(
+  publicationId: string,
+  rows: readonly CustomNodeBindingRow[],
+  nodeById: ReadonlyMap<string, CustomNodeRow>,
+): PublicationCustomNodeBinding[] {
+  const slotOrder: string[] = [];
+  const bySlot = new Map<string, CustomNodeBindingRow[]>();
+  for (const row of rows) {
+    const bucket = bySlot.get(row.slotId);
+    if (bucket) {
+      bucket.push(row);
+    } else {
+      bySlot.set(row.slotId, [row]);
+      slotOrder.push(row.slotId);
+    }
+  }
+  return slotOrder.map((slotId) => {
+    const ordered = [...(bySlot.get(slotId) ?? [])].sort((a, b) => a.position - b.position);
+    const nodeIds = ordered.map((row) => row.nodeId);
+    const nodes: MaskedCustomNode[] = [];
+    for (const nodeId of nodeIds) {
+      const node = nodeById.get(nodeId);
+      if (!node) continue;
+      nodes.push({
+        nodeId: node.id,
+        name: node.name,
+        protocol: node.protocol,
+        enabled: node.enabled === 1,
+        maskedUri: `${node.protocol}://***`,
+      });
+    }
+    return {
+      publicationId,
+      slotId,
+      kind: 'custom' as const,
+      count: nodeIds.length,
+      nodeIds,
+      nodes,
+    };
+  });
+}
+
+/** Hard upper bound of custom nodes bound to one slot (mirrors the write API). */
+export const MAX_CUSTOM_NODES_PER_SLOT = 100;
+
+type ResolvedCustomSlotNodes = {
+  slotId: string;
+  nodes: ParsedNode[];
+  items: CompatibilityItem[];
+};
+
+/**
+ * Parser-derived report for a custom-node slot. Custom nodes are parsed once at
+ * bind time, so there is nothing skipped here: the numbers describe exactly the
+ * nodes that made it into the compiled output.
+ */
+function customNodeParseReport(nodes: readonly ParsedNode[]): NodeParseReport {
+  const protocolCounts: Partial<Record<ParsedNode['type'], number>> = {};
+  for (const node of nodes) {
+    protocolCounts[node.type] = (protocolCounts[node.type] ?? 0) + 1;
+  }
+  return {
+    format: 'uri-list',
+    totalEntries: nodes.length,
+    parsedCount: nodes.length,
+    skippedCount: 0,
+    truncated: false,
+    truncatedCount: 0,
+    protocolCounts,
+    unsupportedProtocols: {},
+    malformedCount: 0,
+    skipped: [],
+  };
+}
+
+/**
+ * Decrypts and parses the custom nodes bound to each slot.
+ *
+ * The plaintext share link never leaves this function: nothing returned here
+ * (or stored in a report item) can carry a node URI. A referenced node that was
+ * deleted, disabled, or can no longer be decrypted is skipped with an explicit
+ * diagnostic — a custom slot never falls back to the airport subscription of
+ * another slot.
+ */
+async function resolveCustomSlotNodes(
+  env: Env,
+  rows: readonly CustomNodeBindingRow[],
+  nodeById: ReadonlyMap<string, CustomNodeRow>,
+  slotNameById: ReadonlyMap<string, string>,
+): Promise<Map<string, ResolvedCustomSlotNodes>> {
+  const result = new Map<string, ResolvedCustomSlotNodes>();
+  if (rows.length === 0) return result;
+
+  const secret = await resolveSessionSecret(env);
+
+  const slotOrder: string[] = [];
+  const bySlot = new Map<string, CustomNodeBindingRow[]>();
+  for (const row of rows) {
+    const bucket = bySlot.get(row.slotId);
+    if (bucket) {
+      bucket.push(row);
+    } else {
+      bySlot.set(row.slotId, [row]);
+      slotOrder.push(row.slotId);
+    }
+  }
+
+  for (const slotId of slotOrder) {
+    const slotName = slotNameById.get(slotId) ?? slotId;
+    const entry: ResolvedCustomSlotNodes = { slotId, nodes: [], items: [] };
+    result.set(slotId, entry);
+
+    const ordered = [...(bySlot.get(slotId) ?? [])].sort((a, b) => a.position - b.position);
+    for (const row of ordered) {
+      const node = nodeById.get(row.nodeId);
+      if (!node) {
+        entry.items.push({
+          code: 'SKIPPED_UNSUPPORTED_NODES',
+          severity: 'error',
+          message: `节点槽位「${slotName}」引用的自定义节点 ${row.nodeId} 已不存在，已跳过该节点（不会回退到机场订阅）。`,
+          location: { slotId },
+        });
+        continue;
+      }
+      if (node.enabled !== 1) {
+        entry.items.push({
+          code: 'SKIPPED_UNSUPPORTED_NODES',
+          severity: 'warning',
+          message: `自定义节点「${node.name}」已禁用，节点槽位「${slotName}」编译时跳过该节点（不会回退到机场订阅）。`,
+          location: { slotId },
+        });
+        continue;
+      }
+
+      let parsedNode: ParsedNode | undefined;
+      try {
+        const plaintext = await decryptNodeSecret(node.uriEnc, secret, customNodeAad(node.id));
+        const parsed = parseNodeSubscription(plaintext);
+        parsedNode = parsed.nodes.length === 1 ? parsed.nodes[0] : undefined;
+      } catch {
+        parsedNode = undefined;
+      }
+      if (!parsedNode) {
+        entry.items.push({
+          code: 'SKIPPED_UNSUPPORTED_NODES',
+          severity: 'error',
+          message: `自定义节点「${node.name}」无法解密或解析，节点槽位「${slotName}」编译时跳过该节点。`,
+          location: { slotId },
+        });
+        continue;
+      }
+      entry.nodes.push({ ...parsedNode, name: node.name });
+    }
+  }
+
+  return result;
+}
+
 async function buildPublicationDetail(
   env: Env,
   publication: Publication,
   template: TemplateRecord,
 ): Promise<PublicationDetail> {
   const repos = createRepositories(env.DB);
-  const [{ version, resolvedBody }, bindingRows, usageRows] = await Promise.all([
+  const [{ version, resolvedBody }, bindingRows, usageRows, customBindingRows] = await Promise.all([
     loadResolvedBodyForPublication(env, template, publication),
     repos.nodeBindings.listByPublication(publication.id),
     repos.subscriptionUsage.listByPublication(publication.id),
+    repos.customNodeBindings.listByPublication(publication.id),
   ]);
   const usageBySlot = new Map(usageRows.map((row) => [row.slotId, row]));
   const bindings = await Promise.all(bindingRows.map((row) => maskBindingRow(env, row, usageBySlot.get(row.slotId))));
+  const customNodes = await loadCustomNodeRows(
+    (nodeId) => repos.customNodes.findById(nodeId),
+    customBindingRows.map((row) => row.nodeId),
+  );
+  const customBindings = groupCustomNodeBindings(
+    publication.id,
+    customBindingRows,
+    new Map(customNodes.map((node) => [node.id, node])),
+  );
   const sessionSecretConfigured = true;
 
   return {
@@ -397,6 +639,7 @@ async function buildPublicationDetail(
     effectiveOutput: publication.output ?? resolvedBody.output,
     slots: resolvedBody.slots,
     bindings,
+    customBindings,
     sessionSecretConfigured,
   };
 }
@@ -620,11 +863,20 @@ export async function updatePublication(
   const nextClients = patch.clients ? [...new Set(patch.clients)] : existing.clients;
   const nextAccess = patch.access ?? existing.access;
   if (nextAccess === 'public') {
-    const existingBindings = await repos.nodeBindings.listByPublication(existing.id);
+    const [existingBindings, existingCustomBindings] = await Promise.all([
+      repos.nodeBindings.listByPublication(existing.id),
+      repos.customNodeBindings.listByPublication(existing.id),
+    ]);
     if (existingBindings.length > 0) {
       throw new AppError(
         'VALIDATION_FAILED',
         '该发布已绑定节点订阅地址，为避免订阅地址明文泄露，访问方式只能为 token 或 disabled；如需公开访问请先移除所有节点绑定。',
+      );
+    }
+    if (existingCustomBindings.length > 0) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        '该发布已绑定自定义节点，为避免节点服务器信息泄露，访问方式只能为 token 或 disabled；如需公开访问请先移除所有自定义节点绑定。',
       );
     }
   }
@@ -743,6 +995,131 @@ export async function upsertNodeSlotBinding(
   };
 }
 
+/** Input of the custom-node binding write (ids only — never a share link). */
+export type BindCustomNodesInput = {
+  nodeIds: string[];
+};
+
+export type CustomNodeSlotBindingResult = {
+  publicationId: string;
+  publicationSlug: string;
+  slotId: string;
+  binding: PublicationCustomNodeBinding;
+};
+
+/** Trims, drops empties and de-duplicates submitted node ids, keeping the first occurrence order. */
+function dedupeCustomNodeIds(raw: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of raw) {
+    const nodeId = value.trim();
+    if (!nodeId) {
+      throw new AppError('VALIDATION_FAILED', '自定义节点 ID 不能为空。');
+    }
+    if (seen.has(nodeId)) continue;
+    seen.add(nodeId);
+    result.push(nodeId);
+  }
+  return result;
+}
+
+/**
+ * Binds 1–100 (de-duplicated) custom nodes to one fixed template slot.
+ *
+ * Only stable node ids are persisted: the raw share link stays encrypted in
+ * `custom_nodes.uri_enc`, so neither the template body nor the response can carry
+ * a node URI. The write owns the slot — the airport binding, node snapshot and
+ * traffic cache of the same slot are cleared in the same batch.
+ */
+export async function bindCustomNodesToSlot(
+  env: Env,
+  publicationId: string,
+  slotId: string,
+  input: BindCustomNodesInput,
+): Promise<CustomNodeSlotBindingResult> {
+  const repos = createRepositories(env.DB);
+  const publication = await repos.publications.findById(publicationId);
+  if (!publication) throw new AppError('PUBLICATION_NOT_FOUND', '发布配置不存在。');
+
+  const nodeIds = dedupeCustomNodeIds(input.nodeIds);
+  if (nodeIds.length === 0) {
+    throw new AppError('VALIDATION_FAILED', '请至少选择一个自定义节点。');
+  }
+  if (nodeIds.length > MAX_CUSTOM_NODES_PER_SLOT) {
+    throw new AppError('VALIDATION_FAILED', `单个节点槽位最多绑定 ${MAX_CUSTOM_NODES_PER_SLOT} 个自定义节点。`);
+  }
+
+  if (publication.access === 'public') {
+    throw new AppError(
+      'VALIDATION_FAILED',
+      '公开访问（public）的发布禁止绑定自定义节点，以免配置文件泄露节点服务器信息；请先将访问方式切换为 token 或 disabled。',
+    );
+  }
+
+  const template = await repos.templates.findById(publication.templateId);
+  if (!template) throw new AppError('TEMPLATE_NOT_FOUND', '关联模板不存在。');
+
+  const { resolvedBody } = await loadResolvedBodyForPublication(env, template, publication);
+  if (!resolvedBody.slots.some((slot) => slot.id === slotId)) {
+    throw new AppError('VALIDATION_FAILED', `模板中不存在节点槽位 ${slotId}。`);
+  }
+
+  const nodeRows = await Promise.all(nodeIds.map((nodeId) => repos.customNodes.findById(nodeId)));
+  const nodeById = new Map<string, CustomNodeRow>();
+  for (const [index, row] of nodeRows.entries()) {
+    const nodeId = nodeIds[index];
+    if (!row) {
+      throw new AppError('VALIDATION_FAILED', `自定义节点 ${nodeId} 不存在。`);
+    }
+    if (row.enabled !== 1) {
+      throw new AppError('VALIDATION_FAILED', `自定义节点「${row.name}」已禁用，无法绑定到发布。`);
+    }
+    nodeById.set(row.id, row);
+  }
+
+  await repos.customNodeBindings.replaceSlot({ publicationId: publication.id, slotId, nodeIds }, now());
+
+  publicationLogger.info('bound custom nodes to node slot', {
+    publicationId: publication.id,
+    slotId,
+    nodeCount: nodeIds.length,
+  });
+
+  const savedRows = await repos.customNodeBindings.listByPublication(publication.id);
+  const binding = groupCustomNodeBindings(publication.id, savedRows, nodeById).find((entry) => entry.slotId === slotId);
+  if (!binding) throw new AppError('INTERNAL', '保存自定义节点绑定失败。');
+
+  return {
+    publicationId: publication.id,
+    publicationSlug: publication.slug,
+    slotId,
+    binding,
+  };
+}
+
+/** Removes every custom-node reference of one slot (and its stale snapshot/caches). */
+export async function clearCustomNodesForSlot(
+  env: Env,
+  publicationId: string,
+  slotId: string,
+): Promise<{ publicationId: string; publicationSlug: string; slotId: string }> {
+  const repos = createRepositories(env.DB);
+  const publication = await repos.publications.findById(publicationId);
+  if (!publication) throw new AppError('PUBLICATION_NOT_FOUND', '发布配置不存在。');
+
+  await repos.customNodeBindings.deleteBySlot(publication.id, slotId, now());
+  publicationLogger.info('cleared custom node slot binding', {
+    publicationId: publication.id,
+    slotId,
+  });
+
+  return {
+    publicationId: publication.id,
+    publicationSlug: publication.slug,
+    slotId,
+  };
+}
+
 export async function deleteNodeSlotBinding(
   env: Env,
   publicationId: string,
@@ -762,6 +1139,68 @@ export async function deleteNodeSlotBinding(
     publicationId: publication.id,
     publicationSlug: publication.slug,
     slotId,
+  };
+}
+
+/**
+ * Reveals the plaintext subscription URL of one existing node binding.
+ *
+ * Deliberately a separate, opt-in entry point: every list / detail response keeps
+ * returning only `maskedUrl`, and plaintext never enters logs, audits, or backups.
+ * The ciphertext is decrypted with the same HKDF/AES-256-GCM path and the same
+ * `bindingAad(publicationId, slotId)` AAD as the write side, so a row written under
+ * a different AAD or a rotated `SESSION_SECRET` fails closed: the caller receives
+ * the same sanitized "rebind required" outcome as `needsRebind`, never ciphertext,
+ * key material, or the AAD itself.
+ */
+export async function revealNodeSlotBinding(
+  env: Env,
+  publicationId: string,
+  slotId: string,
+): Promise<RevealedNodeBinding> {
+  const repos = createRepositories(env.DB);
+  const publication = await repos.publications.findById(publicationId);
+  if (!publication) throw new AppError('PUBLICATION_NOT_FOUND', '发布配置不存在。');
+
+  const template = await repos.templates.findById(publication.templateId);
+  if (!template) throw new AppError('TEMPLATE_NOT_FOUND', '关联模板不存在。');
+
+  const { resolvedBody } = await loadResolvedBodyForPublication(env, template, publication);
+  if (!resolvedBody.slots.some((slot) => slot.id === slotId)) {
+    throw new AppError('VALIDATION_FAILED', `模板中不存在节点槽位 ${slotId}。`);
+  }
+
+  const row = await repos.nodeBindings.findBySlot(publication.id, slotId);
+  if (!row) throw new AppError('NOT_FOUND', `节点槽位 ${slotId} 尚未绑定订阅地址。`);
+
+  const secret = await resolveSessionSecret(env);
+  let plaintext: string;
+  try {
+    plaintext = await decryptNodeSecret(row.subscriptionUrlEnc, secret, bindingAad(publication.id, slotId));
+  } catch {
+    publicationLogger.warn('failed to reveal encrypted node slot binding', {
+      publicationId: publication.id,
+      slotId,
+      needsRebind: true,
+    });
+    throw new AppError('VALIDATION_FAILED', '该订阅地址无法解密（可能更换过 SESSION_SECRET），请重新绑定。', {
+      needsRebind: true,
+    });
+  }
+
+  // The plaintext URL is a credential: log only its mask, never the value.
+  publicationLogger.info('revealed encrypted node slot binding', {
+    publicationId: publication.id,
+    slotId,
+    maskedHost: maskSubscriptionUrl(plaintext),
+    hasUserAgent: Boolean(row.userAgent),
+  });
+
+  return {
+    publicationId: publication.id,
+    slotId,
+    subscriptionUrl: plaintext,
+    ...(row.userAgent ? { userAgent: row.userAgent } : {}),
   };
 }
 
@@ -808,23 +1247,37 @@ export async function resolvePublicationDelivery(
     return { status: 'not_found', message: '关联模板不存在。' };
   }
 
-  const [{ version: templateVersion, generatedAt, resolvedBody }, bindingRows, customCardTimestamps] =
-    await Promise.all([
-      loadResolvedBodyForPublication(env, template, publication),
-      repos.nodeBindings.listByPublication(publication.id),
-      repos.cards.listUpdatedTimestamps(),
-    ]);
+  const [
+    { version: templateVersion, generatedAt, resolvedBody },
+    bindingRows,
+    customBindingRows,
+    customCardTimestamps,
+  ] = await Promise.all([
+    loadResolvedBodyForPublication(env, template, publication),
+    repos.nodeBindings.listByPublication(publication.id),
+    repos.customNodeBindings.listByPublication(publication.id),
+    repos.cards.listUpdatedTimestamps(),
+  ]);
   const cards = await loadCardLookup(env, resolvedBody);
 
-  // Defense-in-depth: never serve a public publication that has node bindings (design §14).
-  if (params.access === 'public' && bindingRows.length > 0) {
+  // Defense-in-depth: never serve a public publication that carries node references of any
+  // kind — an airport subscription URL or a custom node share link would leak (design §14).
+  if (params.access === 'public' && (bindingRows.length > 0 || customBindingRows.length > 0)) {
     publicationLogger.warn('blocked public publication delivery with node bindings', {
       publicationId: publication.id,
       slug: publication.slug,
       bindingCount: bindingRows.length,
+      customBindingCount: customBindingRows.length,
     });
     return { status: 'not_found', message: '发布订阅不存在或未启用。' };
   }
+
+  // Referenced custom nodes are loaded here so their metadata participates in the cache
+  // fingerprint (a library edit or disable must invalidate the publication cache).
+  const customNodes = await loadCustomNodeRows(
+    (nodeId) => repos.customNodes.findById(nodeId),
+    customBindingRows.map((row) => row.nodeId),
+  );
 
   const output: OutputProfile = publication.output ?? resolvedBody.output;
 
@@ -841,7 +1294,8 @@ export async function resolvePublicationDelivery(
     loadCatalogIndexMap(env),
     loadEffectiveBuiltinModules(env),
   ]);
-  const referencedSources = collectReferencedSources(resolvedBody, cards, catalogIndex, {
+  const ruleOutputBody = selectTemplateRuleOutput(resolvedBody, client).body;
+  const referencedSources = collectReferencedSources(ruleOutputBody, cards, catalogIndex, {
     client,
     moduleRegistry: effectiveModules,
   });
@@ -885,6 +1339,16 @@ export async function resolvePublicationDelivery(
     .filter((ref) => ref.enabled && cardStampMap.has(ref.cardId))
     .map((ref) => `${ref.cardId}:${cardStampMap.get(ref.cardId)}`);
 
+  // Custom node references: slot + position (output order) + library metadata. A URI is never
+  // part of the fingerprint material, only the stable node id and its cache-relevant stamps.
+  const customNodeById = new Map(customNodes.map((node) => [node.id, node]));
+  const customNodeStampParts = customBindingRows.map((row) => {
+    const node = customNodeById.get(row.nodeId);
+    return node
+      ? `cnode:${row.slotId}:${row.position}:${node.id}:${node.enabled}:${node.updatedAt}`
+      : `cnode:${row.slotId}:${row.position}:${row.nodeId}:missing`;
+  });
+
   const builtinEditStamps = allBuiltinEdits.map((e) => `${e.kind}:${e.key}:${e.updatedAt}`);
   const depsMaterial = [
     params.baseUrl,
@@ -897,6 +1361,7 @@ export async function resolvePublicationDelivery(
     ...usedCardStamps,
     ...rulesetStampParts,
     ...sourceStampParts,
+    ...customNodeStampParts,
   ].join('|');
   const depsVersion = await sha256Short(depsMaterial);
   const tokenHash = params.access === 'token' && params.token ? await sha256Short(params.token) : 'public';
@@ -930,6 +1395,8 @@ export async function resolvePublicationDelivery(
     output,
     client,
     bindingRows,
+    customBindingRows,
+    customNodes,
     ...(resolvedSnapshots ? { resolvedSnapshots } : {}),
     ...(staleSlotIds ? { staleSlotIds } : {}),
     ...(params.access === 'token' && params.token ? { token: params.token } : {}),
@@ -962,6 +1429,7 @@ export async function compilePublicationDelivery(
   delivery: Extract<ResolvedPublicationDelivery, { status: 'ready' }>,
   baseUrl: string,
   nodeResolveOptions?: ResolveSlotNodesOptions,
+  includeManualRuleReferences = false,
 ): Promise<CompiledConfigResult> {
   const slotBindings = new Map<string, CompiledNodeSlotBinding>();
 
@@ -1000,14 +1468,71 @@ export async function compilePublicationDelivery(
     }
   }
 
+  // Custom node slots. The repository keeps a slot single-kind, so the loop above never produced a
+  // binding for these slot ids. A-class clients serialize the decrypted nodes as inline proxies,
+  // B-class reuses the parsed-node snapshot delivery, C-class has no usable node serializer yet and
+  // must therefore report an explicit diagnostic instead of an empty (but "successful") slot.
+  const customItems: CompatibilityItem[] = [];
+  const customSlotNameById = new Map(delivery.resolvedBody.slots.map((slot) => [slot.id, slot.name]));
+  const customSlots = await resolveCustomSlotNodes(
+    env,
+    delivery.customBindingRows,
+    new Map(delivery.customNodes.map((node) => [node.id, node])),
+    customSlotNameById,
+  );
+  if (customSlots.size > 0) {
+    const nodeAccess = TEMPLATE_CLIENTS[delivery.client].nodeAccess;
+    for (const [slotId, entry] of customSlots) {
+      const slotName = customSlotNameById.get(slotId) ?? slotId;
+      customItems.push(...entry.items);
+      if (entry.nodes.length === 0) continue;
+
+      if (nodeAccess === 'B') {
+        slotBindings.set(slotId, {
+          kind: 'snapshot',
+          nodes: entry.nodes,
+          report: customNodeParseReport(entry.nodes),
+        });
+        continue;
+      }
+
+      if (nodeAccess === 'A') {
+        const proxies: InlineProxyNode[] = [];
+        for (const node of entry.nodes) {
+          const conversion = parsedNodeToInlineProxy(node, node.name);
+          if (conversion.ok) {
+            proxies.push(conversion.proxy as InlineProxyNode);
+          } else {
+            customItems.push({
+              code: 'UNSUPPORTED_CLIENT_FEATURE',
+              severity: 'error',
+              message: conversion.reason,
+              location: { slotId },
+            });
+          }
+        }
+        if (proxies.length > 0) slotBindings.set(slotId, { kind: 'inline', proxies });
+        continue;
+      }
+
+      customItems.push({
+        code: 'UNSUPPORTED_CLIENT_FEATURE',
+        severity: 'error',
+        message: `客户端 ${TEMPLATE_CLIENTS[delivery.client].label} 暂不支持输出自定义节点（节点槽位「${slotName}」），本次未生成该槽位的任何节点配置；请改用 mihomo、Stash、Surge 或 sing-box 输出。`,
+        location: { slotId },
+      });
+    }
+  }
+
+  const selected = selectTemplateRuleOutput(delivery.resolvedBody, delivery.client);
   const [cards, catalogIndex, iconPack, settings, { modules: effectiveModules }] = await Promise.all([
-    loadCardLookup(env, delivery.resolvedBody),
+    loadCardLookup(env, selected.body),
     loadCatalogIndexMap(env),
     loadCachedIconPackEntries(env),
     createRepositories(env.DB).settings.getAll(),
     loadEffectiveBuiltinModules(env),
   ]);
-  const rulesetCtx = await loadTemplateRulesetContext(env, delivery.resolvedBody, cards, {
+  const rulesetCtx = await loadTemplateRulesetContext(env, selected.body, cards, {
     access: delivery.cacheIdentity.access,
     catalogIndex,
     client: delivery.client,
@@ -1017,13 +1542,24 @@ export async function compilePublicationDelivery(
   // "规则" page sync to produce the inline GeoSite body for local-first clients.
   const geositeDiagnostics = await prepareGeositeInlineRules(env, rulesetCtx, {
     client: delivery.client,
+    ...(selected.profile === 'url-rulesets'
+      ? {
+          requiredNames: selectGeositeInlineNames({
+            body: selected.body,
+            client: delivery.client,
+            cards,
+            catalogIndex,
+            moduleRegistry: effectiveModules,
+          }),
+        }
+      : {}),
     githubMirrorUrl: settings.githubMirrorUrl || '',
   });
   // A publication must never depend on a manual "规则" page sync to inline a remote ruleset that the
   // planner ordered before the local rules (Loon / Quantumult X local-first priority).
   const remoteDiagnostics = await prepareRemoteInlineRules(env, rulesetCtx, {
     client: delivery.client,
-    body: delivery.resolvedBody,
+    body: selected.body,
     cards,
     catalogIndex,
     rulesetBehaviors: rulesetCtx.rulesetBehaviors,
@@ -1036,7 +1572,8 @@ export async function compilePublicationDelivery(
   });
 
   const compiled = compileTemplate(delivery.client, {
-    body: delivery.resolvedBody,
+    body: selected.body,
+    includeManualRuleReferences,
     cards,
     templateName: delivery.template.name,
     generatedAt: delivery.generatedAt ?? delivery.template.updatedAt,
@@ -1053,7 +1590,10 @@ export async function compilePublicationDelivery(
     experimentalFullConfig: delivery.publication.experimentalFullConfig,
     moduleRegistry: effectiveModules,
   });
+  compiled.report.items.push(...selected.items);
+  if (customItems.length > 0) compiled.report.items.push(...customItems);
   mergeGeositeInlineReportItems(compiled.report.items, geositeDiagnostics);
   mergeRemoteInlineReportItems(compiled.report.items, remoteDiagnostics);
+  reconcileRuleConversions(compiled.report);
   return compiled;
 }

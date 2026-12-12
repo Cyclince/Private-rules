@@ -1,5 +1,12 @@
 import type { TemplateModificationItem } from '../../../application/templates/community';
-import type { RebaseDiff } from '../../../domain/templates';
+import type {
+  AppCard,
+  CardIdentityConflict,
+  CardIdentityResolution,
+  ConflictResolution,
+  OverlayConflict,
+  RebaseDiff,
+} from '../../../domain/templates';
 import { ERROR_CODES, type ErrorCode } from '../../../shared/errors';
 import type { TemplateOverlay, TemplateOverlayOp } from '../../../shared/schemas/template';
 import type { MessageKey } from '../../i18n';
@@ -129,6 +136,8 @@ export function extractOverlayOpTargetId(op: TemplateOverlayOp): string {
       return 'combineMode';
     case 'setFinal':
       return 'final';
+    case 'setRuleOutput':
+      return 'ruleOutput';
     case 'setLegacyGeodata':
       return 'legacyGeodata';
     case 'setOutput':
@@ -236,6 +245,7 @@ const KNOWN_MODIFICATION_KEYS = new Set<string>([
   'modifications.combineModeSet',
   'modifications.finalSet',
   'modifications.legacyGeodataSet',
+  'modifications.ruleOutputSet',
   'modifications.outputSet',
   'modifications.dnsSet',
   'modifications.generalSet',
@@ -348,4 +358,301 @@ export function summarizeRebaseDiff(diff: RebaseDiff): RebaseDiffSummary {
     settingChanges,
     totalChanges,
   };
+}
+
+export const IDENTITY_NEW_GROUP_SENTINEL = '__NEW_GROUP__';
+
+/** Map from `importedCardId` -> `targetCardId` (`null` = keep as new group, `undefined` = undecided). */
+export type IdentitySelectionState = Record<string, string | null | undefined>;
+
+export type IdentityResolutionValidation = {
+  requiredImportedIds: string[];
+  missingImportedIds: string[];
+  duplicateTargetIds: string[];
+  isComplete: boolean;
+  resolutions: CardIdentityResolution[];
+};
+
+/**
+ * Validates explicit user decisions for C4 `identityConflicts`.
+ * Never auto-preselects or infers targets; rejects missing decisions, non-candidate targets,
+ * and duplicate non-null targets. Handles legacy/undefined `identityConflicts` gracefully.
+ */
+export function validateIdentitySelections(
+  identityConflicts: readonly CardIdentityConflict[] | undefined,
+  selections: IdentitySelectionState,
+): IdentityResolutionValidation {
+  if (!identityConflicts || identityConflicts.length === 0) {
+    return {
+      requiredImportedIds: [],
+      missingImportedIds: [],
+      duplicateTargetIds: [],
+      isComplete: true,
+      resolutions: [],
+    };
+  }
+
+  const requiredImportedIds: string[] = [];
+  const seenImported = new Set<string>();
+  const candidateSetsByImported = new Map<string, Set<string>>();
+
+  for (const conflict of identityConflicts) {
+    for (const importedId of conflict.importedCardIds) {
+      if (!seenImported.has(importedId)) {
+        seenImported.add(importedId);
+        requiredImportedIds.push(importedId);
+      }
+      let candidateSet = candidateSetsByImported.get(importedId);
+      if (!candidateSet) {
+        candidateSet = new Set<string>();
+        candidateSetsByImported.set(importedId, candidateSet);
+      }
+      for (const candidateId of conflict.candidateCardIds) {
+        candidateSet.add(candidateId);
+      }
+    }
+  }
+
+  const missingImportedIds: string[] = [];
+  const resolutions: CardIdentityResolution[] = [];
+  const targetCounts = new Map<string, number>();
+
+  for (const importedId of requiredImportedIds) {
+    const choice = selections[importedId];
+    if (choice === undefined) {
+      missingImportedIds.push(importedId);
+      continue;
+    }
+    if (choice === null) {
+      resolutions.push({ importedCardId: importedId, targetCardId: null });
+      continue;
+    }
+    const allowedCandidates = candidateSetsByImported.get(importedId);
+    if (!allowedCandidates || !allowedCandidates.has(choice)) {
+      missingImportedIds.push(importedId);
+      continue;
+    }
+    targetCounts.set(choice, (targetCounts.get(choice) ?? 0) + 1);
+    resolutions.push({ importedCardId: importedId, targetCardId: choice });
+  }
+
+  const duplicateTargetIds: string[] = [];
+  for (const [targetId, count] of targetCounts) {
+    if (count > 1) {
+      duplicateTargetIds.push(targetId);
+    }
+  }
+
+  return {
+    requiredImportedIds,
+    missingImportedIds,
+    duplicateTargetIds,
+    isComplete: missingImportedIds.length === 0 && duplicateTargetIds.length === 0,
+    resolutions,
+  };
+}
+
+/**
+ * Builds the `POST /api/templates/:id/sync-upstream` request body, preserving the
+ * check-time `expectedUpdatedAt` and attaching `identityResolutions` / `resolutions`
+ * only when the corresponding conflicts exist and the user made explicit decisions.
+ */
+export function buildSyncUpstreamPayload(input: {
+  expectedUpdatedAt?: string | null;
+  identityConflicts?: readonly CardIdentityConflict[];
+  identitySelections: IdentitySelectionState;
+  conflicts?: readonly OverlayConflict[];
+  overlaySelections?: OverlaySelectionState;
+}): {
+  expectedUpdatedAt?: string;
+  identityResolutions?: CardIdentityResolution[];
+  resolutions?: ConflictResolution[];
+} {
+  const payload: {
+    expectedUpdatedAt?: string;
+    identityResolutions?: CardIdentityResolution[];
+    resolutions?: ConflictResolution[];
+  } = {};
+
+  const trimmedUpdatedAt = input.expectedUpdatedAt?.trim();
+  if (trimmedUpdatedAt) {
+    payload.expectedUpdatedAt = trimmedUpdatedAt;
+  }
+
+  const mappedTargetIds = getIdentityMappedTargetIds(input.identityConflicts, input.identitySelections);
+
+  if (input.identityConflicts && input.identityConflicts.length > 0) {
+    const validation = validateIdentitySelections(input.identityConflicts, input.identitySelections);
+    if (validation.resolutions.length > 0) {
+      payload.identityResolutions = validation.resolutions;
+    }
+  }
+
+  if (input.conflicts && input.conflicts.length > 0 && input.overlaySelections) {
+    const overlayValidation = validateOverlayResolutions(input.conflicts, input.overlaySelections, mappedTargetIds);
+    if (overlayValidation.resolutions.length > 0) {
+      payload.resolutions = overlayValidation.resolutions;
+    }
+  }
+
+  return payload;
+}
+
+export type OverlaySelectionState = Record<number, 'keep' | 'drop' | undefined>;
+
+export type OverlayResolutionValidation = {
+  missingOpIndices: number[];
+  isComplete: boolean;
+  resolutions: ConflictResolution[];
+};
+
+export type AvailableOverlayActions = {
+  canKeep: boolean;
+  /** True when `keep` is unlocked because an identity decision maps a new group back to `conflict.targetId`. */
+  keepViaIdentityMap: boolean;
+  canDrop: boolean;
+  hasRetargetOnly: boolean;
+};
+
+/**
+ * Returns the set of stored card IDs that the user's current `identitySelections`
+ * explicitly map a newly imported group back onto.
+ */
+export function getIdentityMappedTargetIds(
+  identityConflicts: readonly CardIdentityConflict[] | undefined,
+  identitySelections: IdentitySelectionState,
+): Set<string> {
+  const mapped = new Set<string>();
+  if (!identityConflicts || identityConflicts.length === 0) return mapped;
+  const validation = validateIdentitySelections(identityConflicts, identitySelections);
+  for (const res of validation.resolutions) {
+    if (res.targetCardId) {
+      mapped.add(res.targetCardId);
+    }
+  }
+  return mapped;
+}
+
+/**
+ * Computes which explicit actions (`keep` / `drop`) are valid for a single overlay conflict.
+ * A `TARGET_MISSING` conflict normally only suggests `drop`, but if the user's identity
+ * decision explicitly maps an imported group back to `conflict.targetId`, backend remap
+ * turns it into `UPSTREAM_MODIFIED` (or resolves it) and accepts an explicit `keep`.
+ */
+export function getAvailableOverlayActions(
+  conflict: OverlayConflict,
+  mappedTargetIds: ReadonlySet<string>,
+): AvailableOverlayActions {
+  const suggestedKeep = conflict.suggestedActions.includes('keep');
+  const keepViaIdentityMap =
+    !suggestedKeep && conflict.reason === 'TARGET_MISSING' && mappedTargetIds.has(conflict.targetId);
+  const canKeep = suggestedKeep || keepViaIdentityMap;
+  const canDrop = conflict.suggestedActions.includes('drop');
+  const hasRetargetOnly = !canKeep && !canDrop && conflict.suggestedActions.includes('retarget');
+  return { canKeep, keepViaIdentityMap, canDrop, hasRetargetOnly };
+}
+
+/**
+ * Validates explicit user decisions for `OverlayConflict` items.
+ * Never auto-preselects; rejects missing decisions and invalid `keep` selections
+ * (e.g. when an identity mapping to `conflict.targetId` was later removed).
+ */
+export function validateOverlayResolutions(
+  conflicts: readonly OverlayConflict[] | undefined,
+  overlaySelections: OverlaySelectionState,
+  mappedTargetIds: ReadonlySet<string> = new Set(),
+): OverlayResolutionValidation {
+  if (!conflicts || conflicts.length === 0) {
+    return {
+      missingOpIndices: [],
+      isComplete: true,
+      resolutions: [],
+    };
+  }
+
+  const missingOpIndices: number[] = [];
+  const resolutions: ConflictResolution[] = [];
+
+  for (const conflict of conflicts) {
+    const actions = getAvailableOverlayActions(conflict, mappedTargetIds);
+    const choice = overlaySelections[conflict.opIndex];
+    if (choice === 'keep' && actions.canKeep) {
+      resolutions.push({ opIndex: conflict.opIndex, action: 'keep' });
+    } else if (choice === 'drop' && actions.canDrop) {
+      resolutions.push({ opIndex: conflict.opIndex, action: 'drop' });
+    } else {
+      missingOpIndices.push(conflict.opIndex);
+    }
+  }
+
+  return {
+    missingOpIndices,
+    isComplete: missingOpIndices.length === 0,
+    resolutions,
+  };
+}
+
+/**
+ * Determines whether the sync confirmation button can be enabled.
+ * Both `identityConflicts` and `conflicts` require explicit user decisions;
+ * legacy reports without `identityConflicts` or with undecided conflicts stay blocked.
+ */
+export function canConfirmUpstreamSync(input: {
+  readOnly: boolean;
+  hasUnsavedChanges: boolean;
+  isPending: boolean;
+  pendingUpdate: {
+    conflicts: readonly OverlayConflict[];
+    hasConflicts: boolean;
+    identityConflicts?: readonly CardIdentityConflict[];
+  } | null;
+  identityValidation: IdentityResolutionValidation;
+  overlayValidation: OverlayResolutionValidation;
+}): boolean {
+  if (input.readOnly || input.hasUnsavedChanges || input.isPending || !input.pendingUpdate) {
+    return false;
+  }
+  if (!input.identityValidation.isComplete) {
+    return false;
+  }
+  if (!input.overlayValidation.isComplete) {
+    return false;
+  }
+  const hasKnownConflicts =
+    input.pendingUpdate.conflicts.length > 0 || (input.pendingUpdate.identityConflicts?.length ?? 0) > 0;
+  if (input.pendingUpdate.hasConflicts && !hasKnownConflicts) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Resolves a human-readable label and internal ID for an ambiguous imported card
+ * without ever exposing query strings or source URLs.
+ */
+export function resolveImportedCardDisplay(
+  importedCardId: string,
+  conflictOriginalName: string,
+  importedCards?: readonly AppCard[],
+): { displayName: string; cardId: string } {
+  const matched = importedCards?.find((card) => card.id === importedCardId);
+  const displayName =
+    matched?.name?.trim() ||
+    matched?.sourceIdentity?.originalName?.trim() ||
+    conflictOriginalName.trim() ||
+    importedCardId;
+  return { displayName, cardId: importedCardId };
+}
+
+/**
+ * Resolves a human-readable label and internal ID for a candidate stored card
+ * in `template.baseBody.embeddedCards`.
+ */
+export function resolveCandidateCardDisplay(
+  candidateCardId: string,
+  storedCards?: readonly AppCard[],
+): { displayName: string; cardId: string } {
+  const matched = storedCards?.find((card) => card.id === candidateCardId);
+  const displayName = matched?.name?.trim() || matched?.sourceIdentity?.originalName?.trim() || candidateCardId;
+  return { displayName, cardId: candidateCardId };
 }

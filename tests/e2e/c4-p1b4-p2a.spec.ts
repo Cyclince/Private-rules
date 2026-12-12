@@ -94,11 +94,9 @@ test.describe('C4-P1B4-P2A Acceptance Sweep (B-04, C-06, C-08, C-09, G-02)', () 
     try {
       await page.goto(`/admin/templates/${templateId}`);
       await expect(page.getByTestId('template-detail-page')).toBeVisible();
-      const advToggle = page.getByTestId('template-advanced-toggle');
-      if ((await advToggle.getAttribute('aria-checked')) !== 'true') {
-        await advToggle.click();
-      }
+      await page.getByTestId('template-mode-visual').click();
       await expect(page.getByTestId('template-editor-page')).toBeVisible();
+      await page.getByTestId('editor-center-tab-rules').click();
 
       // C-09: groupMode and output controls must not overlap at 1024px or 1280px
       await expectNoOverlap(page.getByTestId('editor-group-mode-control'), page.getByTestId('editor-output-control'));

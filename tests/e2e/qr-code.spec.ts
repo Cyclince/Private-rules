@@ -108,8 +108,8 @@ test.describe('Q1 QR Code Dialog on Subscription Detail, Wizard Done, and Reduce
 
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`/admin/subscriptions/${seeded.id}`);
-      await page.getByTestId('app-picker-platform-mac').click();
-      await page.getByTestId('app-option-clash-verge-rev').click();
+      await page.getByTestId('app-picker-platform-mac').filter({ visible: true }).click();
+      await page.getByTestId('app-option-clash-verge-rev').filter({ visible: true }).click();
 
       await assertQrDialogWorks(page, page.getByTestId('qr-subscription-link-app'), expectedClashVergeUrl);
 
@@ -140,22 +140,23 @@ test.describe('Q1 QR Code Dialog on Subscription Detail, Wizard Done, and Reduce
       await page.goto('/admin/templates/new');
       await page.getByTestId('official-starter-toggle').click();
       await expect(page.getByTestId('wizard-step-1')).toBeVisible();
-      await page.getByTestId('app-picker-platform-mac').click();
-      const vergeOption = page.getByTestId('app-option-clash-verge-rev');
+      await page.getByTestId('app-picker-platform-mac').filter({ visible: true }).click();
+      const vergeOption = page.getByTestId('app-option-clash-verge-rev').filter({ visible: true });
       if ((await vergeOption.getAttribute('aria-selected')) !== 'true') {
         await vergeOption.click();
       }
-      await page.getByTestId('app-picker-platform-iphone').click();
-      const rocketOption = page.getByTestId('app-option-shadowrocket');
+      await page.getByTestId('app-picker-platform-iphone').filter({ visible: true }).click();
+      const rocketOption = page.getByTestId('app-option-shadowrocket').filter({ visible: true });
       if ((await rocketOption.getAttribute('aria-selected')) !== 'true') {
         await rocketOption.click();
       }
       await page.getByTestId('wizard-next-btn').click();
 
       await page.getByTestId('wizard-skip-sub').check();
-      await page.getByTestId('wizard-next-btn').click();
-      await page.getByTestId('wizard-next-btn').click();
-      await page.getByTestId('wizard-next-btn').click();
+      for (const step of [2, 3, 4, 5, 6]) {
+        await expect(page.getByTestId(`wizard-step-${step}`)).toBeVisible();
+        await page.getByTestId('wizard-next-btn').click();
+      }
       await page.getByTestId('wizard-name-input').fill(`QR-Wizard-${Date.now().toString(36)}`);
       await page.getByTestId('wizard-generate-btn').click();
 
@@ -206,13 +207,19 @@ async function expectNoHorizontalOverflow(page: Page) {
 
 type OutputView = { outputs: Array<{ links: Array<{ client: string; url: string | null }> }> };
 
-test.describe('Q2 QR Code Dialog in the Publish Center and on Subscription Center Cards', () => {
-  test('publish center shows a QR button beside every copy link and opens the local dialog at 390px', async ({
+test.describe('Q2 QR Code Dialog in Publication Detail and Subscription Detail', () => {
+  test('publication detail shows copy and QR buttons per client app and opens the local dialog at 390px', async ({
     page,
   }) => {
     test.setTimeout(120_000);
     await installClipboardSpy(page);
     await signInAdmin(page);
+
+    const thirdPartyRequests: string[] = [];
+    page.on('request', (req) => {
+      const origin = new URL(req.url()).origin;
+      if (origin !== E2E_ORIGIN) thirdPartyRequests.push(req.url());
+    });
 
     const suffix = Date.now().toString(36);
     let templateId: string | null = null;
@@ -240,8 +247,6 @@ test.describe('Q2 QR Code Dialog in the Publish Center and on Subscription Cente
       expect(mihomoUrl).toBeTruthy();
       expect(rocketUrl).toBeTruthy();
 
-      // The output tab of the template no longer shows links (beta.4 W4): it jumps to the publish
-      // center, which carries the address, the copy button and the QR shortcut for each client.
       const pubsRes = await page.request.get(`/api/publications?templateId=${templateId}`);
       expect(pubsRes.status()).toBe(200);
       const pubs = (await pubsRes.json()) as {
@@ -262,25 +267,51 @@ test.describe('Q2 QR Code Dialog in the Publish Center and on Subscription Cente
       await expect(page).toHaveURL(new RegExp(`/admin/subscriptions\\?focus=${mihomoPublicationId}`));
       await expect(page.getByTestId(`publication-card-${mihomoPublicationId}`)).toBeVisible();
 
-      const mihomoQr = page.getByTestId(`publication-qr-${mihomoPublicationId}-mihomo`);
+      // Enter the mihomo publication detail page, pick client app, copy and open local QR dialog.
+      await page.getByTestId(`publication-card-${mihomoPublicationId}`).click();
+      await expect(page).toHaveURL(new RegExp(`/admin/subscriptions/publications/${mihomoPublicationId}`));
+      await expect(page.getByTestId('publication-detail-page')).toBeVisible();
+      await page.getByTestId('publication-client-tab-mihomo').click();
+      await expect(page.getByTestId('publication-app-link-url')).toHaveText(mihomoUrl!);
+      await page.getByTestId('publication-copy-app').click();
+      const copiedMihomo = await page.evaluate(
+        () => (window as Window & { __copiedTexts?: string[] }).__copiedTexts ?? [],
+      );
+      expect(copiedMihomo.at(-1)).toBe(mihomoUrl!);
+
+      const mihomoQr = page.getByTestId('publication-qr-app');
       await expect(mihomoQr).toBeVisible();
       await expect(mihomoQr).toHaveAttribute('aria-label', '二维码');
       await expect(mihomoQr).toBeEnabled();
-      await expect(page.getByTestId(`publication-copy-${mihomoPublicationId}-mihomo`)).toBeVisible();
-      const rocketQr = page.getByTestId(`publication-qr-${rocketPublicationId}-shadowrocket`);
-      await expect(rocketQr).toBeVisible();
       await expectNoHorizontalOverflow(page);
 
       await assertQrDialogWorks(page, mihomoQr, mihomoUrl!);
       await expectNoHorizontalOverflow(page);
 
-      // Every client row carries its own URL, and Escape also closes the dialog.
+      // Return to publish center and check the shadowrocket publication detail as well.
+      await page.getByTestId('publication-back-link').click();
+      await expect(page).toHaveURL(/\/admin\/subscriptions(\?|$)/);
+      await page.getByTestId(`publication-card-${rocketPublicationId}`).click();
+      await expect(page).toHaveURL(new RegExp(`/admin/subscriptions/publications/${rocketPublicationId}`));
+      await expect(page.getByTestId('publication-detail-page')).toBeVisible();
+      await page.getByTestId('publication-client-tab-shadowrocket').click();
+      await expect(page.getByTestId('publication-app-link-url')).toHaveText(rocketUrl!);
+      await page.getByTestId('publication-copy-app').click();
+      const copiedRocket = await page.evaluate(
+        () => (window as Window & { __copiedTexts?: string[] }).__copiedTexts ?? [],
+      );
+      expect(copiedRocket.at(-1)).toBe(rocketUrl!);
+
+      const rocketQr = page.getByTestId('publication-qr-app');
+      await expect(rocketQr).toBeVisible();
       await assertQrDialogWorks(page, rocketQr, rocketUrl!);
-      await mihomoQr.click();
+
+      await rocketQr.click();
       await expect(page.getByTestId('qr-code-dialog')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('qr-code-dialog')).toBeHidden();
       await expectNoHorizontalOverflow(page);
+      expect(thirdPartyRequests).toEqual([]);
     } finally {
       if (templateId) {
         await page.request.delete(`/api/templates/${templateId}`, { headers: JSON_HEADERS }).catch(() => {});
@@ -288,11 +319,17 @@ test.describe('Q2 QR Code Dialog in the Publish Center and on Subscription Cente
     }
   });
 
-  test('subscription center rule cards add a QR button beside quick copy once a software is picked', async ({
+  test('subscription detail from publish center shows copy and QR buttons after picking an app via AppSelector', async ({
     page,
   }) => {
     await installClipboardSpy(page);
     await signInAdmin(page);
+
+    const thirdPartyRequests: string[] = [];
+    page.on('request', (req) => {
+      const origin = new URL(req.url()).origin;
+      if (origin !== E2E_ORIGIN) thirdPartyRequests.push(req.url());
+    });
 
     const suffix = Date.now().toString(36);
     const ruleName = `QR-Center-${suffix}`;
@@ -319,27 +356,37 @@ test.describe('Q2 QR Code Dialog in the Publish Center and on Subscription Cente
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto('/admin/subscriptions');
       await expect(page.getByTestId('subscriptions-page')).toBeVisible();
-
-      // No software picked yet -> no QR shortcut, only the "pick your software" hint.
-      await expect(page.getByTestId(`qr-subscription-quick-${seeded.id}`)).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
 
-      await page.getByTestId('app-picker-platform-iphone').click();
-      await page.getByTestId('app-option-shadowrocket').click();
+      // Navigate from publish center card into /admin/subscriptions/:id.
+      await page.getByTestId(`subscription-card-${seeded.id}`).click();
+      await expect(page).toHaveURL(new RegExp(`/admin/subscriptions/${seeded.id}(\\?|$)`));
+      await expect(page.getByTestId('subscription-detail-page')).toBeVisible();
 
-      const quickQr = page.getByTestId(`qr-subscription-quick-${seeded.id}`);
-      await expect(quickQr).toBeVisible();
-      await expect(quickQr).toHaveAttribute('aria-label', '二维码');
-      await expect(page.getByTestId(`copy-subscription-quick-${seeded.id}`)).toBeVisible();
+      // No software picked yet -> no app QR button until AppSelector chooses one.
+      await expect(page.getByTestId('qr-subscription-link-app')).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
 
-      await assertQrDialogWorks(page, quickQr, expectedRocketUrl!);
+      await page.getByTestId('app-picker-platform-iphone').filter({ visible: true }).click();
+      await page.getByTestId('app-option-shadowrocket').filter({ visible: true }).click();
+
+      const detailQr = page.getByTestId('qr-subscription-link-app');
+      await expect(detailQr).toBeVisible();
+      await expect(detailQr).toHaveAttribute('aria-label', '二维码');
+      await expect(page.getByTestId('copy-subscription-link-app')).toBeVisible();
+      await page.getByTestId('copy-subscription-link-app').click();
+      const copied = await page.evaluate(() => (window as Window & { __copiedTexts?: string[] }).__copiedTexts ?? []);
+      expect(copied.at(-1)).toBe(expectedRocketUrl!);
+      await expectNoHorizontalOverflow(page);
+
+      await assertQrDialogWorks(page, detailQr, expectedRocketUrl!);
       await expectNoHorizontalOverflow(page);
 
       // The desktop width keeps the label and stays inside the action column.
       await page.setViewportSize({ width: 1280, height: 800 });
-      await expect(quickQr).toHaveText('二维码');
+      await expect(detailQr).toHaveText('二维码');
       await expectNoHorizontalOverflow(page);
+      expect(thirdPartyRequests).toEqual([]);
     } finally {
       await page.request.delete(`/api/rulesets/${seeded.id}`, { headers: JSON_HEADERS }).catch(() => {});
     }

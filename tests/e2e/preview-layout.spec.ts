@@ -24,8 +24,16 @@ test.describe('M2.2 /admin 3-viewport layout, URL search state, and query dedupl
     await expect(page.getByTestId('desktop-sidebar')).toBeVisible();
     await expect(page.getByTestId('sidebar-section-rules')).toContainText('分流规则');
     await expect(page.getByTestId('sidebar-section-templates')).toContainText('配置模板');
-    await expect(page.getByTestId('desktop-sidebar').getByRole('navigation').getByRole('link')).toHaveCount(5);
+    await expect(page.getByTestId('sidebar-section-templates')).toContainText('模板');
+    await expect(page.getByTestId('desktop-sidebar').getByRole('navigation').getByRole('link')).toHaveText([
+      '概览',
+      '规则',
+      '模板',
+      '发布',
+      '设置',
+    ]);
     await expect(page.getByTestId('app-topbar')).toBeVisible();
+    await expect(page.getByTestId('app-topbar').locator('h1')).toHaveText('概览');
     await expect(page.getByTestId('app-topbar').getByTestId('locale-toggle')).toHaveCount(0);
     await expect(page.getByTestId('app-topbar').getByTestId('theme-toggle')).toHaveCount(0);
     await expect(page.getByTestId('session-status-badge')).toBeVisible();
@@ -48,6 +56,34 @@ test.describe('M2.2 /admin 3-viewport layout, URL search state, and query dedupl
     // Wait briefly to confirm auth guard + Topbar + DashboardPage share one deduplicated /api/auth/me fetch
     await page.waitForTimeout(300);
     expect(authMeCount).toBe(1);
+
+    await page.getByTestId('desktop-sidebar').getByRole('link', { name: '模板', exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/templates$/);
+    const subnav = page.getByTestId('section-subnav-templates');
+    await expect(subnav.getByRole('link')).toHaveText(['模板中心', '节点管理']);
+    await subnav.getByTestId('subnav-node-management').click();
+    await expect(page).toHaveURL(/\/admin\/nodes$/);
+    await expect(page.getByTestId('app-topbar').locator('h1')).toHaveText('节点来源');
+    await expect(page.getByTestId('desktop-sidebar').getByRole('link', { name: '模板', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(subnav.getByTestId('templates-subnav-secondary').getByRole('link')).toHaveText([
+      '节点来源',
+      '节点池',
+      '策略组',
+      '模块组',
+    ]);
+
+    await subnav.getByTestId('subnav-modules').click();
+    await expect(page).toHaveURL(/\/admin\/templates\/modules$/);
+    await expect(page.getByTestId('app-topbar').locator('h1')).toHaveText('模块组');
+    await expect(page.getByTestId('templates-modules-page')).toBeVisible();
+
+    const templatesOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(templatesOverflow).toBeLessThanOrEqual(0);
   });
 
   test('tablet (834x1024): collapsible sidebar toggles cleanly with no overflow', async ({ page }) => {

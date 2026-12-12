@@ -271,6 +271,7 @@ test.describe('B4-W2a block icons: icon packs instead of letters and emoji', () 
       // The name matches the pack, so an image is attempted first…
       await expect(tile).toHaveAttribute('data-icon-source', 'match');
       await expect(tile).toHaveAttribute('data-icon-url', YOUTUBE_ICON);
+      await tile.scrollIntoViewIfNeeded();
       // …and after both the proxy and the source address fail, the placeholder takes over.
       await expect(tile.locator('[data-testid="block-icon-placeholder"]')).toBeVisible();
       await expect(tile).toHaveAttribute('data-icon-state', 'placeholder');

@@ -93,7 +93,8 @@ export function PublicationFormDialog({
   const { notify } = useToast();
   const queryClient = useQueryClient();
 
-  const hasBindings = mode === 'edit' && Boolean(initial && initial.bindings.length > 0);
+  const hasBindings =
+    mode === 'edit' && Boolean(initial && (initial.bindings.length > 0 || (initial.customBindings?.length ?? 0) > 0));
 
   const templatesQuery = useQuery({
     ...templatesListQueryOptions({ limit: 100 }),

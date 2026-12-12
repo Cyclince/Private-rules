@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   detailParentPath,
   isDetailPath,
@@ -9,6 +9,8 @@ import {
   resolveNavigationMotion,
   type NavigationLocation,
 } from '../../src/web/lib/navigation-motion';
+import { installViewTransitionTuning } from '../../src/web/lib/motion';
+import { staggerStyle } from '../../src/web/lib/shared-element';
 
 const at = (pathname: string, historyIndex: number | null = null): NavigationLocation => ({ pathname, historyIndex });
 
@@ -31,16 +33,22 @@ describe('M4a direction-aware navigation motion', () => {
 
     expect(isDetailPath('/rules/abc')).toBe(true);
     expect(isDetailPath('/admin/subscriptions/xyz')).toBe(true);
+    expect(isDetailPath('/admin/subscriptions/publications/pub-1')).toBe(true);
     expect(isDetailPath('/templates/tpl-1')).toBe(true);
     expect(isDetailPath('/templates/new')).toBe(false);
     expect(isDetailPath('/templates/groups')).toBe(false);
     expect(isDetailPath('/templates/scenes')).toBe(false);
+    expect(isDetailPath('/templates/modules')).toBe(false);
+    expect(isDetailPath('/templates/pro')).toBe(false);
+    expect(isDetailPath('/templates/pools')).toBe(false);
     expect(isDetailPath('/templates')).toBe(false);
 
     expect(detailParentPath('/rules/rule-1')).toBe('/rules');
     expect(detailParentPath('/admin/subscriptions/rule-1')).toBe('/subscriptions');
+    expect(detailParentPath('/admin/subscriptions/publications/pub-1')).toBe('/subscriptions');
     expect(detailParentPath('/templates/tpl-1')).toBe('/templates');
     expect(detailParentPath('/templates/new')).toBeNull();
+    expect(detailParentPath('/templates/modules')).toBeNull();
     expect(detailParentPath('/settings')).toBeNull();
   });
 
@@ -57,6 +65,10 @@ describe('M4a direction-aware navigation motion', () => {
   it('slides forward into rule, subscription and template detail pages', () => {
     expect(resolveNavigationMotion(at('/rules', 2), at('/rules/rule-1', 3))).toBe('forward');
     expect(resolveNavigationMotion(at('/subscriptions', 2), at('/subscriptions/rule-1', 3))).toBe('forward');
+    expect(resolveNavigationMotion(at('/subscriptions', 2), at('/subscriptions/publications/pub-1', 3))).toBe(
+      'forward',
+    );
+    expect(resolveNavigationMotion(at('/subscriptions/publications/pub-1', 3), at('/subscriptions', 4))).toBe('back');
     expect(resolveNavigationMotion(at('/templates', 2), at('/templates/tpl-1', 3))).toBe('forward');
     expect(resolveNavigationMotion(at('/', 1), at('/rules/rule-1', 2))).toBe('forward');
   });
@@ -90,5 +102,90 @@ describe('M4a direction-aware navigation motion', () => {
     expect(readHistoryIndex({})).toBeNull();
     expect(readHistoryIndex(null)).toBeNull();
     expect(readHistoryIndex(undefined)).toBeNull();
+  });
+
+  it('caps staggerStyle index so long list tails are never delayed unboundedly', () => {
+    expect((staggerStyle(-3) as Record<string, string>)['--stagger-index']).toBe('0');
+    expect((staggerStyle(Number.NaN) as Record<string, string>)['--stagger-index']).toBe('0');
+    expect((staggerStyle(2.9) as Record<string, string>)['--stagger-index']).toBe('2');
+    expect((staggerStyle(5) as Record<string, string>)['--stagger-index']).toBe('5');
+    expect((staggerStyle(40) as Record<string, string>)['--stagger-index']).toBe('5');
+  });
+});
+
+describe('ViewTransition tuning lifecycle', () => {
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+
+  afterEach(() => {
+    Object.defineProperty(globalThis, 'document', { value: originalDocument, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', { value: originalWindow, configurable: true, writable: true });
+  });
+
+  it('is idempotent, skips in-flight transitions, and consumes rejected promises', async () => {
+    const created: Array<{
+      skipTransition: ReturnType<typeof vi.fn>;
+      ready: Promise<void>;
+      finished: Promise<void>;
+      updateCallbackDone: Promise<void>;
+    }> = [];
+
+    const startMock = vi.fn(() => {
+      const vt = {
+        skipTransition: vi.fn(),
+        ready: Promise.reject(new Error('AbortError')),
+        finished: Promise.reject(new Error('AbortError')),
+        updateCallbackDone: Promise.reject(new Error('AbortError')),
+      };
+      created.push(vt);
+      return vt;
+    });
+
+    const docStub = { startViewTransition: startMock } as unknown as Document;
+    Object.defineProperty(globalThis, 'document', { value: docStub, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', {
+      value: { matchMedia: () => ({ matches: false }) },
+      configurable: true,
+      writable: true,
+    });
+
+    installViewTransitionTuning();
+    const wrappedOnce = docStub.startViewTransition;
+    installViewTransitionTuning();
+    expect(docStub.startViewTransition).toBe(wrappedOnce);
+
+    docStub.startViewTransition(() => undefined);
+    docStub.startViewTransition(() => undefined);
+
+    expect(startMock).toHaveBeenCalledTimes(2);
+    expect(created[0].skipTransition).toHaveBeenCalledTimes(1);
+    expect(created[1].skipTransition).not.toHaveBeenCalled();
+
+    // Flush microtasks so any unhandled rejection would surface in Vitest.
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  it('immediately skips transitions when prefers-reduced-motion is active', () => {
+    const skipTransition = vi.fn();
+    const docStub = {
+      startViewTransition: vi.fn(() => ({
+        skipTransition,
+        ready: Promise.resolve(),
+        finished: Promise.resolve(),
+        updateCallbackDone: Promise.resolve(),
+      })),
+    } as unknown as Document;
+
+    Object.defineProperty(globalThis, 'document', { value: docStub, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', {
+      value: { matchMedia: () => ({ matches: true }) },
+      configurable: true,
+      writable: true,
+    });
+
+    installViewTransitionTuning();
+    docStub.startViewTransition(() => undefined);
+    expect(skipTransition).toHaveBeenCalledTimes(1);
   });
 });

@@ -30,6 +30,15 @@ const IMPORT_MOCK_ITEM = {
   tier: 'simple',
   groupMode: 'select',
   order: 10,
+  meta: {
+    familyId: 'acl4ssr',
+    variantId: 'acl4ssr-online-mini',
+    assetKind: 'converter',
+    sourceClass: 'remote',
+    canBrowse: true,
+    canPreview: true,
+    canCreate: true,
+  },
 } as const;
 
 test.describe('Community 3-Step Wizard Delivery & Idempotency', () => {
@@ -169,7 +178,7 @@ test.describe('Community 3-Step Wizard Delivery & Idempotency', () => {
       });
     });
 
-    await page.goto('/admin/templates/new');
+    await page.goto('/admin/templates/new?app=clash-verge-rev&catalog=converter');
     await page.getByTestId('plaza-select-btn-acl4ssr-online-mini').click();
     await page.getByTestId('community-wizard-template-name-input').fill('Custom Delivery ACL');
     await page.getByTestId('community-wizard-client-quantumult-x').click();
@@ -320,7 +329,7 @@ test.describe('Community 3-Step Wizard Delivery & Idempotency', () => {
       });
     });
 
-    await page.goto('/admin/templates/new');
+    await page.goto('/admin/templates/new?app=clash-verge-rev&catalog=converter');
     await page.getByTestId('plaza-select-btn-acl4ssr-online-mini').click();
     await page.getByTestId('community-wizard-skip-sub-checkbox').check();
     await page.getByTestId('community-wizard-bind-next-btn').click();
@@ -473,7 +482,7 @@ test.describe('Community 3-Step Wizard Delivery & Idempotency', () => {
       });
     });
 
-    await page.goto('/admin/templates/new');
+    await page.goto('/admin/templates/new?app=clash-verge-rev&catalog=converter');
     await page.getByTestId('plaza-select-btn-acl4ssr-online-mini').click();
     await page
       .getByTestId('community-wizard-sub-url-input')

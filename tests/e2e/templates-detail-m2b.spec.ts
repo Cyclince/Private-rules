@@ -98,21 +98,23 @@ test.describe('M2b Template Detail 3-Tab Simple Flows, Redirects & Mobile Layout
     const pubIdsToClean = new Set<string>([initialPubId]);
 
     try {
-      // Ensure advanced mode starts OFF
+      // Ensure workspace starts in simple mode
       await page.goto(`/admin/templates/${templateId}`);
       await expect(page.getByTestId('template-detail-page')).toBeVisible();
-      const advToggle = page.getByTestId('template-advanced-toggle');
-      await expect(advToggle).toHaveAttribute('aria-checked', 'false');
+      const modeSwitch = page.getByTestId('template-mode-switch');
+      await expect(modeSwitch).toHaveAttribute('data-mode', 'simple');
 
-      // Check plain-language rule on Routing tab
-      await expect(page.getByTestId('simple-routing-tab')).toBeVisible();
+      // Check plain-language rule on Routing tab (simple mode)
+      await expect(page.getByTestId('template-simple-mode-panel')).toBeVisible();
       await expectNoForbiddenWords(page, 'detail-routing-normal');
 
-      // Check plain-language rule on Nodes tab & verify write-only wording
+      // Check Nodes tab & verify write-only masked binding
       await page.getByTestId('template-tab-nodes').click();
-      await expect(page.getByTestId('simple-nodes-tab')).toBeVisible();
-      await expect(page.getByTestId('simple-nodes-status-bound')).toContainText('已填写（无法查看原文）');
-      await expectNoForbiddenWords(page, 'detail-nodes-normal');
+      await expect(page.getByTestId('advanced-nodes-panel')).toBeVisible();
+      await expect(page.getByTestId('node-slot-slot-main')).toBeVisible();
+      await expect(page.getByTestId('node-slot-masked-slot-main')).toContainText('airport-alpha.example.test');
+      const initialBodyText = await page.evaluate(() => document.body.innerText);
+      expect(initialBodyText).not.toContain(`ALPHA_${suffix}`);
 
       // ------------------------------------------------------------
       // A6.1: Output tab -> Add Shadowrocket -> new link appears without re-entering subscription
@@ -163,15 +165,30 @@ test.describe('M2b Template Detail 3-Tab Simple Flows, Redirects & Mobile Layout
       expect(aiGroupBefore?.proxies?.[0]).not.toBe('DIRECT');
 
       // ------------------------------------------------------------
-      // A6.2: Routing tab -> change AI service route -> save -> toast + URL unchanged + compiled output changes
+      // A6.2: Visual mode -> change AI service route to DIRECT -> save -> URL unchanged + compiled output changes
       // ------------------------------------------------------------
-      await page.getByTestId('template-tab-routing').click();
-      await expect(page.getByTestId('simple-scenario-route-ai')).toBeVisible();
-      await page.getByTestId('simple-scenario-route-ai').selectOption('direct');
-      await page.getByTestId('simple-routing-save-btn').click();
-      await expect(page.getByTestId('toast-viewport')).toContainText('已保存，客户端下次更新订阅时生效');
+      await page.getByTestId('template-mode-visual').click();
+      await expect(modeSwitch).toHaveAttribute('data-mode', 'visual');
+      await page.getByTestId('editor-center-tab-rules').click();
+      const builtinToggle = page.getByTestId('visual-source-toggle-builtin');
+      if ((await builtinToggle.isVisible()) && (await builtinToggle.getAttribute('aria-expanded')) !== 'true') {
+        await builtinToggle.click();
+      }
+      await expect(page.getByTestId('template-card-row-openai')).toBeVisible();
+      await page.getByTestId('expand-card-openai').click();
+      const openaiOverridePanel = page.getByTestId('card-override-panel-openai');
+      await expect(openaiOverridePanel).toBeVisible();
+      await openaiOverridePanel.locator('select').first().selectOption('builtin:DIRECT');
+
+      const saveRouteResPromise = page.waitForResponse(
+        (res) => res.url().endsWith(`/api/templates/${templateId}`) && res.request().method() === 'PATCH',
+      );
+      await page.getByTestId('editor-save-version-btn').click();
+      expect((await saveRouteResPromise).status()).toBe(200);
 
       // Verify subscription URL did not change
+      await page.getByTestId('template-mode-simple').click();
+      await expect(modeSwitch).toHaveAttribute('data-mode', 'simple');
       await page.getByTestId('template-tab-output').click();
       await expect(page.getByTestId(`output-view-publication-${initialPubId}`)).toBeVisible();
       expect(await simpleOutputUrl(page, templateId, 'mihomo')).toBe(originalMihomoUrl);
@@ -191,11 +208,11 @@ test.describe('M2b Template Detail 3-Tab Simple Flows, Redirects & Mobile Layout
       // A6.3: Nodes tab -> replace subscription -> raw URL scrubbed + ALL clients fetch valid updated config
       // ------------------------------------------------------------
       await page.getByTestId('template-tab-nodes').click();
-      await page.getByTestId('simple-nodes-replace-btn').click();
-      await expect(page.getByTestId('simple-nodes-sub-form')).toBeVisible();
-      await page.getByTestId('simple-nodes-sub-input').fill(replacedSubUrl);
-      await page.getByTestId('simple-nodes-sub-save-btn').click();
-      await expect(page.getByTestId('simple-nodes-sub-form')).toBeHidden();
+      await page.getByTestId('node-slot-replace-slot-main').click();
+      await expect(page.getByTestId('node-slot-url-slot-main')).toHaveValue('');
+      await page.getByTestId('node-slot-url-slot-main').fill(replacedSubUrl);
+      await page.getByTestId('node-slot-save-slot-main').click();
+      await expect(page.getByTestId('node-slot-masked-slot-main')).toContainText('airport-beta.example.test');
 
       // Raw subscription URL must be scrubbed from DOM
       const bodyAfterReplace = await page.evaluate(() => document.body.innerText);
@@ -222,13 +239,16 @@ test.describe('M2b Template Detail 3-Tab Simple Flows, Redirects & Mobile Layout
         await expectNoHorizontalOverflow(page);
       }
 
-      // Turn on advanced mode and check 390px overflow across all 4 tabs
-      await advToggle.click();
+      // Switch to visual & code modes and check 390px overflow across all 4 tabs
+      await page.getByTestId('template-mode-visual').click();
       for (const tab of ['routing', 'nodes', 'modules', 'output'] as const) {
         await page.getByTestId(`template-tab-${tab}`).click();
         await expectNoHorizontalOverflow(page);
       }
-      await advToggle.click();
+      await page.getByTestId('template-mode-code').click();
+      await expect(page.getByTestId('template-code-mode-panel')).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await page.getByTestId('template-mode-simple').click();
 
       // Old route redirects
       await page.goto(`/admin/publications?selected=${initialPubId}`);

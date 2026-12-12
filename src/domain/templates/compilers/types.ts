@@ -7,6 +7,7 @@ import type { NodeParseReport, ParsedNode } from '../../nodes/parse';
 import type { IconPackEntry } from '../icons';
 import type { CardLookup } from '../model';
 import type { EnhancementModule } from '../modules';
+import type { RuleConversionEntry } from './rule-conversions';
 
 export type CompatibilitySeverity = 'info' | 'warning' | 'error';
 
@@ -15,9 +16,11 @@ export type CompatibilityItemCode =
   | 'UNSUPPORTED_GROUP_TYPE'
   | 'UNSUPPORTED_LOGICAL_RULE'
   | 'UNSUPPORTED_REMOTE_FORMAT'
+  | 'URL_PROFILE_INLINE_LIMIT'
   | 'UNSUPPORTED_PROVIDER_OPTION'
   | 'UNSUPPORTED_DNS_OPTION'
   | 'UNSUPPORTED_CLIENT_FEATURE'
+  | 'NATIVE_CLIENT_SEMANTICS'
   | 'MRS_CLASSICAL_DOWNGRADED'
   | 'GEOSITE_CONVERTED_TO_SELF_HOSTED'
   | 'PARTIAL_GEOSITE_SUPPORT'
@@ -67,6 +70,17 @@ export type CompatibilityReport = {
   client: TemplateClientId;
   output: OutputProfile;
   items: CompatibilityItem[];
+  /**
+   * Optional per-source rule conversion details for the template output page (A3).
+   * Derived from this compiler's real plan + diagnostics; omitted sources are never invented.
+   */
+  ruleConversions?: RuleConversionEntry[];
+  ruleOutputSummary?: {
+    profile: 'native-geo' | 'url-rulesets';
+    bytes: number;
+    remoteReferences: number;
+    expandedRules?: number;
+  };
   stats: {
     proxyProviders: number;
     inlineProxies: number;
@@ -124,6 +138,7 @@ export type RulesetSourceRuleEntry = {
 };
 
 export type CompileTemplateInput = {
+  includeManualRuleReferences?: boolean;
   /** Resolved or raw template body. */
   body: TemplateBody;
   /** App card lookup table (builtin + user cards). */
@@ -190,7 +205,10 @@ export type CompileTemplateInput = {
   experimentalFullConfig?: boolean;
 };
 
+export type ManualRuleReference = { url: string; policy: string; updateIntervalSec: number };
+
 export type CompiledConfigResult = {
+  manualRuleReferences?: ManualRuleReference[];
   client: TemplateClientId;
   output: OutputProfile;
   /** MIME content type for HTTP subscription delivery. */

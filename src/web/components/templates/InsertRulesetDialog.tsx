@@ -3,7 +3,7 @@ import { AlertTriangle, Info, Lock, Plus, ShieldCheck } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { resolveTemplateCards, type ResolvedTemplateCard } from '../../../domain/templates/model';
 import type { AppCard } from '../../../shared/schemas/card';
-import type { TemplateBody, TemplateRecord } from '../../../shared/schemas/template';
+import type { TemplateBody, TemplateOverlayOp, TemplateRecord } from '../../../shared/schemas/template';
 import type { RuleCategory } from '../../../types/domain-rules';
 import { useI18n, type MessageKey } from '../../i18n';
 import { api, formatApiError, readApiJson } from '../../lib/api';
@@ -19,6 +19,7 @@ import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
+  buildInsertUserRulesetOps,
   buildInsertUserRulesetOverlay,
   generateUniqueUserRuleCardId,
   listEligibleMainTargets,
@@ -36,6 +37,8 @@ export type InsertRulesetDialogProps = {
   globalCards: readonly AppCard[];
   readOnly: boolean;
   dirtyBlocked: boolean;
+  onApplyOp?: (op: TemplateOverlayOp) => void;
+  onApplyOps?: (ops: TemplateOverlayOp[]) => void;
 };
 
 function getRulesetAccessBadge(
@@ -72,7 +75,11 @@ export function InsertRulesetDialog({
   globalCards,
   readOnly,
   dirtyBlocked,
+  onApplyOp,
+  onApplyOps,
 }: InsertRulesetDialogProps) {
+  const isControlled = Boolean(onApplyOps || onApplyOp);
+  const effectiveDirtyBlocked = isControlled ? false : dirtyBlocked;
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const queryClient = useQueryClient();
@@ -223,9 +230,69 @@ export function InsertRulesetDialog({
     },
   });
 
+  const handleControlledSubmit = () => {
+    if (readOnly) {
+      setSubmitError(t('communityRouting.dirtyWriteBlocked'));
+      return;
+    }
+    if (!selectedCategory) {
+      setSubmitError(t('communityRouting.insertRulesetRequired'));
+      return;
+    }
+    if (!selectedTargetId) {
+      setSubmitError(t('communityRouting.insertStaleTargetError'));
+      return;
+    }
+    try {
+      const cardId = resolveOrCreatePendingCardId(resolvedBody, selectedCategory.slug || selectedCategory.id);
+      const alreadyApplied = resolvedBody.cards.some((c) => c.cardId === cardId);
+      if (!alreadyApplied) {
+        const { ops } = buildInsertUserRulesetOps({
+          latestBody: resolvedBody,
+          latestResolvedCards: resolvedCards,
+          cardId,
+          rulesetId: selectedCategory.id,
+          rulesetName: selectedCategory.name,
+          targetCardId: selectedTargetId,
+          position,
+          anchorCardId: position === 'top' ? undefined : anchorCardId,
+        });
+        if (onApplyOps) {
+          onApplyOps(ops);
+        } else if (onApplyOp) {
+          for (const op of ops) {
+            onApplyOp(op);
+          }
+        }
+      }
+      pendingCardIdRef.current = null;
+      setSubmitError(null);
+      notify({ title: t('communityRouting.insertSuccessToast'), variant: 'success' });
+      onOpenChange(false);
+    } catch (err) {
+      if (err instanceof Error) {
+        if (err.message === 'STALE_TARGET') {
+          const msg = t('communityRouting.insertStaleTargetError');
+          setSubmitError(msg);
+          notify({ title: msg, variant: 'danger' });
+          return;
+        }
+        if (err.message === 'STALE_ANCHOR') {
+          const msg = t('communityRouting.insertStaleAnchorError');
+          setSubmitError(msg);
+          notify({ title: msg, variant: 'danger' });
+          return;
+        }
+      }
+      const msg = formatApiError(err, locale);
+      setSubmitError(msg);
+      notify({ title: msg, variant: 'danger' });
+    }
+  };
+
   const canSubmit =
     !readOnly &&
-    !dirtyBlocked &&
+    !effectiveDirtyBlocked &&
     !insertMutation.isPending &&
     Boolean(selectedCategory) &&
     Boolean(selectedTargetId) &&
@@ -451,7 +518,13 @@ export function InsertRulesetDialog({
             variant="primary"
             disabled={!canSubmit}
             data-testid="insert-ruleset-submit-btn"
-            onClick={() => insertMutation.mutate()}
+            onClick={() => {
+              if (isControlled) {
+                handleControlledSubmit();
+              } else {
+                insertMutation.mutate();
+              }
+            }}
           >
             {insertMutation.isPending ? t('common.loading') : t('communityRouting.insertSubmitBtn')}
           </Button>

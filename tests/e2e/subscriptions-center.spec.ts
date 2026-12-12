@@ -108,30 +108,21 @@ test.describe('M1a Navigation, Routing, and Subscription Center', () => {
       await page.getByTestId('login-submit').click();
       await expect(page.getByTestId('dashboard-page')).toBeVisible();
 
-      // 订阅 -> subscription center now starts with "你的软件"
+      // 发布 -> publish center lists rulesets by default without global app selector
       await page.getByTestId('desktop-sidebar').getByRole('link', { name: '发布' }).click();
       await expect(page).toHaveURL(/\/admin\/subscriptions\/?$/);
       await expect(page.getByTestId('subscriptions-page')).toContainText('发布中心');
-      await expect(page.getByTestId('subscriptions-page')).toContainText(
-        '规则集和完整配置都在这里，选好你在用的软件，复制一条地址就能用',
-      );
-      await expect(page.getByTestId('subscriptions-app-hint')).toContainText('先选你用的软件');
-
-      // Pick Clash Verge Rev once; the list then offers a one-click copy per rule.
-      await page.getByTestId('app-option-clash-verge-rev').click();
-      await expect(page.getByTestId('subscriptions-app-hint')).toContainText('已记住 Clash Verge Rev');
+      await expect(page.getByTestId('publish-kind-tab-ruleset')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('subscriptions-app-selector')).toHaveCount(0);
       await expect(page.getByTestId(`subscription-policy-badge-${seeded.id}`)).toHaveText('私密');
       await expect(page.getByTestId(`subscription-card-${seeded.id}`)).toContainText('1 条启用规则');
-      const quickCopy = page.getByTestId(`copy-subscription-quick-${seeded.id}`);
-      await expect(quickCopy).toBeEnabled();
-      await quickCopy.click();
-      expect((await copiedTexts(page)).at(-1)).toBe(expectedClashVergeUrl);
 
-      // Enter the rule detail: the remembered software drives the single recommended link.
+      // Enter the rule detail and pick Clash Verge Rev there.
       await page.getByTestId(`subscription-card-${seeded.id}`).click();
       await expect(page).toHaveURL(new RegExp(`/admin/subscriptions/${seeded.id}`));
       await expect(page.getByTestId('subscription-detail-title')).toHaveText(`${ruleName} 订阅`);
       await expect(page.getByTestId('subscription-access-banner')).toContainText('当前使用私密地址');
+      await page.getByTestId('app-option-clash-verge-rev').click();
       await expect(page.getByTestId('subscription-app-selector-current')).toHaveText('Clash Verge Rev');
       await expect(page.getByTestId('subscription-app-link-url')).toHaveText(expectedClashVergeUrl!);
 
@@ -176,9 +167,9 @@ test.describe('M1a Navigation, Routing, and Subscription Center', () => {
       await page.getByTestId('subscription-access-select').selectOption('token');
       await expect(page.getByTestId('subscription-access-banner')).toContainText('当前使用私密地址');
 
-      // Return to the subscription center.
+      // Return to the subscription center (preserves ruleset category and selected app).
       await page.getByTestId('subscriptions-back-link').click();
-      await expect(page).toHaveURL(/\/admin\/subscriptions\/?$/);
+      await expect(page).toHaveURL(/\/admin\/subscriptions(\?|$)/);
     } finally {
       await signInAdmin(page);
       await page.request.delete(`/api/rulesets/${seeded.id}`, { headers: JSON_HEADERS });
@@ -232,13 +223,13 @@ test.describe('M1a Navigation, Routing, and Subscription Center', () => {
       await expect(howTo.locator('li')).toHaveCount(3);
       await expect(howTo).toContainText('右上角');
 
-      // The choice is remembered across a reload (same browser storage).
+      // The choice is remembered across a reload and when returning from the publish center.
       await page.reload();
       await expect(page.getByTestId('subscription-app-selector-current')).toHaveText('Shadowrocket');
       await expect(page.getByTestId('subscription-app-link-url')).toHaveText(expectedShadowrocketUrl!);
-      // It also drives the quick-copy button on the subscription center.
       await page.goto('/admin/subscriptions');
-      await expect(page.getByTestId(`copy-subscription-quick-${seeded.id}`)).toBeEnabled();
+      await page.getByTestId(`subscription-card-${seeded.id}`).click();
+      await expect(page.getByTestId('subscription-app-selector-current')).toHaveText('Shadowrocket');
     } finally {
       await signInAdmin(page);
       await page.request.delete(`/api/rulesets/${seeded.id}`, { headers: JSON_HEADERS });
@@ -263,14 +254,12 @@ test.describe('M1a Navigation, Routing, and Subscription Center', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto('/admin/subscriptions');
       await expect(page.getByTestId('subscriptions-page')).toBeVisible();
-      await expectNoHorizontalOverflow(page);
-
-      await page.getByTestId('app-picker-platform-iphone').click();
-      await page.getByTestId('app-option-shadowrocket').click();
-      await expect(page.getByTestId(`copy-subscription-quick-${seeded.id}`)).toBeVisible();
+      await expect(page.getByTestId('publish-kind-tabs')).toBeVisible();
       await expectNoHorizontalOverflow(page);
 
       await page.goto(`/admin/subscriptions/${seeded.id}`);
+      await page.getByTestId('app-picker-platform-iphone').click();
+      await page.getByTestId('app-option-shadowrocket').click();
       await expect(page.getByTestId('subscription-app-link')).toBeVisible();
       await expectNoHorizontalOverflow(page);
 
@@ -329,7 +318,7 @@ test.describe('M1a Navigation, Routing, and Subscription Center', () => {
     }
   });
 
-  test('390px mobile bottom nav renders all 5 items and template SectionSubNav has 模板/策略组 with old routes redirecting', async ({
+  test('390px mobile bottom nav renders all 5 items and template SectionSubNav has 4 tabs (模板/节点池/策略组/模块组) with old routes redirecting', async ({
     page,
   }) => {
     await signInAdmin(page);
@@ -338,7 +327,7 @@ test.describe('M1a Navigation, Routing, and Subscription Center', () => {
 
     const bottomNav = page.getByTestId('mobile-bottom-nav');
     await expect(bottomNav).toBeVisible();
-    await expect(bottomNav.getByRole('link')).toHaveCount(5);
+    await expect(bottomNav.getByRole('link')).toHaveText(['概览', '规则', '模板', '发布', '设置']);
     for (const label of ['概览', '规则', '发布', '模板', '设置']) {
       await expect(bottomNav.getByRole('link', { name: label })).toBeVisible();
     }
@@ -347,21 +336,27 @@ test.describe('M1a Navigation, Routing, and Subscription Center', () => {
     await page.goto('/admin/rulesets?q=demo&tab=sources');
     await expect(page).toHaveURL(/\/admin\/rules\?q=demo&tab=sources/);
 
-    // Check /admin/templates secondary policy group entry -> 2-tab SectionSubNav (模板 / 策略组)
+    // Check /admin/templates secondary policy group entry -> 4-tab SectionSubNav (模板 / 节点池 / 策略组 / 模块组)
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/admin/templates');
-    await expect(page.getByTestId('templates-groups-btn')).toHaveText('策略组');
-    await page.getByTestId('templates-groups-btn').click();
+    await page.getByTestId('subnav-node-management').click();
+    await page.getByTestId('subnav-groups').click();
     await expect(page).toHaveURL(/\/admin\/templates\/groups/);
 
     const subnav = page.getByTestId('section-subnav-templates');
     await expect(subnav).toBeVisible();
-    await expect(subnav.getByRole('link')).toHaveCount(3);
-    await expect(subnav.getByTestId('subnav-templates')).toHaveText('模板');
+    await expect(subnav.getByRole('link')).toHaveCount(6);
+    await expect(subnav.getByTestId('subnav-templates')).toHaveText('模板中心');
+    await expect(subnav.getByTestId('subnav-node-management')).toHaveAttribute('aria-current', 'page');
     await expect(subnav.getByTestId('subnav-pools')).toHaveText('节点池');
     await expect(subnav.getByTestId('subnav-groups')).toHaveText('策略组');
+    await expect(subnav.getByTestId('subnav-modules')).toHaveText('模块组');
 
-    await subnav.getByTestId('subnav-templates').click();
+    await subnav.getByTestId('subnav-modules').click();
+    await expect(page).toHaveURL(/\/admin\/templates\/modules$/);
+    await expect(page.getByTestId('templates-modules-page')).toBeVisible();
+
+    await page.getByTestId('section-subnav-templates').getByTestId('subnav-templates').click();
     await expect(page).toHaveURL(/\/admin\/templates$/);
 
     // Check old routes redirect cleanly

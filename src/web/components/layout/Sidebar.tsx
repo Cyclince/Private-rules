@@ -1,9 +1,9 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useRouterState } from '@tanstack/react-router';
 import { ArrowUpRight, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import aboutEmblemUrl from '../../assets/miku-about-emblem.webp';
 import { useI18n } from '../../i18n';
-import { SIDEBAR_NAV_SECTIONS } from './nav-items';
+import { isMainNavItemActive, SIDEBAR_NAV_SECTIONS } from './nav-items';
 import { SlidingIndicator, useSlidingIndicator } from '../ui/sliding-indicator';
 
 function SidebarBrand() {
@@ -30,7 +30,8 @@ function SidebarBrand() {
 
 function SidebarNavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useI18n();
-  const { containerRef, rect } = useSlidingIndicator<HTMLElement>({ selector: 'a[data-status="active"]' });
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const { containerRef, rect } = useSlidingIndicator<HTMLElement>({ selector: 'a[aria-current="page"]' });
   return (
     <nav
       ref={containerRef}
@@ -53,16 +54,17 @@ function SidebarNavLinks({ onNavigate }: { onNavigate?: () => void }) {
           ) : null}
           {section.items.map((item) => {
             const Icon = item.icon;
+            const isActive = isMainNavItemActive(item.to, pathname);
             return (
               <Link
                 key={item.to}
                 to={item.to}
                 activeOptions={{ exact: item.to === '/' }}
                 onClick={onNavigate}
-                className="motion-press relative z-10 flex items-center gap-3 rounded-[var(--radius-md)] px-3 py-2.5 text-sm font-medium text-text-muted hover:bg-surface-muted hover:text-text"
-                activeProps={{
-                  className: 'text-primary',
-                }}
+                aria-current={isActive ? 'page' : undefined}
+                className={`motion-press relative z-10 flex items-center gap-3 rounded-[var(--radius-md)] px-3 py-2.5 text-sm font-medium hover:bg-surface-muted hover:text-text ${
+                  isActive ? 'text-primary' : 'text-text-muted'
+                }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="truncate">{t(item.labelKey)}</span>

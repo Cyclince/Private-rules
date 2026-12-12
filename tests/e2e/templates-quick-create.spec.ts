@@ -56,7 +56,7 @@ async function expectNoHorizontalOverflow(page: Page, stageLabel: string) {
   expect(overflow, `[${stageLabel}] horizontal overflow`).toBeLessThanOrEqual(0);
 }
 
-async function openLegacyQuickCreateWizard(page: Page) {
+async function openOfficialWizard(page: Page) {
   const toggle = page.getByTestId('official-starter-toggle');
   await expect(toggle).toBeVisible();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
@@ -66,8 +66,8 @@ async function openLegacyQuickCreateWizard(page: Page) {
 }
 
 async function ensureAppSelected(page: Page, platform: 'mac' | 'iphone', appId: string) {
-  await page.getByTestId(`app-picker-platform-${platform}`).click();
-  const option = page.getByTestId(`app-option-${appId}`);
+  await page.getByTestId(`app-picker-platform-${platform}`).filter({ visible: true }).click();
+  const option = page.getByTestId(`app-option-${appId}`).filter({ visible: true });
   await expect(option).toBeVisible();
   if ((await option.getAttribute('aria-selected')) !== 'true') {
     await option.click();
@@ -114,12 +114,10 @@ async function mockPreviewSubscription(page: Page) {
   });
 }
 
-test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () => {
+test.describe('Official starter wizard', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('A4 & Simple 4-step flow: skips steps 4/6/7, shows skipped badges, completes in 4 steps with zero forbidden words', async ({
-    page,
-  }) => {
+  test('recommended defaults are reachable across all seven steps and generate a usable link', async ({ page }) => {
     test.setTimeout(60_000);
     await signInAdmin(page);
     await clearAllTemplatesAndPublications(page);
@@ -136,18 +134,21 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
       // Step 1: AppPicker multi-select with rules-only disabled
       await page.getByTestId('templates-new-btn').click();
       await expect(page).toHaveURL(/\/admin\/templates\/new/);
-      await openLegacyQuickCreateWizard(page);
-      await expect(page.getByTestId('wizard-step-indicator')).toHaveText('第 1 步 / 共 8 步');
+      await openOfficialWizard(page);
+      await expect(page.getByTestId('wizard-step-indicator')).toHaveText('第 1 步 / 共 7 步');
       await ensureAppSelected(page, 'mac', 'clash-verge-rev');
-      await expect(page.getByTestId('app-option-egern')).toHaveAttribute('aria-disabled', 'true');
-      await expect(page.getByTestId('app-option-rules-only-egern')).toBeVisible();
+      await expect(page.getByTestId('app-option-egern').filter({ visible: true })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      await expect(page.getByTestId('app-option-rules-only-egern').filter({ visible: true })).toBeVisible();
       await expectNoForbiddenWords(page, 'step-1');
       await page.getByTestId('wizard-next-btn').click();
 
       // Step 2: Fill mock subscription URL & check preview summary
       await expect(page.getByTestId('wizard-step-2')).toBeVisible();
       await expect(page.getByTestId('wizard-step-panel')).toHaveAttribute('data-direction', 'forward');
-      await expect(page.getByTestId('wizard-step-indicator')).toHaveText('第 2 步 / 共 8 步');
+      await expect(page.getByTestId('wizard-step-indicator')).toHaveText('第 2 步 / 共 7 步');
       await expect(page.getByTestId('wizard-sub-name-0')).toHaveValue('机场 1');
       await page.getByTestId('wizard-sub-input-0').fill('https://mock-airport.example/sub?token=demo');
       await page.getByTestId('wizard-sub-check-btn-0').click();
@@ -157,30 +158,19 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
       await expectNoForbiddenWords(page, 'step-2');
       await page.getByTestId('wizard-next-btn').click();
 
-      // Step 3: Simple tier is selected by default and marks 4, 6, 7 as skipped
-      await expect(page.getByTestId('wizard-step-3')).toBeVisible();
-      await expect(page.getByTestId('wizard-step-indicator')).toHaveText('第 3 步 / 共 8 步');
-      await expect(page.getByTestId('wizard-tier-simple')).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.getByTestId('wizard-progress-skipped-4')).toHaveText('已跳过');
-      await expect(page.getByTestId('wizard-progress-skipped-6')).toHaveText('已跳过');
-      await expect(page.getByTestId('wizard-progress-skipped-7')).toHaveText('已跳过');
-      await expectNoForbiddenWords(page, 'step-3');
-      await page.getByTestId('wizard-next-btn').click();
-
-      // Skips Step 4 -> lands directly on Step 5 (My Rules)
-      await expect(page.getByTestId('wizard-step-5')).toBeVisible();
-      await expect(page.getByTestId('wizard-step-indicator')).toHaveText('第 5 步 / 共 8 步');
-      await expect(page.getByTestId('wizard-my-rules-simple-note')).toBeVisible();
-      await expectNoForbiddenWords(page, 'step-5-simple');
-      await page.getByTestId('wizard-next-btn').click();
-
-      // Skips Steps 6 & 7 -> lands directly on Step 8 (Summary)
-      await expect(page.getByTestId('wizard-step-8')).toBeVisible();
-      await expect(page.getByTestId('wizard-step-indicator')).toHaveText('第 8 步 / 共 8 步');
-      await expect(page.getByTestId('wizard-summary-item-4')).toContainText('已跳过');
-      await expect(page.getByTestId('wizard-summary-item-6')).toContainText('已跳过');
-      await expect(page.getByTestId('wizard-summary-item-7')).toContainText('已跳过');
-      await expectNoForbiddenWords(page, 'step-8-simple');
+      await expect(page.getByTestId('wizard-progress')).toBeVisible();
+      await expect(page.getByTestId('wizard-progress').getByRole('button')).toHaveCount(7);
+      for (const step of [3, 4, 5, 6]) {
+        await expect(page.getByTestId(`wizard-step-${step}`)).toBeVisible();
+        await expect(page.getByTestId('wizard-step-indicator')).toHaveText(`第 ${step} 步 / 共 7 步`);
+        await expect(page.getByTestId(/^wizard-tier-/)).toHaveCount(0);
+        await expectNoForbiddenWords(page, `step-${step}`);
+        await page.getByTestId('wizard-next-btn').click();
+      }
+      await expect(page.getByTestId('wizard-step-7')).toBeVisible();
+      await expect(page.getByTestId('wizard-step-indicator')).toHaveText('第 7 步 / 共 7 步');
+      await expect(page.getByTestId('wizard-summary-list')).not.toContainText('精细程度');
+      await expectNoForbiddenWords(page, 'step-7');
 
       // Generate
       await page.getByTestId('wizard-generate-btn').click();
@@ -206,9 +196,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
     }
   });
 
-  test('A5: Emby_Direct ruleset defaults to direct in step 5 (simple allows only proxy/direct/reject) and compiles first in mihomo config', async ({
-    page,
-  }) => {
+  test('Emby_Direct defaults to direct and compiles first in mihomo config', async ({ page }) => {
     test.setTimeout(60_000);
     await signInAdmin(page);
     await clearAllTemplatesAndPublications(page);
@@ -233,7 +221,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
 
     try {
       await page.goto('/admin/templates/new');
-      await openLegacyQuickCreateWizard(page);
+      await openOfficialWizard(page);
       await ensureAppSelected(page, 'mac', 'clash-verge-rev');
       await page.getByTestId('wizard-next-btn').click();
 
@@ -242,21 +230,30 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
       await page.getByTestId('wizard-skip-sub').check();
       await page.getByTestId('wizard-next-btn').click();
 
-      // Step 3: simple default -> Next
       await expect(page.getByTestId('wizard-step-3')).toBeVisible();
       await page.getByTestId('wizard-next-btn').click();
 
-      // Step 5: Emby_Direct defaults to 'direct' and simple route select has only 3 options
-      await expect(page.getByTestId('wizard-step-5')).toBeVisible();
+      // My Rules defaults this rule to direct and also offers explicit alternatives.
+      await expect(page.getByTestId('wizard-step-4')).toBeVisible();
       await expect(page.getByTestId(`wizard-ruleset-row-${embyId}`)).toBeVisible();
       const routeSelect = page.getByTestId(`wizard-ruleset-route-${embyId}`);
       await expect(routeSelect).toHaveValue('direct');
-      await expect(routeSelect.locator('option')).toHaveCount(3);
+      await expect(routeSelect.locator('option[value="region:JP"]')).toHaveCount(1);
+      await expect(routeSelect.locator('option[value="auto"]')).toHaveCount(1);
       await page.getByTestId(`wizard-ruleset-toggle-${embyId}`).check();
       await page.getByTestId('wizard-next-btn').click();
 
-      // Step 8: set name and generate
-      await expect(page.getByTestId('wizard-step-8')).toBeVisible();
+      await expect(page.getByTestId('wizard-step-5')).toBeVisible();
+      await page.getByTestId('wizard-next-btn').click();
+
+      await expect(page.getByTestId('wizard-step-6')).toBeVisible();
+      // Isolate policy rule order from the module's deliberately prepended direct rules.
+      const domesticAppsModule = page.getByTestId('wizard-module-switch-domestic-apps-direct');
+      await expect(domesticAppsModule).toHaveAttribute('aria-checked', 'true');
+      await domesticAppsModule.click();
+      await page.getByTestId('wizard-next-btn').click();
+
+      await expect(page.getByTestId('wizard-step-7')).toBeVisible();
       await page.getByTestId('wizard-name-input').fill('Emby 直连配置');
       await page.getByTestId('wizard-generate-btn').click();
 
@@ -284,9 +281,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
     }
   });
 
-  test('Pro tier: multi-airport + perProvider + 15 categories + trait pools + module groups/conflicts + Apple subs guide', async ({
-    page,
-  }) => {
+  test('multi-provider pools, scenario choices, module conflicts and Apple import guidance', async ({ page }) => {
     test.setTimeout(90_000);
     await signInAdmin(page);
     await clearAllTemplatesAndPublications(page);
@@ -295,7 +290,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
 
     try {
       await page.goto('/admin/templates/new');
-      await openLegacyQuickCreateWizard(page);
+      await openOfficialWizard(page);
       // Select both Clash Verge Rev (Mac) and Shadowrocket (iPhone)
       await ensureAppSelected(page, 'mac', 'clash-verge-rev');
       await ensureAppSelected(page, 'iphone', 'shadowrocket');
@@ -318,13 +313,8 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
       await page.getByTestId('wizard-combine-mode-perProvider').click();
       await page.getByTestId('wizard-next-btn').click();
 
-      // Step 3: choose Pro
+      // Policy groups and presets
       await expect(page.getByTestId('wizard-step-3')).toBeVisible();
-      await page.getByTestId('wizard-tier-pro').click();
-      await page.getByTestId('wizard-next-btn').click();
-
-      // Step 4: all 15 categories rendered, presets work
-      await expect(page.getByTestId('wizard-step-4')).toBeVisible();
       for (const cat of [
         'base',
         'ai',
@@ -343,26 +333,29 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
       await expect(page.getByTestId('wizard-scenario-toggle-ai')).toHaveAttribute('aria-checked', 'false');
       await page.getByTestId('wizard-preset-recommended').click();
       await expect(page.getByTestId('wizard-scenario-toggle-ai')).toHaveAttribute('aria-checked', 'true');
-      await expectNoForbiddenWords(page, 'step-4-pro');
+      await expectNoForbiddenWords(page, 'policy-groups');
       await page.getByTestId('wizard-next-btn').click();
 
-      // Step 5: My Rules in pro mode (shows region options if empty/non-empty)
+      // My Rules
+      await expect(page.getByTestId('wizard-step-4')).toBeVisible();
+      await page.getByTestId('wizard-next-btn').click();
+
+      // Node pools (detected regions + provider pools + trait pools)
       await expect(page.getByTestId('wizard-step-5')).toBeVisible();
-      await page.getByTestId('wizard-next-btn').click();
-
-      // Step 6: Node pools (detected regions + provider pools + trait pools)
-      await expect(page.getByTestId('wizard-step-6')).toBeVisible();
       await expect(page.getByTestId('wizard-pool-region-toggle-HK')).toBeChecked();
       await expect(page.getByTestId('wizard-pool-region-toggle-JP')).toBeChecked();
       await expect(page.getByTestId('wizard-pool-region-toggle-SG')).toBeChecked();
       await expect(page.getByTestId('wizard-pool-provider-section')).toBeVisible();
       await expect(page.getByTestId('wizard-pool-traits-section')).toBeVisible();
-      await page.getByTestId('wizard-pool-trait-toggle-pool-trait-gaming').uncheck();
-      await expectNoForbiddenWords(page, 'step-6-pro');
+      await expect(page.getByTestId('wizard-pool-provider-toggle')).toHaveAttribute('aria-checked', 'false');
+      await page.getByTestId('wizard-pool-provider-toggle').click();
+      await page.getByTestId('wizard-pool-trait-toggle-pool-trait-low-rate').check();
+      await expect(page.getByTestId('wizard-pool-trait-toggle-pool-trait-gaming')).not.toBeChecked();
+      await expectNoForbiddenWords(page, 'node-pools');
       await page.getByTestId('wizard-next-btn').click();
 
-      // Step 7: Module groups + partial/conflict handling
-      await expect(page.getByTestId('wizard-step-7')).toBeVisible();
+      // Modules and compatibility
+      await expect(page.getByTestId('wizard-step-6')).toBeVisible();
       for (const grp of ['dns-privacy', 'accuracy', 'direct', 'runtime']) {
         await expect(page.getByTestId(`wizard-module-group-${grp}`)).toBeVisible();
       }
@@ -372,14 +365,28 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
       await page.getByTestId('wizard-module-switch-block-encrypted-dns').click();
       await expect(page.getByTestId('wizard-module-conflict-notice')).toBeVisible();
       await expect(page.getByTestId('wizard-module-switch-dns-leak-guard')).toHaveAttribute('aria-checked', 'false');
-      await expectNoForbiddenWords(page, 'step-7-pro');
+      await expectNoForbiddenWords(page, 'modules');
       await page.getByTestId('wizard-next-btn').click();
 
-      // Step 8: summary & generate
-      await expect(page.getByTestId('wizard-step-8')).toBeVisible();
-      await page.getByTestId('wizard-name-input').fill('专业多机场配置');
-      await expectNoForbiddenWords(page, 'step-8-pro');
+      // Review and generate
+      await expect(page.getByTestId('wizard-step-7')).toBeVisible();
+      await page.getByTestId('wizard-name-input').fill('多机场配置');
+      const createResponse = page.waitForResponse(
+        (response) => response.request().method() === 'POST' && response.url().endsWith('/api/templates/quick-create'),
+      );
+      await expectNoForbiddenWords(page, 'review');
       await page.getByTestId('wizard-generate-btn').click();
+
+      const response = await createResponse;
+      expect(response.status()).toBe(201);
+      const { resolvedBody, combineMode } = await response.json();
+      expect(combineMode).toBe('perProvider');
+      const poolIds = resolvedBody.pools.map((pool: { id: string }) => pool.id);
+      expect(poolIds).toContain('pool-trait-low-rate');
+      expect(poolIds).not.toContain('pool-trait-gaming');
+      expect(resolvedBody.modules).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: 'block-encrypted-dns', enabled: true })]),
+      );
 
       // Completion page: separate cards for Clash Verge Rev and Shadowrocket; Apple card lists sub names without URLs
       await expect(page.getByTestId('wizard-done')).toBeVisible();
@@ -390,7 +397,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
       await expect(appleSubs).toContainText('主力机场');
       await expect(appleSubs).toContainText('备用机场');
       await expect(appleSubs).not.toContainText('https://mock-airport.example');
-      await expectNoForbiddenWords(page, 'done-pro');
+      await expectNoForbiddenWords(page, 'done-multi-provider');
 
       // Verify compiled mihomo YAML reflects perProvider, selected trait pools & module overrides
       const mihomoUrl = (await page.getByTestId('wizard-done-url-mihomo').innerText()).trim();
@@ -411,7 +418,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
     await page.setViewportSize({ width: 1280, height: 800 });
 
     await page.goto('/admin/templates/new');
-    await openLegacyQuickCreateWizard(page);
+    await openOfficialWizard(page);
     await ensureAppSelected(page, 'mac', 'clash-verge-rev');
     await page.getByTestId('wizard-next-btn').click();
 
@@ -420,33 +427,29 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
     await page.getByTestId('wizard-sub-input-0').fill('https://mock-airport.example/keep-me');
     await page.getByTestId('wizard-next-btn').click();
 
-    // Step 3 -> Advanced
-    await page.getByTestId('wizard-tier-advanced').click();
-    await page.getByTestId('wizard-next-btn').click();
-
-    // Step 4 -> toggle github ON
+    // Policy groups
     await page.getByTestId('wizard-scenario-toggle-github').click();
     await expect(page.getByTestId('wizard-scenario-toggle-github')).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('wizard-next-btn').click();
 
-    // Step 5 -> Next
+    // My Rules
     await page.getByTestId('wizard-next-btn').click();
 
-    // Step 6 -> uncheck KR
+    // Node pools
     await page.getByTestId('wizard-pool-region-toggle-KR').uncheck();
     await page.getByTestId('wizard-next-btn').click();
 
-    // Step 7 -> Back (check backward motion direction)
-    await expect(page.getByTestId('wizard-step-7')).toBeVisible();
-    await page.getByTestId('wizard-back-btn').click();
+    // Modules, then back to node pools
     await expect(page.getByTestId('wizard-step-6')).toBeVisible();
+    await page.getByTestId('wizard-back-btn').click();
+    await expect(page.getByTestId('wizard-step-5')).toBeVisible();
     await expect(page.getByTestId('wizard-step-panel')).toHaveAttribute('data-direction', 'backward');
     await expect(page.getByTestId('wizard-pool-region-toggle-KR')).not.toBeChecked();
 
-    // Advance to Step 8 and set custom name
+    // Advance to review and set a custom name
     await page.getByTestId('wizard-next-btn').click();
     await page.getByTestId('wizard-next-btn').click();
-    await expect(page.getByTestId('wizard-step-8')).toBeVisible();
+    await expect(page.getByTestId('wizard-step-7')).toBeVisible();
     await page.getByTestId('wizard-name-input').fill('保留数据模板');
 
     // Jump back to Step 2 via summary edit button
@@ -456,12 +459,12 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
     await expect(page.getByTestId('wizard-sub-name-0')).toHaveValue('测试主力机场');
     await expect(page.getByTestId('wizard-sub-input-0')).toHaveValue('https://mock-airport.example/keep-me');
 
-    // Jump directly to Step 4 via progress bar & verify github remained checked, then jump back to Step 8
-    await page.getByTestId('wizard-progress-step-4').click();
-    await expect(page.getByTestId('wizard-step-4')).toBeVisible();
+    // Jump to policy groups, verify GitHub is still enabled, then return to review.
+    await page.getByTestId('wizard-progress-step-3').click();
+    await expect(page.getByTestId('wizard-step-3')).toBeVisible();
     await expect(page.getByTestId('wizard-scenario-toggle-github')).toHaveAttribute('aria-checked', 'true');
-    await page.getByTestId('wizard-progress-step-8').click();
-    await expect(page.getByTestId('wizard-step-8')).toBeVisible();
+    await page.getByTestId('wizard-progress-step-7').click();
+    await expect(page.getByTestId('wizard-step-7')).toBeVisible();
     await expect(page.getByTestId('wizard-name-input')).toHaveValue('保留数据模板');
   });
 
@@ -483,7 +486,7 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
         await page.goto('/admin/templates/new');
 
         // Step 1
-        await openLegacyQuickCreateWizard(page);
+        await openOfficialWizard(page);
         await ensureAppSelected(page, 'mac', 'clash-verge-rev');
         await expectNoHorizontalOverflow(page, `${viewport.label}-step-1`);
         await page.screenshot({ path: join(BASELINE_DIR, `step-1-${viewport.label}.png`), fullPage: true });
@@ -498,42 +501,17 @@ test.describe('R4a 8-Step Guided Quick-Create Wizard (A4, A5 & R4a Flows)', () =
         await page.screenshot({ path: join(BASELINE_DIR, `step-2-${viewport.label}.png`), fullPage: true });
         await page.getByTestId('wizard-next-btn').click();
 
-        // Step 3 (select pro so steps 4, 6, 7 are all rendered for screenshots)
-        await expect(page.getByTestId('wizard-step-3')).toBeVisible();
-        await page.getByTestId('wizard-tier-pro').click();
-        await expectNoHorizontalOverflow(page, `${viewport.label}-step-3`);
-        await page.screenshot({ path: join(BASELINE_DIR, `step-3-${viewport.label}.png`), fullPage: true });
-        await page.getByTestId('wizard-next-btn').click();
+        for (const step of [3, 4, 5, 6]) {
+          await expect(page.getByTestId(`wizard-step-${step}`)).toBeVisible();
+          await expectNoHorizontalOverflow(page, `${viewport.label}-step-${step}`);
+          await page.screenshot({ path: join(BASELINE_DIR, `step-${step}-${viewport.label}.png`), fullPage: true });
+          await page.getByTestId('wizard-next-btn').click();
+        }
 
-        // Step 4
-        await expect(page.getByTestId('wizard-step-4')).toBeVisible();
-        await expectNoHorizontalOverflow(page, `${viewport.label}-step-4`);
-        await page.screenshot({ path: join(BASELINE_DIR, `step-4-${viewport.label}.png`), fullPage: true });
-        await page.getByTestId('wizard-next-btn').click();
-
-        // Step 5
-        await expect(page.getByTestId('wizard-step-5')).toBeVisible();
-        await expectNoHorizontalOverflow(page, `${viewport.label}-step-5`);
-        await page.screenshot({ path: join(BASELINE_DIR, `step-5-${viewport.label}.png`), fullPage: true });
-        await page.getByTestId('wizard-next-btn').click();
-
-        // Step 6
-        await expect(page.getByTestId('wizard-step-6')).toBeVisible();
-        await expectNoHorizontalOverflow(page, `${viewport.label}-step-6`);
-        await page.screenshot({ path: join(BASELINE_DIR, `step-6-${viewport.label}.png`), fullPage: true });
-        await page.getByTestId('wizard-next-btn').click();
-
-        // Step 7
         await expect(page.getByTestId('wizard-step-7')).toBeVisible();
+        await page.getByTestId('wizard-name-input').fill(`截图配置-${viewport.label}`);
         await expectNoHorizontalOverflow(page, `${viewport.label}-step-7`);
         await page.screenshot({ path: join(BASELINE_DIR, `step-7-${viewport.label}.png`), fullPage: true });
-        await page.getByTestId('wizard-next-btn').click();
-
-        // Step 8
-        await expect(page.getByTestId('wizard-step-8')).toBeVisible();
-        await page.getByTestId('wizard-name-input').fill(`截图配置-${viewport.label}`);
-        await expectNoHorizontalOverflow(page, `${viewport.label}-step-8`);
-        await page.screenshot({ path: join(BASELINE_DIR, `step-8-${viewport.label}.png`), fullPage: true });
         await page.getByTestId('wizard-generate-btn').click();
 
         // Done

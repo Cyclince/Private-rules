@@ -139,7 +139,11 @@ export function resolveCardForTemplate(
 ): ResolvedTemplateCard {
   const overrides = ref.overrides;
   const mergedGroup: AppCardGroup = {
+    ...baseCard.group,
     type: overrides?.group?.type ?? baseCard.group.type,
+    ...(baseCard.group.surgeSmart && overrides?.group?.type && overrides.group.type !== baseCard.group.type
+      ? { surgeSmart: false }
+      : {}),
     candidates: overrides?.group?.candidates
       ? structuredClone(overrides.group.candidates)
       : structuredClone(baseCard.group.candidates),

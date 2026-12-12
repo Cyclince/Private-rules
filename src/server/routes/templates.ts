@@ -28,13 +28,22 @@ import {
   updateTemplate,
 } from '../../application/templates';
 import {
+  COMMUNITY_CATALOG_CAPABILITIES,
   COMMUNITY_CATALOG_IMPORT_FORMATS,
   COMMUNITY_CATALOG_KINDS,
   COMMUNITY_CATALOG_SOURCES,
 } from '../../builtin/community-catalog';
 import { requireAuth } from '../../lib/auth';
 import { json } from '../../lib/response';
+import { APP_IDS, type AppId } from '../../shared/apps';
+import {
+  COMMUNITY_ASSET_KINDS,
+  COMMUNITY_NATIVE_TARGETS,
+  COMMUNITY_SOURCE_CLASSES,
+  COMMUNITY_SOURCE_FORMATS,
+} from '../../shared/community-template-catalog';
 import { AppError } from '../../shared/errors';
+import { TEMPLATE_IMPORT_FORMATS } from '../../shared/template-import-formats';
 import { outputProfileSchema, templateClientIdSchema } from '../../shared/schemas/publication';
 import {
   previewSubscriptionSchema,
@@ -60,6 +69,7 @@ const listTemplatesQuerySchema = z.object({
   q: z.string().optional(),
   cursor: z.string().optional(),
   limit: z.string().optional(),
+  includeSourceClasses: z.literal('1').optional(),
 });
 
 const createTemplateBodySchema = z.object({
@@ -105,7 +115,7 @@ const revertModificationBodySchema = z.object({
 });
 
 const importTemplateBodySchema = z.object({
-  format: z.enum(['acl4ssr-ini', 'mihomo-yaml']),
+  format: z.enum(TEMPLATE_IMPORT_FORMATS),
   content: z
     .string()
     .max(5 * 1024 * 1024)
@@ -121,6 +131,11 @@ const importTemplateBodySchema = z.object({
     .optional(),
   description: z.string().max(1000).optional(),
   save: z.boolean().optional().default(true),
+  routingOnly: z.boolean().optional(),
+  expectedContentHash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   note: z.string().max(500).optional(),
 });
 
@@ -135,8 +150,13 @@ const conflictResolutionSchema = z.discriminatedUnion('action', [
 ]);
 
 const rebaseTemplateBodySchema = z.object({
+  expectedUpdatedAt: z.string().trim().min(1).optional(),
+  expectedContentHash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   baseBody: templateBodySchema.optional(),
-  format: z.enum(['acl4ssr-ini', 'mihomo-yaml']).optional(),
+  format: z.enum(TEMPLATE_IMPORT_FORMATS).optional(),
   content: z
     .string()
     .max(5 * 1024 * 1024)
@@ -203,11 +223,20 @@ const previewTemplateBodySchema = z
 const optionalQueryEnum = <T extends readonly [string, ...string[]]>(values: T) =>
   z.preprocess((val) => (val === '' ? undefined : val), z.enum(values).optional());
 
+/** APP_IDS is a widened array; the enum helper needs the literal tuple shape. */
+const APP_ID_ENUM = APP_IDS as unknown as readonly [AppId, ...AppId[]];
+
 const listCommunityCatalogQuerySchema = z.object({
   source: optionalQueryEnum(COMMUNITY_CATALOG_SOURCES),
   tier: optionalQueryEnum(['simple', 'advanced', 'pro'] as const),
   mode: optionalQueryEnum(['select', 'fallback'] as const),
   kind: optionalQueryEnum(COMMUNITY_CATALOG_KINDS),
+  app: optionalQueryEnum(APP_ID_ENUM),
+  target: optionalQueryEnum(COMMUNITY_NATIVE_TARGETS),
+  assetKind: optionalQueryEnum(COMMUNITY_ASSET_KINDS),
+  sourceClass: optionalQueryEnum(COMMUNITY_SOURCE_CLASSES),
+  format: optionalQueryEnum(COMMUNITY_SOURCE_FORMATS),
+  capability: optionalQueryEnum(COMMUNITY_CATALOG_CAPABILITIES),
 });
 
 const previewCommunityBodySchema = z.object({
@@ -217,6 +246,10 @@ const previewCommunityBodySchema = z.object({
 });
 
 const createFromCommunityBodySchema = z.object({
+  expectedContentHash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   catalogId: z.string().trim().min(1).optional(),
   url: z.string().trim().url().optional(),
   format: z.enum(COMMUNITY_CATALOG_IMPORT_FORMATS).optional(),
@@ -232,9 +265,20 @@ const createFromCommunityBodySchema = z.object({
   note: z.string().max(500).optional(),
 });
 
+/**
+ * C4: one explicit decision for an ambiguous upstream group identity. `targetCardId: null` keeps
+ * the group as a new one. Which ids are acceptable is decided by the sync itself, against the
+ * *current* identity conflicts — the schema only bounds the shape and the payload size.
+ */
+const cardIdentityResolutionSchema = z.object({
+  importedCardId: z.string().trim().min(1).max(120),
+  targetCardId: z.string().trim().min(1).max(120).nullable(),
+});
+
 const syncUpstreamBodySchema = z
   .object({
     resolutions: z.array(conflictResolutionSchema).optional(),
+    identityResolutions: z.array(cardIdentityResolutionSchema).max(100).optional(),
     note: z.string().max(500).optional(),
     expectedUpdatedAt: z.string().trim().min(1).optional(),
   })
@@ -284,6 +328,12 @@ export const templateRoutes = new Hono<AppBindings>()
         tier: query.tier,
         mode: query.mode,
         kind: query.kind,
+        app: query.app,
+        target: query.target,
+        assetKind: query.assetKind,
+        sourceClass: query.sourceClass,
+        format: query.format,
+        capability: query.capability,
       }),
     );
   })
@@ -305,6 +355,7 @@ export const templateRoutes = new Hono<AppBindings>()
         query: query.q || undefined,
         cursor: query.cursor || undefined,
         limit,
+        includeSourceClasses: query.includeSourceClasses === '1',
       }),
     );
   })
@@ -352,7 +403,8 @@ export const templateRoutes = new Hono<AppBindings>()
         await purgeAllPublicationCaches(c.env);
         return json(result, { status: 201 });
       }
-      return json(result);
+      const { name, report } = result.imported;
+      return json(report.native ? { saved: false, imported: { name, report } } : result);
     },
   )
   .post(

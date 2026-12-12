@@ -7,6 +7,16 @@ import type {
 type TelegramApiResponse<T> = { ok: boolean; result?: T; description?: string };
 type Fetch = typeof globalThis.fetch;
 
+/** Deadline for user-visible sends and edits. */
+const CALL_TIMEOUT_MS = 15_000;
+
+/**
+ * Much shorter deadline for `answerCallbackQuery`: Telegram only uses the answer to
+ * stop the button spinner, so a stalled ack must be abandoned quickly instead of
+ * holding the webhook request (and the menu it blocks) for the full send timeout.
+ */
+const CALLBACK_ACK_TIMEOUT_MS = 3_000;
+
 function button(input: TelegramInlineButton) {
   if ('callbackData' in input) return { text: input.text, callback_data: input.callbackData };
   if ('webAppUrl' in input) return { text: input.text, web_app: { url: input.webAppUrl } };
@@ -28,12 +38,16 @@ export class TelegramHttpClient implements TelegramClient {
     this.endpoint = `https://api.telegram.org/bot${token}`;
   }
 
-  private async call<T = unknown>(method: string, payload: Record<string, unknown> = {}) {
+  private async call<T = unknown>(
+    method: string,
+    payload: Record<string, unknown> = {},
+    timeoutMs: number = CALL_TIMEOUT_MS,
+  ) {
     const response = await this.request(`${this.endpoint}/${method}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const body = (await response.json().catch(() => null)) as TelegramApiResponse<T> | null;
     if (!response.ok || !body?.ok) {
@@ -84,7 +98,7 @@ export class TelegramHttpClient implements TelegramClient {
     const response = await this.request(`${this.endpoint}/sendPhoto`, {
       method: 'POST',
       body: form,
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
     const body = (await response.json().catch(() => null)) as TelegramApiResponse<unknown> | null;
     if (!response.ok || !body?.ok) {
@@ -128,11 +142,17 @@ export class TelegramHttpClient implements TelegramClient {
   }
 
   answerCallbackQuery(callbackQueryId: string, options: { text?: string; showAlert?: boolean } = {}) {
-    return this.call('answerCallbackQuery', {
-      callback_query_id: callbackQueryId,
-      text: options.text,
-      show_alert: options.showAlert,
-    });
+    // Aborting on the short deadline also guarantees nothing keeps running after the
+    // handler returns: the request is cancelled, never orphaned in the background.
+    return this.call(
+      'answerCallbackQuery',
+      {
+        callback_query_id: callbackQueryId,
+        text: options.text,
+        show_alert: options.showAlert,
+      },
+      CALLBACK_ACK_TIMEOUT_MS,
+    );
   }
 
   setWebhook(url: string, options: { secretToken: string; allowedUpdates: string[] }) {

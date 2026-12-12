@@ -28,7 +28,7 @@ export function resolveRulePolicyName(
 ): string | undefined {
   if (!isRuleOnlyCard(card)) return cardGroupNameById.get(card.cardId);
   const targetCardId = card.effective.targetCardId?.trim();
-  if (!targetCardId) return undefined;
+  if (!targetCardId) return card.effective.nativeBuiltinPolicy;
   return cardGroupNameById.get(targetCardId);
 }
 
@@ -52,7 +52,7 @@ export function emitsRulesForCardInTemplate(
   if (!card.enabled || !emitsRulesForCard(card)) return false;
   if (!isRuleOnlyCard(card)) return true;
   const targetCardId = card.effective.targetCardId?.trim();
-  if (!targetCardId) return false;
+  if (!targetCardId) return card.effective.nativeBuiltinPolicy !== undefined;
   const target = resolvedCards.find((candidate) => candidate.cardId === targetCardId);
   return Boolean(target && target.enabled && !isRuleOnlyCard(target));
 }

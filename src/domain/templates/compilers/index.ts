@@ -1,5 +1,5 @@
 import type { TemplateClientId } from '../../../shared/clients';
-import { resolveTemplateCards } from '../model';
+import { resolveTemplateCards, validateTemplateGraph } from '../model';
 import { emitsRulesForCardInTemplate } from './card-policy';
 import { compileLoon } from './loon';
 import { compileMihomo } from './mihomo';
@@ -90,6 +90,60 @@ export type {
  */
 export function compileTemplate(client: TemplateClientId, input: CompileTemplateInput): CompiledConfigResult {
   const result = compileClientConfig(client, input);
+  const resolvedNativeCards = resolveTemplateCards(input.body, input.cards).cards;
+  const origin = input.body.importOrigin;
+  if (origin && ((origin.format !== 'acl4ssr-ini' && origin.format !== 'mihomo-yaml') || origin.contentHash)) {
+    const graph = validateTemplateGraph(input.body, input.cards);
+    if (
+      graph.cycles.length ||
+      graph.missingRefs.length ||
+      Object.values(graph.duplicateIds).some((ids) => ids.length)
+    ) {
+      result.report.items.push({
+        code: 'MISSING_CARD_REFERENCE',
+        severity: 'error',
+        message: 'Native profile references are unresolved or cyclic.',
+      });
+    }
+  }
+  if (
+    client !== 'surge' &&
+    resolvedNativeCards.some(
+      (card) =>
+        card.enabled &&
+        (card.effective.group.surgeSmart ||
+          card.effective.group.surgeIncludedGroupIds?.length ||
+          card.effective.group.surgeIncludeAll),
+    )
+  ) {
+    result.report.items.push({
+      code: 'NATIVE_CLIENT_SEMANTICS',
+      severity: 'error',
+      message: 'Surge native group semantics require a Surge profile or explicit restructuring.',
+    });
+  }
+  if (
+    resolvedNativeCards.some(
+      (card) =>
+        card.enabled &&
+        card.effective.matchers.some(
+          (matcher) => matcher.kind === 'remote' && matcher.nativeDomainSet && matcher.nativeClient !== client,
+        ),
+    )
+  ) {
+    result.report.items.push({
+      code: 'NATIVE_CLIENT_SEMANTICS',
+      severity: 'error',
+      message: 'Native domain sets require the originating client.',
+    });
+  }
+  if (client !== 'sing-box' && input.body.general?.singboxResolveStrategy) {
+    result.report.items.push({
+      code: 'NATIVE_CLIENT_SEMANTICS',
+      severity: 'error',
+      message: 'A native sing-box resolve action cannot be transferred to this client.',
+    });
+  }
   if (input.deniedRulesetIds && input.deniedRulesetIds.size > 0) {
     const resolved = resolveTemplateCards(input.body, input.cards);
     const seenDenied = new Set<string>();
@@ -114,6 +168,14 @@ export function compileTemplate(client: TemplateClientId, input: CompileTemplate
         }
       }
     }
+  }
+  const profile = input.body.ruleOutput?.profiles[client];
+  if (profile && !result.report.ruleOutputSummary) {
+    result.report.ruleOutputSummary = {
+      profile,
+      bytes: new TextEncoder().encode(result.content).length,
+      remoteReferences: result.report.ruleConversions?.filter((item) => item.mode === 'remote-reference').length ?? 0,
+    };
   }
   return result;
 }

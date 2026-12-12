@@ -91,33 +91,33 @@ test.describe('R4b template detail: tiers, node pools, preview, modules', () => 
     try {
       await page.goto(`/admin/templates/${templateId}`);
       await expect(page.getByTestId('template-detail-page')).toBeVisible();
-      await expect(page.getByTestId('template-tier-switch')).toHaveAttribute('data-tier', 'advanced');
+      const modeSwitch = page.getByTestId('template-mode-switch');
+      await expect(modeSwitch).toHaveAttribute('data-mode', 'simple');
+      await expect(page.getByTestId('template-simple-mode-panel')).toBeVisible();
 
-      // Advanced tier: policy-group cards are grouped by category
-      await expect(page.getByTestId('simple-routing-groups')).toBeVisible();
-      await expect(page.getByTestId('routing-group-ai')).toBeVisible();
-      await expect(page.getByTestId('routing-group-privacy')).toBeVisible();
-      await expect(page.getByTestId('simple-hub-cards')).toHaveCount(0);
-
-      // Advanced tier: no regular-expression editor yet
-      await page.getByTestId('template-tab-nodes').click();
-      await expect(page.getByTestId('simple-nodes-pools-card')).toBeVisible();
-      await expect(page.getByTestId('node-pool-new-btn')).toHaveCount(0);
-      await expect(page.getByTestId('node-pool-editor')).toHaveCount(0);
-
-      // Regions detected inside the airport are pre-checked and preview from cached names
-      await expect(page.getByTestId('node-pool-toggle-region-jp')).toBeChecked();
-      await expect(page.getByTestId('node-pool-row-region-jp')).toHaveAttribute('data-checked', 'true');
-      await expect(page.getByTestId('node-pool-empty-region-jp')).toHaveCount(0);
-
-      // Tick a region that has no cached nodes -> pool appears in the output with an empty hint
-      const sgToggle = page.getByTestId('node-pool-toggle-region-sg');
-      await expect(sgToggle).not.toBeChecked();
-      await sgToggle.click();
-      await expect(page.getByTestId('node-pool-row-region-sg')).toHaveAttribute('data-checked', 'true');
-      await expect(page.getByTestId('node-pool-empty-region-sg')).toBeVisible();
-
+      // Legacy complexity field remains readable via API
       let view = await readSimpleView(page, templateId);
+      expect(view.template.complexity).toBe('advanced');
+
+      // Switch to visual mode -> groups tab: verify existing JP region group and add SG region group
+      await page.getByTestId('template-mode-visual').click();
+      await expect(modeSwitch).toHaveAttribute('data-mode', 'visual');
+      await page.getByTestId('editor-center-tab-groups').click();
+      const groupsTab = page.getByTestId('editor-groups-tab');
+      await expect(groupsTab).toBeVisible();
+      await expect(groupsTab).toContainText('region-jp');
+
+      await groupsTab.locator('select').nth(-2).selectOption('SG');
+      await groupsTab.getByRole('button', { name: /添加地区组|Add region/i }).click();
+      await expect(groupsTab).toContainText('region-sg');
+
+      const saveGroupsPromise = page.waitForResponse(
+        (res) => res.url().endsWith(`/api/templates/${templateId}`) && res.request().method() === 'PATCH',
+      );
+      await page.getByTestId('editor-save-version-btn').click();
+      expect((await saveGroupsPromise).status()).toBe(200);
+
+      view = await readSimpleView(page, templateId);
       expect(view.nodes.nodeNames.length).toBeGreaterThan(0);
       let mihomo = await fetchMihomo(page, mihomoUrl(view));
       expect(mihomo).toContain('日本节点');
@@ -125,37 +125,7 @@ test.describe('R4b template detail: tiers, node pools, preview, modules', () => 
       const yamlWithRegion = parseYaml(mihomo) as { 'proxy-groups': Array<{ name: string }> };
       expect(yamlWithRegion['proxy-groups'].some((group) => group.name.includes('日本节点'))).toBe(true);
 
-      // Upgrade to Pro: pools and the regex editor become available
-      await page.getByTestId('template-tier-pro').click();
-      await expect(page.getByTestId('template-tier-switch')).toHaveAttribute('data-tier', 'pro');
-      await expect(page.getByTestId('template-tier-downgrade-dialog')).toHaveCount(0);
-
-      await page.getByTestId('template-tab-nodes').click();
-      await page.getByTestId('node-pool-new-btn').click();
-      await expect(page.getByTestId('node-pool-editor')).toBeVisible();
-      const poolName = `🏷 日本优选 ${suffix}`;
-      await page.getByTestId('node-pool-name-input').fill(poolName);
-      await page.getByTestId('node-pool-include-input').fill('日本|东京|大阪');
-      await expect(page.getByTestId('node-pool-preview').getByText('🇯🇵 日本 01')).toBeVisible();
-      await expect(page.getByTestId('node-pool-preview-count')).toContainText('3');
-      // "Test regex" input reports matches for an arbitrary pattern
-      await page.getByTestId('node-pool-regex-test-input').fill('香港');
-      await expect(page.getByTestId('node-pool-regex-test-result')).toContainText('2');
-      await page.getByTestId('node-pool-save-btn').click();
-      await expect(page.getByTestId('node-pool-custom-list')).toContainText('日本优选');
-
-      view = await readSimpleView(page, templateId);
-      mihomo = await fetchMihomo(page, mihomoUrl(view));
-      expect(mihomo).toContain('日本优选');
-
-      // Empty pool protection: a pattern that matches nothing shows the hint
-      await page.getByTestId('node-pool-new-btn').click();
-      await page.getByTestId('node-pool-name-input').fill(`🈳 空池 ${suffix}`);
-      await page.getByTestId('node-pool-include-input').fill('新加坡专线');
-      await expect(page.getByTestId('node-pool-preview-empty')).toBeVisible();
-      await page.getByTestId('node-pool-cancel-btn').click();
-
-      // Modules tab: switching off traffic sniffing removes the section from the output
+      // Modules tab: switching off traffic sniffing + saving removes the section from the output
       expect(mihomo).toContain('sniffer:');
       await page.getByTestId('template-tab-modules').click();
       await expect(page.getByTestId('simple-modules-tab')).toBeVisible();
@@ -163,30 +133,23 @@ test.describe('R4b template detail: tiers, node pools, preview, modules', () => 
       await expect(snifferSwitch).toHaveAttribute('aria-checked', 'true');
       await snifferSwitch.click();
       await expect(snifferSwitch).toHaveAttribute('aria-checked', 'false');
+
+      const saveModulesPromise = page.waitForResponse(
+        (res) => res.url().endsWith(`/api/templates/${templateId}`) && res.request().method() === 'PATCH',
+      );
+      await page.getByTestId('editor-save-version-btn').click();
+      expect((await saveModulesPromise).status()).toBe(200);
+
       view = await readSimpleView(page, templateId);
       mihomo = await fetchMihomo(page, mihomoUrl(view));
       expect(mihomo).not.toContain('sniffer:');
 
-      // Downgrade to Simple: confirmation first, then only the three destinations
-      await page.getByTestId('template-tab-routing').click();
-      await page.getByTestId('template-tier-simple').click();
-      await expect(page.getByTestId('template-tier-downgrade-dialog')).toBeVisible();
-      await expect(page.getByTestId('template-tier-downgrade-dialog')).toContainText('不会删除你的自定义');
-      await page.getByTestId('template-tier-downgrade-confirm').click();
-      await expect(page.getByTestId('template-tier-switch')).toHaveAttribute('data-tier', 'simple');
+      // Switch back to simple mode cleanly
+      await page.getByTestId('template-mode-simple').click();
+      await expect(modeSwitch).toHaveAttribute('data-mode', 'simple');
+      await expect(page.getByTestId('template-simple-mode-panel')).toBeVisible();
 
-      await expect(page.getByTestId('simple-hub-cards')).toBeVisible();
-      await expect(page.getByTestId('simple-hub-card-proxy')).toBeVisible();
-      await expect(page.getByTestId('simple-hub-card-direct')).toBeVisible();
-      await expect(page.getByTestId('simple-hub-card-reject')).toBeVisible();
-      await expect(page.getByTestId('simple-routing-groups')).toHaveCount(0);
-      await expect(page.getByTestId('simple-my-rules-list')).toHaveCount(0);
-
-      // Simple tier hides the pools entirely
-      await page.getByTestId('template-tab-nodes').click();
-      await expect(page.getByTestId('simple-nodes-pools-card')).toHaveCount(0);
-
-      // 390px: every tab stays inside the viewport in the simple tier
+      // 390px: every tab stays inside the viewport in simple mode
       await page.setViewportSize({ width: 390, height: 844 });
       for (const tab of ['routing', 'nodes', 'modules', 'output'] as const) {
         await page.getByTestId(`template-tab-${tab}`).click();
@@ -240,13 +203,24 @@ test.describe('R4b template detail: tiers, node pools, preview, modules', () => 
       expect(linksBefore.every((item) => !item.endsWith(':'))).toBe(true);
 
       await page.goto(`/admin/templates/${templateId}?tab=nodes`);
-      await expect(page.getByTestId('simple-nodes-tab')).toBeVisible();
-      await page.getByTestId('simple-nodes-add-btn').click();
-      await expect(page.getByTestId('simple-nodes-sub-form')).toBeVisible();
-      await page.getByTestId('simple-nodes-sub-name-input').fill(`机场二 ${suffix}`);
-      await page.getByTestId('simple-nodes-sub-input').fill(`https://airport-two.example.test/sub?token=TWO_${suffix}`);
-      await page.getByTestId('simple-nodes-sub-save-btn').click();
-      await expect(page.getByTestId('simple-nodes-sub-form')).toBeHidden();
+      await expect(page.getByTestId('advanced-nodes-panel')).toBeVisible();
+      const groupsTab = page.getByTestId('editor-groups-tab');
+      await groupsTab.getByPlaceholder('slot-backup').fill('slot-backup');
+      await groupsTab.locator('input').nth(1).fill(`机场二 ${suffix}`);
+      await groupsTab.getByRole('button', { name: /添加.*槽位|Add.*slot/i }).click();
+
+      const saveSlotPromise = page.waitForResponse(
+        (res) => res.url().endsWith(`/api/templates/${templateId}`) && res.request().method() === 'PATCH',
+      );
+      await page.getByTestId('advanced-nodes-save-btn').click();
+      expect((await saveSlotPromise).status()).toBe(200);
+
+      await expect(page.getByTestId('node-slot-slot-backup')).toBeVisible();
+      await page
+        .getByTestId('node-slot-url-slot-backup')
+        .fill(`https://airport-two.example.test/sub?token=TWO_${suffix}`);
+      await page.getByTestId('node-slot-save-slot-backup').click();
+      await expect(page.getByTestId('node-slot-masked-slot-backup')).toContainText('airport-two.example.test');
 
       const after = await readSimpleView(page, templateId);
       expect(after.nodes.subscriptions).toHaveLength(2);
@@ -254,10 +228,6 @@ test.describe('R4b template detail: tiers, node pools, preview, modules', () => 
         output.links.map((link) => `${link.client}:${link.url ?? ''}`),
       );
       expect(linksAfter).toEqual(linksBefore);
-
-      // Combined mode is offered once there is more than one airport
-      await expect(page.getByTestId('simple-combine-mode-merge')).toBeVisible();
-      await expect(page.getByTestId('simple-combine-mode-perProvider')).toBeVisible();
 
       // Every software still serves a valid configuration
       for (const link of after.outputs.flatMap((output) => output.links)) {

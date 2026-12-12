@@ -8,6 +8,9 @@ export class FakeTelegramClient implements TelegramClient {
   editedCaptions: Array<{ chatId: string; messageId: number; caption: string; replyMarkup?: TelegramReplyMarkup }> = [];
   deleted: Array<{ chatId: string; messageId: number }> = [];
   answered: Array<{ callbackQueryId: string; text?: string; showAlert?: boolean }> = [];
+  /** Number of `answerCallbackQuery` calls that started but have not settled yet. */
+  answersInFlight = 0;
+  private answerGate?: { promise: Promise<void>; release: () => void };
   webhook?: { url: string; secretToken: string; allowedUpdates: string[] };
   commands: Array<{ command: string; description: string }> = [];
   menuButton?: { text: string; webAppUrl: string };
@@ -65,9 +68,37 @@ export class FakeTelegramClient implements TelegramClient {
     this.deleted.push({ chatId, messageId });
     return true;
   }
+  /**
+   * Latches every `answerCallbackQuery` until `releaseAnswers()` is called, so a test
+   * can assert that menu rendering still proceeds while the ack is pending.
+   */
+  holdAnswers() {
+    if (!this.answerGate) {
+      let release!: () => void;
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      this.answerGate = { promise, release };
+    }
+  }
+
+  releaseAnswers() {
+    const gate = this.answerGate;
+    this.answerGate = undefined;
+    gate?.release();
+  }
+
   async answerCallbackQuery(callbackQueryId: string, options: { text?: string; showAlert?: boolean } = {}) {
     this.answered.push({ callbackQueryId, ...options });
-    return true;
+    const gate = this.answerGate;
+    if (!gate) return true;
+    this.answersInFlight += 1;
+    try {
+      await gate.promise;
+      return true;
+    } finally {
+      this.answersInFlight -= 1;
+    }
   }
   async setWebhook(url: string, options: { secretToken: string; allowedUpdates: string[] }) {
     this.webhook = { url, ...options };

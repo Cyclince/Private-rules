@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, ExternalLink, GitBranch, Layers, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import type { CheckUpstreamResult, SyncUpstreamResult } from '../../../application/templates/community';
+import type { CardIdentityConflictReason } from '../../../domain/templates';
 import type { TemplateRecord } from '../../../shared/schemas/template';
 import { useI18n, type MessageKey } from '../../i18n';
 import { api, formatApiError, readApiJson } from '../../lib/api';
@@ -17,10 +18,21 @@ import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Switch } from '../ui/switch';
 import {
+  IDENTITY_NEW_GROUP_SENTINEL,
   buildEmojiPrefixOverlay,
+  buildSyncUpstreamPayload,
+  canConfirmUpstreamSync,
+  getAvailableOverlayActions,
+  getIdentityMappedTargetIds,
+  resolveCandidateCardDisplay,
+  resolveImportedCardDisplay,
   resolveUpstreamErrorDisplay,
   safeExternalRepoUrl,
   summarizeRebaseDiff,
+  validateIdentitySelections,
+  validateOverlayResolutions,
+  type IdentitySelectionState,
+  type OverlaySelectionState,
 } from './template-community-helpers';
 
 type TemplateUpstreamBarProps = {
@@ -65,6 +77,12 @@ function renderStatusBadge(meta: NonNullable<TemplateRecord['upstreamMeta']>, t:
   return null;
 }
 
+const IDENTITY_REASON_KEYS: Record<CardIdentityConflictReason, MessageKey> = {
+  'ambiguous-native-id': 'templateUpstream.identityReason.ambiguous-native-id',
+  'ambiguous-duplicate-name': 'templateUpstream.identityReason.ambiguous-duplicate-name',
+  'ambiguous-rename': 'templateUpstream.identityReason.ambiguous-rename',
+};
+
 /**
  * Context bar rendered below the template detail header in both simple and
  * advanced editor modes. Displays upstream attribution/sync status (when
@@ -91,6 +109,8 @@ export function TemplateUpstreamBar({
     CheckUpstreamResult,
     { status: 'update-available' }
   > | null>(null);
+  const [identitySelections, setIdentitySelections] = useState<IdentitySelectionState>({});
+  const [overlaySelections, setOverlaySelections] = useState<OverlaySelectionState>({});
   const [syncBaselineUpdatedAt, setSyncBaselineUpdatedAt] = useState<string | null>(null);
   const [checkErrorCode, setCheckErrorCode] = useState<string | null>(null);
 
@@ -138,6 +158,8 @@ export function TemplateUpstreamBar({
       if (result.status === 'up-to-date') {
         setCheckErrorCode(null);
         setPendingUpdate(null);
+        setIdentitySelections({});
+        setOverlaySelections({});
         setSyncBaselineUpdatedAt(null);
         notify({ title: t('templateUpstream.upToDateToast'), variant: 'success' });
         return;
@@ -145,6 +167,8 @@ export function TemplateUpstreamBar({
       if (result.status === 'error') {
         setCheckErrorCode(result.errorCode);
         setPendingUpdate(null);
+        setIdentitySelections({});
+        setOverlaySelections({});
         setSyncBaselineUpdatedAt(null);
         const errDisplay = resolveUpstreamErrorDisplay(result.errorCode);
         const msg = errDisplay.status ? t(errDisplay.key).replace('{status}', errDisplay.status) : t(errDisplay.key);
@@ -157,6 +181,8 @@ export function TemplateUpstreamBar({
           : preCheckUpdatedAt;
       setCheckErrorCode(null);
       setSyncBaselineUpdatedAt(checkedUpdatedAt);
+      setIdentitySelections({});
+      setOverlaySelections({});
       setPendingUpdate(result);
     },
     onError: (err) => {
@@ -167,10 +193,17 @@ export function TemplateUpstreamBar({
   const syncMutation = useMutation({
     mutationFn: async () => {
       const expectedUpdatedAt = syncBaselineUpdatedAt ?? template?.updatedAt ?? undefined;
+      const payload = buildSyncUpstreamPayload({
+        expectedUpdatedAt,
+        identityConflicts: pendingUpdate?.identityConflicts,
+        identitySelections,
+        conflicts: pendingUpdate?.conflicts,
+        overlaySelections,
+      });
       return readApiJson<SyncUpstreamResult>(
         await api.api.templates[':id']['sync-upstream'].$post({
           param: { id: templateId },
-          json: expectedUpdatedAt ? { expectedUpdatedAt } : {},
+          json: payload,
         }),
       );
     },
@@ -184,6 +217,7 @@ export function TemplateUpstreamBar({
                 conflicts: result.conflicts,
                 hasConflicts: true,
                 resolvedBody: result.resolvedBody,
+                ...(result.identityConflicts !== undefined ? { identityConflicts: result.identityConflicts } : {}),
               }
             : prev,
         );
@@ -191,6 +225,8 @@ export function TemplateUpstreamBar({
         return;
       }
       setPendingUpdate(null);
+      setIdentitySelections({});
+      setOverlaySelections({});
       setSyncBaselineUpdatedAt(null);
       setCheckErrorCode(null);
       await Promise.all([
@@ -222,6 +258,34 @@ export function TemplateUpstreamBar({
   const checkedAtText = formatDateTime(upstreamMeta?.lastCheckedAt, locale);
   const syncedAtText = formatDateTime(upstreamMeta?.lastSyncedAt, locale);
   const diffSummary = pendingUpdate ? summarizeRebaseDiff(pendingUpdate.diff) : null;
+  const identityConflicts = pendingUpdate?.identityConflicts ?? [];
+  const identityValidation = useMemo(
+    () => validateIdentitySelections(pendingUpdate?.identityConflicts, identitySelections),
+    [pendingUpdate?.identityConflicts, identitySelections],
+  );
+  const mappedTargetIds = useMemo(
+    () => getIdentityMappedTargetIds(pendingUpdate?.identityConflicts, identitySelections),
+    [pendingUpdate?.identityConflicts, identitySelections],
+  );
+  const overlayValidation = useMemo(
+    () => validateOverlayResolutions(pendingUpdate?.conflicts, overlaySelections, mappedTargetIds),
+    [pendingUpdate?.conflicts, overlaySelections, mappedTargetIds],
+  );
+  const canConfirmSync = canConfirmUpstreamSync({
+    readOnly,
+    hasUnsavedChanges,
+    isPending: syncMutation.isPending,
+    pendingUpdate,
+    identityValidation,
+    overlayValidation,
+  });
+
+  const closeSyncDialog = () => {
+    setPendingUpdate(null);
+    setIdentitySelections({});
+    setOverlaySelections({});
+    syncMutation.reset();
+  };
 
   if (detailQuery.isLoading && !detailQuery.data) {
     return (
@@ -357,7 +421,7 @@ export function TemplateUpstreamBar({
       <Dialog
         open={pendingUpdate !== null}
         onOpenChange={(open) => {
-          if (!open && !syncMutation.isPending) setPendingUpdate(null);
+          if (!open && !syncMutation.isPending) closeSyncDialog();
         }}
       >
         <DialogContent data-testid="upstream-sync-dialog" aria-labelledby={syncDialogTitleId} className="max-w-xl">
@@ -483,8 +547,129 @@ export function TemplateUpstreamBar({
                 )}
               </div>
 
+              {/* Policy Group Identity Ambiguities (C4) */}
+              {identityConflicts.length > 0 ? (
+                <div
+                  data-testid="upstream-identity-conflicts-box"
+                  className="flex flex-col gap-2.5 rounded-[var(--radius-md)] border border-warning/60 bg-warning/10 p-3"
+                >
+                  <div className="flex items-center gap-1.5 font-semibold text-text">
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-warning" />
+                    <span>
+                      {t('templateUpstream.identitySectionTitle').replace('{count}', String(identityConflicts.length))}
+                    </span>
+                  </div>
+                  <p className="text-text-muted">{t('templateUpstream.identitySectionGuidance')}</p>
+
+                  <div className="flex flex-col gap-2">
+                    {identityConflicts.map((conflict, idx) => (
+                      <div
+                        key={`${conflict.reason}-${conflict.originalName}-${idx}`}
+                        className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-border bg-surface p-2.5"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="warning">{t(IDENTITY_REASON_KEYS[conflict.reason])}</Badge>
+                          <span className="font-medium text-text">{conflict.originalName}</span>
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                          {conflict.importedCardIds.map((importedCardId) => {
+                            const importedDisplay = resolveImportedCardDisplay(
+                              importedCardId,
+                              conflict.originalName,
+                              pendingUpdate.resolvedBody.embeddedCards,
+                            );
+                            const currentChoice = identitySelections[importedCardId];
+                            const selectValue =
+                              currentChoice === undefined
+                                ? ''
+                                : currentChoice === null
+                                  ? IDENTITY_NEW_GROUP_SENTINEL
+                                  : currentChoice;
+
+                            return (
+                              <div
+                                key={importedCardId}
+                                data-testid={`upstream-identity-item-${importedCardId}`}
+                                className="flex flex-col gap-1.5 rounded-[var(--radius-sm)] border border-border/70 bg-surface-muted p-2 sm:flex-row sm:items-center sm:justify-between"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate font-medium text-text">{importedDisplay.displayName}</div>
+                                  <div className="truncate font-mono text-[11px] text-text-muted">
+                                    {t('templateUpstream.identityInternalIdHint').replace(
+                                      '{id}',
+                                      importedDisplay.cardId,
+                                    )}
+                                  </div>
+                                </div>
+                                <select
+                                  data-testid={`upstream-identity-select-${importedCardId}`}
+                                  aria-label={importedDisplay.displayName}
+                                  value={selectValue}
+                                  disabled={readOnly || syncMutation.isPending}
+                                  onChange={(event) => {
+                                    const raw = event.target.value;
+                                    setIdentitySelections((prev) => {
+                                      const next = { ...prev };
+                                      if (raw === '') {
+                                        delete next[importedCardId];
+                                      } else if (raw === IDENTITY_NEW_GROUP_SENTINEL) {
+                                        next[importedCardId] = null;
+                                      } else {
+                                        next[importedCardId] = raw;
+                                      }
+                                      return next;
+                                    });
+                                  }}
+                                  className="h-8 rounded-[var(--radius-sm)] border border-border bg-surface px-2 text-xs text-text focus:outline-none focus:ring-2 focus:ring-primary/40 sm:w-60"
+                                >
+                                  <option value="">{t('templateUpstream.identityPlaceholder')}</option>
+                                  <option value={IDENTITY_NEW_GROUP_SENTINEL}>
+                                    {t('templateUpstream.identityNewGroupOption')}
+                                  </option>
+                                  {conflict.candidateCardIds.map((candidateId) => {
+                                    const candidateDisplay = resolveCandidateCardDisplay(
+                                      candidateId,
+                                      template?.baseBody.embeddedCards,
+                                    );
+                                    return (
+                                      <option key={candidateId} value={candidateId}>
+                                        {candidateDisplay.displayName} ({candidateDisplay.cardId})
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {identityValidation.duplicateTargetIds.length > 0 ? (
+                    <div
+                      role="alert"
+                      data-testid="upstream-identity-duplicate-error"
+                      className="rounded-[var(--radius-sm)] border border-danger/50 bg-danger/10 px-2.5 py-1.5 text-danger"
+                    >
+                      {t('templateUpstream.identityDuplicateError')}
+                    </div>
+                  ) : null}
+
+                  {identityValidation.missingImportedIds.length > 0 ? (
+                    <div data-testid="upstream-identity-missing-hint" className="text-text-muted">
+                      {t('templateUpstream.identityMissingHint').replace(
+                        '{count}',
+                        String(identityValidation.missingImportedIds.length),
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
               {/* Overlay Replay Impact / Conflicts */}
-              {pendingUpdate.hasConflicts && pendingUpdate.conflicts.length > 0 ? (
+              {pendingUpdate.conflicts.length > 0 ? (
                 <div
                   role="alert"
                   data-testid="upstream-conflicts-box"
@@ -498,20 +683,78 @@ export function TemplateUpstreamBar({
                   </div>
                   <p className="text-text">{t('templateUpstream.conflictsGuidance')}</p>
                   <ul className="flex flex-col gap-1.5">
-                    {pendingUpdate.conflicts.map((conflict) => (
-                      <li
-                        key={`${conflict.opIndex}-${conflict.targetId}-${conflict.reason}`}
-                        data-testid={`upstream-conflict-item-${conflict.opIndex}`}
-                        className="rounded-[var(--radius-sm)] border border-danger/30 bg-surface px-2.5 py-1.5 text-text"
-                      >
-                        <span className="font-medium">{conflict.targetId}</span>
-                        <span className="text-text-muted"> ({conflict.reason}) — </span>
-                        <span>{conflict.message}</span>
-                      </li>
-                    ))}
+                    {pendingUpdate.conflicts.map((conflict) => {
+                      const actions = getAvailableOverlayActions(conflict, mappedTargetIds);
+                      const currentChoice = overlaySelections[conflict.opIndex];
+                      const selectValue =
+                        currentChoice === 'keep' && actions.canKeep
+                          ? 'keep'
+                          : currentChoice === 'drop' && actions.canDrop
+                            ? 'drop'
+                            : '';
+                      return (
+                        <li
+                          key={`${conflict.opIndex}-${conflict.targetId}-${conflict.reason}`}
+                          data-testid={`upstream-conflict-item-${conflict.opIndex}`}
+                          className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-danger/30 bg-surface px-2.5 py-2 text-text sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="font-medium">{conflict.targetId}</span>
+                            <span className="text-text-muted"> ({conflict.reason}) — </span>
+                            <span>{conflict.message}</span>
+                            {actions.hasRetargetOnly ? (
+                              <p className="mt-1 text-[11px] text-text-muted">
+                                {t('templateUpstream.overlayRetargetHint')}
+                              </p>
+                            ) : null}
+                          </div>
+                          {actions.canKeep || actions.canDrop ? (
+                            <select
+                              data-testid={`upstream-conflict-select-${conflict.opIndex}`}
+                              aria-label={conflict.targetId}
+                              value={selectValue}
+                              disabled={readOnly || syncMutation.isPending}
+                              onChange={(event) => {
+                                const raw = event.target.value;
+                                setOverlaySelections((prev) => {
+                                  const next = { ...prev };
+                                  if (raw === 'keep' || raw === 'drop') {
+                                    next[conflict.opIndex] = raw;
+                                  } else {
+                                    delete next[conflict.opIndex];
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className="h-8 shrink-0 rounded-[var(--radius-sm)] border border-border bg-surface px-2 text-xs text-text focus:outline-none focus:ring-2 focus:ring-primary/40 sm:w-52"
+                            >
+                              <option value="">{t('templateUpstream.overlayActionPlaceholder')}</option>
+                              {actions.canKeep ? (
+                                <option value="keep">
+                                  {actions.keepViaIdentityMap
+                                    ? t('templateUpstream.overlayActionKeepMapped')
+                                    : t('templateUpstream.overlayActionKeep')}
+                                </option>
+                              ) : null}
+                              {actions.canDrop ? (
+                                <option value="drop">{t('templateUpstream.overlayActionDrop')}</option>
+                              ) : null}
+                            </select>
+                          ) : null}
+                        </li>
+                      );
+                    })}
                   </ul>
+                  {overlayValidation.missingOpIndices.length > 0 ? (
+                    <div data-testid="upstream-overlay-missing-hint" className="text-text">
+                      {t('templateUpstream.overlayMissingHint').replace(
+                        '{count}',
+                        String(overlayValidation.missingOpIndices.length),
+                      )}
+                    </div>
+                  ) : null}
                 </div>
-              ) : (
+              ) : identityConflicts.length === 0 ? (
                 <div
                   data-testid="upstream-no-conflicts-box"
                   className="flex items-center gap-2 rounded-[var(--radius-md)] border border-success/40 bg-success/10 p-3 text-text"
@@ -519,26 +762,31 @@ export function TemplateUpstreamBar({
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
                   <span>{t('templateUpstream.noConflictsNotice').replace('{count}', String(modificationCount))}</span>
                 </div>
-              )}
+              ) : null}
+
+              {syncMutation.isError ? (
+                <div
+                  role="alert"
+                  data-testid="upstream-sync-error"
+                  className="rounded-[var(--radius-sm)] border border-danger/50 bg-danger/10 px-3 py-2 text-danger"
+                >
+                  {formatApiError(syncMutation.error, locale)}
+                </div>
+              ) : null}
             </div>
           ) : null}
 
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={syncMutation.isPending}
-              onClick={() => setPendingUpdate(null)}
-            >
+            <Button type="button" variant="outline" disabled={syncMutation.isPending} onClick={closeSyncDialog}>
               {t('common.cancel')}
             </Button>
             <Button
               type="button"
               variant="primary"
               data-testid="upstream-sync-confirm-btn"
-              disabled={readOnly || hasUnsavedChanges || syncMutation.isPending || Boolean(pendingUpdate?.hasConflicts)}
+              disabled={!canConfirmSync}
               onClick={() => {
-                if (!hasUnsavedChanges) syncMutation.mutate();
+                if (canConfirmSync) syncMutation.mutate();
               }}
             >
               {syncMutation.isPending ? t('templateUpstream.syncingBtn') : t('templateUpstream.syncConfirmBtn')}

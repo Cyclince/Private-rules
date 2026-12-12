@@ -90,7 +90,7 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
         await page.goto('/admin/templates');
         await expect(page.getByTestId('templates-page')).toBeVisible();
         await expect(page.getByTestId('templates-new-btn')).toBeVisible();
-        await expect(page.getByTestId('templates-groups-btn')).toBeVisible();
+        await expect(page.getByTestId('subnav-node-management')).toBeVisible();
         await expect(page.getByTestId('templates-import-btn')).toBeVisible();
         await expectNoHorizontalOverflow(page);
 
@@ -110,10 +110,7 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
 
         await page.goto(`/admin/templates/${starterTemplateId}`);
         await expect(page.getByTestId('template-detail-page')).toBeVisible();
-        const advToggle = page.getByTestId('template-advanced-toggle');
-        if ((await advToggle.getAttribute('aria-checked')) !== 'true') {
-          await advToggle.click();
-        }
+        await page.getByTestId('template-mode-visual').click();
         await expect(page.getByTestId('template-editor-page')).toBeVisible();
         await expect(page.getByTestId('editor-version-badge')).toHaveCount(0);
         await expectNoHorizontalOverflow(page);
@@ -122,6 +119,7 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
         // 2. STRATIFIED KEYBOARD DRAG REORDER + CROSS-LAYER WARNING
         // ============================================================
         await switchMobileStep(page, viewport.width, 'editor');
+        await page.getByTestId('editor-center-tab-rules').click();
         const domesticRow = page.getByTestId('template-card-row-domestic-direct');
         await expect(domesticRow).toBeVisible();
         const initialDomesticIdx = Number(await domesticRow.getAttribute('data-card-index'));
@@ -283,8 +281,10 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
         await page.getByTestId('import-confirm-save-btn').click();
 
         await expect(page).toHaveURL(/\/admin\/templates\/[^/]+/);
-        await expect(page.getByTestId('template-editor-page')).toBeVisible();
+        await expect(page.getByTestId('template-detail-page')).toBeVisible();
         await expect(page.getByTestId('editor-template-title')).toContainText(`Imported ${suffix}`);
+        await page.getByTestId('template-mode-visual').click();
+        await expect(page.getByTestId('template-editor-page')).toBeVisible();
 
         const importedId = new URL(page.url()).pathname.split('/').pop()!;
         createdTemplateIds.push(importedId);
@@ -362,17 +362,15 @@ test.describe('M4.4b Template List & Visual Template Editor', () => {
       await expect(tgPage.getByTestId('templates-import-btn')).toHaveCount(0);
       await expectNoHorizontalOverflow(tgPage);
 
-      // Editor page is read-only (both normal mode and advanced mode)
+      // Editor page is read-only (both simple mode and visual mode)
       await tgPage.goto(`/admin/templates/${templateId}`);
       await expect(tgPage.getByTestId('template-detail-page')).toBeVisible();
       await expect(tgPage.getByTestId('templates-telegram-readonly')).toBeVisible();
       await expectNoHorizontalOverflow(tgPage);
 
-      const tgAdvToggle = tgPage.getByTestId('template-advanced-toggle');
-      if ((await tgAdvToggle.getAttribute('aria-checked')) !== 'true') {
-        await tgAdvToggle.click();
-      }
+      await tgPage.getByTestId('template-mode-visual').click();
       await expect(tgPage.getByTestId('template-editor-page')).toBeVisible();
+      await tgPage.getByTestId('editor-center-tab-rules').click();
       await expect(tgPage.getByTestId('templates-telegram-readonly')).toBeVisible();
       await expect(tgPage.getByTestId('editor-save-version-btn')).toHaveCount(0);
       await expect(tgPage.getByTestId('drag-handle-lan-direct')).toBeDisabled();

@@ -1,3 +1,4 @@
+import { selectTemplateRuleOutput } from '../../domain/templates/rule-output';
 import { buildMetacubexGeositeListUrl } from '../../builtin/catalog-migration';
 import { createRepositories } from '../../data/repositories';
 import { remoteRulesetUrlHash } from '../../data/repositories/remote-ruleset-cache';
@@ -357,16 +358,29 @@ export async function collectAllowlistedRemoteSources(
       cardMaps.set(bodyKey, cards);
     }
 
-    // Covers catalog entries and enhancement-module synthesized GeoSite cards too.
-    const referenced = collectReferencedSources(body, cards, catalogIndex);
-    for (const name of referenced.geositeNames) {
-      const normalized = name.trim().toLowerCase();
-      if (normalized && GEOSITE_NAME_PATTERN.test(normalized)) geositeNames.add(normalized);
+    const effectiveBodies = new Map<string, TemplateBody>();
+    for (const client of publication.clients) {
+      const profile = body.ruleOutput?.profiles[client] === 'url-rulesets' ? 'url-rulesets' : 'base';
+      if (effectiveBodies.has(profile)) continue;
+      if (profile === 'base') {
+        effectiveBodies.set(profile, body);
+      } else {
+        const selected = selectTemplateRuleOutput(body, client);
+        if (!selected.items.some((item) => item.severity === 'error')) effectiveBodies.set(profile, selected.body);
+      }
     }
+    for (const effective of effectiveBodies.values()) {
+      // Includes catalog entries and GeoSite sources introduced by enabled modules.
+      const referenced = collectReferencedSources(effective, cards, catalogIndex);
+      for (const name of referenced.geositeNames) {
+        const normalized = name.trim().toLowerCase();
+        if (normalized && GEOSITE_NAME_PATTERN.test(normalized)) geositeNames.add(normalized);
+      }
 
-    const { remote } = collectCardSources(body, cards, catalogIndex);
-    for (const item of remote) {
-      await indexRemoteUrl(remoteSources, item.url, item.behavior, item.format);
+      const { remote } = collectCardSources(effective, cards, catalogIndex);
+      for (const item of remote) {
+        await indexRemoteUrl(remoteSources, item.url, item.behavior, item.format);
+      }
     }
   }
 

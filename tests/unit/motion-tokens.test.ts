@@ -52,13 +52,12 @@ describe('M3.5 unified motion tokens and reduced-motion rules', () => {
     );
 
     const [subs, templates, wizard, wizardSteps, wizardMotionCss, nodesTab, overview] = await Promise.all([
-      readFile(resolve(process.cwd(), 'src/web/routes/subscriptions.index.tsx'), 'utf8'),
+      readFile(resolve(process.cwd(), 'src/web/components/publish/PublishCenterPage.tsx'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/web/routes/templates.index.tsx'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/web/components/templates/QuickCreateWizard.tsx'), 'utf8'),
       Promise.all(
         [
           'WizardStepSubscriptions.tsx',
-          'WizardStepComplexity.tsx',
           'WizardStepPolicyGroups.tsx',
           'WizardStepNodePools.tsx',
           'WizardStepModules.tsx',

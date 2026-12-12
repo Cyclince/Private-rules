@@ -1,6 +1,11 @@
 import { CLIENT_CAPABILITIES, type ClientCapabilities } from '../../domain/templates/capabilities';
 import { emitsRulesForCardInTemplate } from '../../domain/templates/compilers/card-policy';
 import type {
+  RuleConversionEntry,
+  RuleConversionMode,
+  RuleConversionSourceKind,
+} from '../../domain/templates/compilers/rule-conversions';
+import type {
   CompatibilityItem,
   CompatibilityItemCode,
   CompatibilityReport,
@@ -79,6 +84,7 @@ export type ClientConsistencySummary = {
   hasUnknownMrsWarning: boolean;
   diagnostics: DiagnosticGroup;
   plannedRemoteSources: PlannedRemoteSourceDiff[];
+  ruleConversions: RuleConversionEntry[];
   capability: ClientCapabilitySnapshot;
 };
 
@@ -265,6 +271,80 @@ export function planTemplateRemoteSourcesForClient(
   return plans;
 }
 
+const VALID_CONVERSION_SOURCES = new Set<RuleConversionSourceKind>([
+  'geoip',
+  'geosite',
+  'local-ruleset',
+  'url-ruleset',
+  'inline-rule',
+]);
+
+const VALID_CONVERSION_MODES = new Set<RuleConversionMode>(['native', 'remote-reference', 'inline', 'unavailable']);
+
+/**
+ * Normalizes `report.ruleConversions` with safe fallbacks for legacy reports where
+ * `ruleConversions` or optional entry fields may be absent, and redacts any accidental URLs.
+ */
+export function normalizeRuleConversions(
+  entries?: readonly Partial<RuleConversionEntry>[] | null,
+): RuleConversionEntry[] {
+  if (!Array.isArray(entries)) return [];
+  const result: RuleConversionEntry[] = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const raw = entries[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const source: RuleConversionSourceKind =
+      raw.source && VALID_CONVERSION_SOURCES.has(raw.source) ? raw.source : 'url-ruleset';
+    const mode: RuleConversionMode = raw.mode && VALID_CONVERSION_MODES.has(raw.mode) ? raw.mode : 'unavailable';
+    const action =
+      typeof raw.action === 'string' && raw.action.trim() ? redactUrlsInMessage(raw.action.trim()) : undefined;
+    const targetFormat =
+      typeof raw.targetFormat === 'string' && raw.targetFormat.trim() ? raw.targetFormat.trim() : undefined;
+    const geoName = typeof raw.geoName === 'string' && raw.geoName.trim() ? raw.geoName.trim() : undefined;
+    const providerId = typeof raw.providerId === 'string' && raw.providerId.trim() ? raw.providerId.trim() : undefined;
+    const diagnosticCodes = Array.isArray(raw.diagnosticCodes)
+      ? raw.diagnosticCodes.filter((c: unknown): c is CompatibilityItemCode => typeof c === 'string' && c.length > 0)
+      : undefined;
+
+    result.push({
+      cardId: typeof raw.cardId === 'string' && raw.cardId.trim() ? raw.cardId.trim() : `entry-${i}`,
+      matcherIndex: typeof raw.matcherIndex === 'number' && Number.isFinite(raw.matcherIndex) ? raw.matcherIndex : i,
+      ...(providerId ? { providerId } : {}),
+      source,
+      mode,
+      ...(action ? { action } : {}),
+      ...(targetFormat ? { targetFormat } : {}),
+      ...(geoName ? { geoName } : {}),
+      ...(diagnosticCodes && diagnosticCodes.length > 0 ? { diagnosticCodes } : {}),
+    });
+  }
+  return result;
+}
+
+export type ClientRequestSequencer = {
+  next: (client: TemplateClientId) => { seq: number; client: TemplateClientId };
+  isLatest: (seq: number, client: TemplateClientId) => boolean;
+};
+
+/**
+ * Tracks monotonically increasing client-selection request sequence numbers so a late
+ * response from an earlier client selection never overwrites a newer selection.
+ */
+export function createClientRequestSequencer(): ClientRequestSequencer {
+  let latestSeq = 0;
+  let latestClient: TemplateClientId | null = null;
+  return {
+    next(client) {
+      latestSeq += 1;
+      latestClient = client;
+      return { seq: latestSeq, client };
+    },
+    isLatest(seq, client) {
+      return seq === latestSeq && client === latestClient;
+    },
+  };
+}
+
 export function buildClientCapabilitySnapshot(client: TemplateClientId): ClientCapabilitySnapshot {
   const caps = CLIENT_CAPABILITIES[client];
   return {
@@ -329,6 +409,7 @@ export function summarizeClientConsistency(
     hasUnknownMrsWarning,
     diagnostics,
     plannedRemoteSources,
+    ruleConversions: normalizeRuleConversions(preview.report.ruleConversions),
     capability: buildClientCapabilitySnapshot(client),
   };
 }

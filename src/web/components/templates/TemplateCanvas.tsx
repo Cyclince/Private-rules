@@ -19,18 +19,20 @@ import {
   AlertTriangle,
   ArrowDownUp,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Code2,
   GripVertical,
   Info,
   Layers,
+  Network,
   Plus,
   Puzzle,
   Server,
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { LintIssue } from '../../../domain/templates/lint';
 import { listEnhancementModuleMetadata } from '../../../domain/templates/modules/metadata';
 import { getNormalizedBodyPools, nodePoolToRegionGroup } from '../../../domain/templates/pools';
@@ -62,11 +64,15 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
+import { groupTemplateCardsBySource, type CardSourceSection, type GroupedCardFragment } from './card-source-groups';
 import { buildMoveCardOp, buildSortByStageOps, checkModuleToggleConflict } from './template-editor-helpers';
 
 const CodeMirrorEditor = lazy(() => import('./CodeMirrorEditor').then((m) => ({ default: m.CodeMirrorEditor })));
+const TemplateMindMapCanvas = lazy(() =>
+  import('./TemplateMindMapCanvas').then((m) => ({ default: m.TemplateMindMapCanvas })),
+);
 
-export type EditorCenterTab = 'rules' | 'groups' | 'modules' | 'patches';
+export type EditorCenterTab = 'rules' | 'mindmap' | 'groups' | 'modules' | 'patches';
 
 type PolicyOption = {
   value: string;
@@ -76,12 +82,17 @@ type PolicyOption = {
 type TemplateCanvasProps = {
   body: TemplateBody;
   cardMap: ReadonlyMap<string, AppCard>;
+  externalSourceLabel?: string;
   activeTab: EditorCenterTab;
   readOnly?: boolean;
   reorderDiffIssue?: LintIssue;
   onTabChange: (tab: EditorCenterTab) => void;
   onApplyOp: (op: TemplateOverlayOp) => void;
   onApplyOps: (ops: TemplateOverlayOp[]) => void;
+  onOpenInsertRuleset?: () => void;
+  layoutKey?: string;
+  onAddObject?: (kind: 'source' | 'group' | 'pool', existingId?: string) => void;
+  onEditObject?: (kind: 'group' | 'pool', id: string) => void;
 };
 
 const REGION_PRESETS: ReadonlyArray<{ code: string; name: string }> = [
@@ -103,6 +114,8 @@ type SortableCardRowProps = {
   cardRef: TemplateCardRef;
   index: number;
   card?: AppCard;
+  displayLabel?: string;
+  fragments?: readonly GroupedCardFragment[];
   violation?: StageOrderingViolation;
   policyOptions: readonly PolicyOption[];
   readOnly: boolean;
@@ -115,6 +128,8 @@ function SortableCardRow({
   cardRef,
   index,
   card,
+  displayLabel,
+  fragments,
   violation,
   policyOptions,
   readOnly,
@@ -140,7 +155,7 @@ function SortableCardRow({
   const currentPrimaryPolicy: PolicyRef | undefined =
     cardRef.overrides?.group?.candidates?.[0] ?? card?.group.candidates[0];
   const currentGroupType: GroupType = cardRef.overrides?.group?.type ?? card?.group.type ?? 'select';
-  const displayName = cardRef.overrides?.name ?? card?.name ?? cardRef.cardId;
+  const displayName = displayLabel ?? cardRef.overrides?.name ?? card?.name ?? cardRef.cardId;
 
   const handlePrimaryPolicyChange = (serialized: string) => {
     const parsed = parsePolicyRef(serialized);
@@ -259,6 +274,29 @@ function SortableCardRow({
         </div>
       </div>
 
+      {fragments && fragments.length > 0 ? (
+        <div className="flex flex-col gap-1 border-t border-border/60 bg-surface-muted/30 px-3 py-2">
+          {fragments.map((frag) => (
+            <div
+              key={frag.cardId}
+              data-testid={`visual-card-fragment-${frag.cardId}`}
+              className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-bg px-2.5 py-1 text-[11px]"
+            >
+              <span className={`truncate ${cardRef.enabled ? 'text-text' : 'text-text-muted line-through'}`}>
+                {frag.label}
+              </span>
+              <Switch
+                checked={frag.enabled}
+                disabled={readOnly}
+                aria-label={frag.label}
+                data-testid={`toggle-card-${frag.cardId}`}
+                onCheckedChange={(checked) => onToggleEnabled(frag.cardId, checked)}
+              />
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       {expanded ? (
         <div
           data-testid={`card-override-panel-${cardRef.cardId}`}
@@ -322,12 +360,17 @@ function SortableCardRow({
 export function TemplateCanvas({
   body,
   cardMap,
+  externalSourceLabel,
   activeTab,
   readOnly = false,
   reorderDiffIssue,
   onTabChange,
   onApplyOp,
   onApplyOps,
+  onOpenInsertRuleset,
+  layoutKey,
+  onAddObject,
+  onEditObject,
 }: TemplateCanvasProps) {
   const { t } = useI18n();
   const [moduleBlockError, setModuleBlockError] = useState<{ moduleId: string; reason: string } | null>(null);
@@ -349,6 +392,46 @@ export function TemplateCanvas({
 
   const stageViolations = useMemo(() => checkStageOrdering(body.cards, cardMap), [body.cards, cardMap]);
   const violationByCardId = useMemo(() => new Map(stageViolations.map((v) => [v.cardId, v])), [stageViolations]);
+
+  const groupedSourceCards = useMemo(
+    () =>
+      groupTemplateCardsBySource({
+        body,
+        cardMap,
+        externalSourceLabel,
+        fragmentFallbackLabel: t('templateDetail.simpleFragmentFallback'),
+      }),
+    [body, cardMap, externalSourceLabel, t],
+  );
+
+  const [collapsedSources, setCollapsedSources] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setCollapsedSources((prev) => {
+      const next: Record<string, boolean> = {};
+      for (const sec of groupedSourceCards.sections) {
+        next[sec.sourceKey] = sec.sourceKey in prev ? prev[sec.sourceKey] : sec.defaultCollapsed;
+      }
+      return next;
+    });
+  }, [groupedSourceCards.sections]);
+
+  const toggleSourceSection = (sourceKey: string, defaultCollapsed: boolean) => {
+    setCollapsedSources((prev) => ({
+      ...prev,
+      [sourceKey]: !(prev[sourceKey] ?? defaultCollapsed),
+    }));
+  };
+
+  const sourceSectionTitle = (sec: CardSourceSection): string => {
+    if (sec.source === 'embedded') {
+      return sec.externalLabel
+        ? t('templateDetail.sourceExternalNamed').replace('{name}', sec.externalLabel)
+        : t('templateDetail.sourceExternal');
+    }
+    if (sec.source === 'user') return t('templateDetail.sourceUser');
+    return t('templateDetail.sourceBuiltin');
+  };
 
   const regionGroups = useMemo(
     () =>
@@ -457,6 +540,7 @@ export function TemplateCanvas({
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-2.5">
         {(
           [
+            { id: 'mindmap', icon: Network, label: t('templates.editorTabMindMap') },
             { id: 'rules', icon: Layers, label: t('templates.editorTabRules') },
             { id: 'groups', icon: Server, label: t('templates.editorTabGroups') },
             { id: 'modules', icon: Puzzle, label: t('templates.editorTabModules') },
@@ -477,6 +561,20 @@ export function TemplateCanvas({
             </Button>
           );
         })}
+        {onOpenInsertRuleset ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={readOnly}
+            data-testid="community-insert-ruleset-btn"
+            onClick={onOpenInsertRuleset}
+            className="ml-auto"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{t('communityRouting.insertRulesetBtn')}</span>
+          </Button>
+        ) : null}
       </div>
 
       {activeTab === 'rules' ? (
@@ -618,28 +716,79 @@ export function TemplateCanvas({
           ) : (
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <SortableContext items={body.cards.map((c) => c.cardId)} strategy={verticalListSortingStrategy}>
-                <div data-testid="editor-sortable-cards" className="flex flex-col gap-1.5">
-                  {body.cards.map((ref, idx) => (
-                    <SortableCardRow
-                      key={ref.cardId}
-                      cardRef={ref}
-                      index={idx}
-                      card={cardMap.get(ref.cardId)}
-                      violation={violationByCardId.get(ref.cardId)}
-                      policyOptions={policyOptions}
-                      readOnly={readOnly}
-                      onToggleEnabled={(cardId, enabled) => onApplyOp({ op: 'setCardEnabled', cardId, enabled })}
-                      onRemove={(cardId) => onApplyOp({ op: 'removeCard', cardId })}
-                      onSetOverride={(cardId, overrides) =>
-                        onApplyOp({ op: 'setCardOverride', cardId, overrides: overrides ?? null })
-                      }
-                    />
-                  ))}
+                <div data-testid="editor-sortable-cards" className="flex flex-col gap-2.5">
+                  {groupedSourceCards.sections.map((section) => {
+                    const isCollapsed = collapsedSources[section.sourceKey] ?? section.defaultCollapsed;
+                    return (
+                      <section
+                        key={section.sourceKey}
+                        data-testid={`visual-source-section-${section.sourceKey}`}
+                        className="rounded-[var(--radius-md)] border border-border/80 bg-surface-muted/20"
+                      >
+                        <button
+                          type="button"
+                          aria-expanded={!isCollapsed}
+                          data-testid={`visual-source-toggle-${section.sourceKey}`}
+                          onClick={() => toggleSourceSection(section.sourceKey, section.defaultCollapsed)}
+                          className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold text-text hover:bg-surface-muted/50"
+                        >
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            {isCollapsed ? (
+                              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                            )}
+                            <span className="truncate">{sourceSectionTitle(section)}</span>
+                          </div>
+                          <Badge variant="outline" className="shrink-0 text-[10px]">
+                            {section.items.length}
+                          </Badge>
+                        </button>
+
+                        {!isCollapsed ? (
+                          <div className="flex flex-col gap-1.5 border-t border-border/60 p-2">
+                            {section.items.map((item) => (
+                              <SortableCardRow
+                                key={item.cardId}
+                                cardRef={item.cardRef}
+                                index={item.bodyIndex}
+                                card={item.def ?? cardMap.get(item.cardId)}
+                                displayLabel={item.label}
+                                fragments={item.fragments}
+                                violation={violationByCardId.get(item.cardId)}
+                                policyOptions={policyOptions}
+                                readOnly={readOnly}
+                                onToggleEnabled={(cardId, enabled) =>
+                                  onApplyOp({ op: 'setCardEnabled', cardId, enabled })
+                                }
+                                onRemove={(cardId) => onApplyOp({ op: 'removeCard', cardId })}
+                                onSetOverride={(cardId, overrides) =>
+                                  onApplyOp({ op: 'setCardOverride', cardId, overrides: overrides ?? null })
+                                }
+                              />
+                            ))}
+                          </div>
+                        ) : null}
+                      </section>
+                    );
+                  })}
                 </div>
               </SortableContext>
             </DndContext>
           )}
         </div>
+      ) : activeTab === 'mindmap' ? (
+        <Suspense fallback={<div className="h-[460px] animate-pulse rounded-[var(--radius-md)] bg-surface-muted" />}>
+          <TemplateMindMapCanvas
+            body={body}
+            cardMap={cardMap}
+            readOnly={readOnly}
+            onApplyOp={onApplyOp}
+            layoutKey={layoutKey}
+            onAddObject={onAddObject}
+            onEditObject={onEditObject}
+          />
+        </Suspense>
       ) : activeTab === 'groups' ? (
         <div data-testid="editor-groups-tab" className="flex flex-col gap-4">
           {/* Node Slots */}

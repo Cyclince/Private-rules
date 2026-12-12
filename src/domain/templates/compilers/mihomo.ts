@@ -27,6 +27,7 @@ import { getNormalizedBodyPools } from '../pools';
 import { orderTemplateRuleEmissions, usesLegacyRuleOrder } from '../rule-order';
 import { emitsRulesForCard, isRuleOnlyCard, resolveRulePolicyName } from './card-policy';
 import { plannerWarningsToItems } from './plan-warnings';
+import { buildRuleConversions, type RuleConversionMode } from './rule-conversions';
 import { evaluatePoolEmptyProtection, poolCompatibilityLocation, resolveStabilityPoolMembers } from './pool-helpers';
 import type {
   CompatibilityItem,
@@ -1576,10 +1577,17 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
   const ruleProviderKeyById = new Map<string, string>();
   const ruleProviderBehaviorById = new Map<string, RemoteRuleBehavior>();
   const ruleProviders: Record<string, Record<string, unknown>> = {};
+  /** Provider IDs whose real emission path in this compiler differs from the plan (actual path wins). */
+  const conversionOverrides = new Map<string, RuleConversionMode>();
 
   for (const provider of plan.providers) {
     const key = allocateUniqueKey(sanitizeMihomoProviderKey(provider.id, 'ruleset'), usedRuleProviderKeys);
     ruleProviderKeyById.set(provider.id, key);
+    const inlineBody = inlinePayloads.get(provider.id);
+    // An inline body really is embedded into `rule-providers`: report it as inline, not as a URL.
+    if (inlineBody !== undefined && inlineBody.length > 0) {
+      conversionOverrides.set(provider.id, 'inline');
+    }
     const { entry, effectiveBehavior } = buildRuleProviderEntry(provider, key, inlinePayloads, items, githubMirrorUrl);
     ruleProviderBehaviorById.set(provider.id, effectiveBehavior);
     ruleProviders[key] = entry;
@@ -1817,6 +1825,27 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
 
   const content = `${headerLines.join('\n')}\n${yamlBody}`;
 
+  // Per-source rule conversion details for the template output page (A3).
+  const ruleConversions = buildRuleConversions({
+    client: 'mihomo',
+    plan,
+    emissions: orderedEmissions,
+    items,
+    inlinePayloadAvailable: (providerId) => {
+      const payload = inlinePayloads.get(providerId);
+      return payload !== undefined && payload.length > 0;
+    },
+    resolveAction: (card) => resolveRulePolicyName(card, cardGroupNameById),
+    overrides: conversionOverrides,
+    resolveMatcherMode: ({ source, geoName }) => {
+      // mihomo emits well-known GeoSite/GeoIP names through a generated `.mrs` rule-provider unless
+      // legacy Geodata output is requested: that is a remote reference, not a native database rule.
+      if (useLegacyGeodata) return 'native';
+      const known = source === 'geosite' ? KNOWN_METACUBEX_GEOSITE_MRS : KNOWN_METACUBEX_GEOIP_MRS;
+      return known.has(geoName) ? 'remote-reference' : 'native';
+    },
+  });
+
   return {
     client: 'mihomo',
     output,
@@ -1827,6 +1856,7 @@ export function compileMihomo(input: CompileTemplateInput): CompiledConfigResult
       client: 'mihomo',
       output,
       items,
+      ruleConversions,
       stats: {
         proxyProviders: Object.keys(proxyProviders).length,
         inlineProxies: totalInlineProxies,

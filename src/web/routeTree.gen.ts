@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as CardsRouteImport } from './routes/cards'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as NodesRouteImport } from './routes/nodes'
 import { Route as PublicationsRouteImport } from './routes/publications'
 import { Route as PublishRouteImport } from './routes/publish'
 import { Route as RulesetsRouteImport } from './routes/rulesets'
@@ -25,9 +26,11 @@ import { Route as SubscriptionsIdRouteImport } from './routes/subscriptions.$id'
 import { Route as TemplatesIndexRouteImport } from './routes/templates.index'
 import { Route as TemplatesIdRouteImport } from './routes/templates.$id'
 import { Route as TemplatesGroupsRouteImport } from './routes/templates.groups'
+import { Route as TemplatesModulesRouteImport } from './routes/templates.modules'
 import { Route as TemplatesNewRouteImport } from './routes/templates.new'
 import { Route as TemplatesProRouteImport } from './routes/templates.pro'
 import { Route as TemplatesScenesRouteImport } from './routes/templates.scenes'
+import { Route as SubscriptionsPublicationsIdRouteImport } from './routes/subscriptions.publications.$id'
 import { Route as TemplatesPoolsIndexRouteImport } from './routes/templates.pools.index'
 import { Route as TemplatesPoolsIdRouteImport } from './routes/templates.pools.$id'
 
@@ -49,6 +52,11 @@ const CatalogRoute = CatalogRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NodesRoute = NodesRouteImport.update({
+  id: '/nodes',
+  path: '/nodes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PublicationsRoute = PublicationsRouteImport.update({
@@ -111,6 +119,11 @@ const TemplatesGroupsRoute = TemplatesGroupsRouteImport.update({
   path: '/templates/groups',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TemplatesModulesRoute = TemplatesModulesRouteImport.update({
+  id: '/templates/modules',
+  path: '/templates/modules',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TemplatesNewRoute = TemplatesNewRouteImport.update({
   id: '/templates/new',
   path: '/templates/new',
@@ -126,6 +139,12 @@ const TemplatesScenesRoute = TemplatesScenesRouteImport.update({
   path: '/templates/scenes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SubscriptionsPublicationsIdRoute =
+  SubscriptionsPublicationsIdRouteImport.update({
+    id: '/subscriptions/publications/$id',
+    path: '/subscriptions/publications/$id',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const TemplatesPoolsIndexRoute = TemplatesPoolsIndexRouteImport.update({
   id: '/templates/pools/',
   path: '/templates/pools/',
@@ -142,6 +161,7 @@ export interface FileRoutesByFullPath {
   '/cards': typeof CardsRoute
   '/catalog': typeof CatalogRoute
   '/login': typeof LoginRoute
+  '/nodes': typeof NodesRoute
   '/publications': typeof PublicationsRoute
   '/publish': typeof PublishRoute
   '/rulesets': typeof RulesetsRoute
@@ -151,12 +171,14 @@ export interface FileRoutesByFullPath {
   '/subscriptions/$id': typeof SubscriptionsIdRoute
   '/templates/$id': typeof TemplatesIdRoute
   '/templates/groups': typeof TemplatesGroupsRoute
+  '/templates/modules': typeof TemplatesModulesRoute
   '/templates/new': typeof TemplatesNewRoute
   '/templates/pro': typeof TemplatesProRoute
   '/templates/scenes': typeof TemplatesScenesRoute
   '/rules/': typeof RulesIndexRoute
   '/subscriptions/': typeof SubscriptionsIndexRoute
   '/templates/': typeof TemplatesIndexRoute
+  '/subscriptions/publications/$id': typeof SubscriptionsPublicationsIdRoute
   '/templates/pools/$id': typeof TemplatesPoolsIdRoute
   '/templates/pools/': typeof TemplatesPoolsIndexRoute
 }
@@ -165,6 +187,7 @@ export interface FileRoutesByTo {
   '/cards': typeof CardsRoute
   '/catalog': typeof CatalogRoute
   '/login': typeof LoginRoute
+  '/nodes': typeof NodesRoute
   '/publications': typeof PublicationsRoute
   '/publish': typeof PublishRoute
   '/rulesets': typeof RulesetsRoute
@@ -174,12 +197,14 @@ export interface FileRoutesByTo {
   '/subscriptions/$id': typeof SubscriptionsIdRoute
   '/templates/$id': typeof TemplatesIdRoute
   '/templates/groups': typeof TemplatesGroupsRoute
+  '/templates/modules': typeof TemplatesModulesRoute
   '/templates/new': typeof TemplatesNewRoute
   '/templates/pro': typeof TemplatesProRoute
   '/templates/scenes': typeof TemplatesScenesRoute
   '/rules': typeof RulesIndexRoute
   '/subscriptions': typeof SubscriptionsIndexRoute
   '/templates': typeof TemplatesIndexRoute
+  '/subscriptions/publications/$id': typeof SubscriptionsPublicationsIdRoute
   '/templates/pools/$id': typeof TemplatesPoolsIdRoute
   '/templates/pools': typeof TemplatesPoolsIndexRoute
 }
@@ -189,6 +214,7 @@ export interface FileRoutesById {
   '/cards': typeof CardsRoute
   '/catalog': typeof CatalogRoute
   '/login': typeof LoginRoute
+  '/nodes': typeof NodesRoute
   '/publications': typeof PublicationsRoute
   '/publish': typeof PublishRoute
   '/rulesets': typeof RulesetsRoute
@@ -198,12 +224,14 @@ export interface FileRoutesById {
   '/subscriptions/$id': typeof SubscriptionsIdRoute
   '/templates/$id': typeof TemplatesIdRoute
   '/templates/groups': typeof TemplatesGroupsRoute
+  '/templates/modules': typeof TemplatesModulesRoute
   '/templates/new': typeof TemplatesNewRoute
   '/templates/pro': typeof TemplatesProRoute
   '/templates/scenes': typeof TemplatesScenesRoute
   '/rules/': typeof RulesIndexRoute
   '/subscriptions/': typeof SubscriptionsIndexRoute
   '/templates/': typeof TemplatesIndexRoute
+  '/subscriptions/publications/$id': typeof SubscriptionsPublicationsIdRoute
   '/templates/pools/$id': typeof TemplatesPoolsIdRoute
   '/templates/pools/': typeof TemplatesPoolsIndexRoute
 }
@@ -214,6 +242,7 @@ export interface FileRouteTypes {
     | '/cards'
     | '/catalog'
     | '/login'
+    | '/nodes'
     | '/publications'
     | '/publish'
     | '/rulesets'
@@ -223,12 +252,14 @@ export interface FileRouteTypes {
     | '/subscriptions/$id'
     | '/templates/$id'
     | '/templates/groups'
+    | '/templates/modules'
     | '/templates/new'
     | '/templates/pro'
     | '/templates/scenes'
     | '/rules/'
     | '/subscriptions/'
     | '/templates/'
+    | '/subscriptions/publications/$id'
     | '/templates/pools/$id'
     | '/templates/pools/'
   fileRoutesByTo: FileRoutesByTo
@@ -237,6 +268,7 @@ export interface FileRouteTypes {
     | '/cards'
     | '/catalog'
     | '/login'
+    | '/nodes'
     | '/publications'
     | '/publish'
     | '/rulesets'
@@ -246,12 +278,14 @@ export interface FileRouteTypes {
     | '/subscriptions/$id'
     | '/templates/$id'
     | '/templates/groups'
+    | '/templates/modules'
     | '/templates/new'
     | '/templates/pro'
     | '/templates/scenes'
     | '/rules'
     | '/subscriptions'
     | '/templates'
+    | '/subscriptions/publications/$id'
     | '/templates/pools/$id'
     | '/templates/pools'
   id:
@@ -260,6 +294,7 @@ export interface FileRouteTypes {
     | '/cards'
     | '/catalog'
     | '/login'
+    | '/nodes'
     | '/publications'
     | '/publish'
     | '/rulesets'
@@ -269,12 +304,14 @@ export interface FileRouteTypes {
     | '/subscriptions/$id'
     | '/templates/$id'
     | '/templates/groups'
+    | '/templates/modules'
     | '/templates/new'
     | '/templates/pro'
     | '/templates/scenes'
     | '/rules/'
     | '/subscriptions/'
     | '/templates/'
+    | '/subscriptions/publications/$id'
     | '/templates/pools/$id'
     | '/templates/pools/'
   fileRoutesById: FileRoutesById
@@ -284,6 +321,7 @@ export interface RootRouteChildren {
   CardsRoute: typeof CardsRoute
   CatalogRoute: typeof CatalogRoute
   LoginRoute: typeof LoginRoute
+  NodesRoute: typeof NodesRoute
   PublicationsRoute: typeof PublicationsRoute
   PublishRoute: typeof PublishRoute
   RulesetsRoute: typeof RulesetsRoute
@@ -293,12 +331,14 @@ export interface RootRouteChildren {
   SubscriptionsIdRoute: typeof SubscriptionsIdRoute
   TemplatesIdRoute: typeof TemplatesIdRoute
   TemplatesGroupsRoute: typeof TemplatesGroupsRoute
+  TemplatesModulesRoute: typeof TemplatesModulesRoute
   TemplatesNewRoute: typeof TemplatesNewRoute
   TemplatesProRoute: typeof TemplatesProRoute
   TemplatesScenesRoute: typeof TemplatesScenesRoute
   RulesIndexRoute: typeof RulesIndexRoute
   SubscriptionsIndexRoute: typeof SubscriptionsIndexRoute
   TemplatesIndexRoute: typeof TemplatesIndexRoute
+  SubscriptionsPublicationsIdRoute: typeof SubscriptionsPublicationsIdRoute
   TemplatesPoolsIdRoute: typeof TemplatesPoolsIdRoute
   TemplatesPoolsIndexRoute: typeof TemplatesPoolsIndexRoute
 }
@@ -331,6 +371,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/nodes': {
+      id: '/nodes'
+      path: '/nodes'
+      fullPath: '/nodes'
+      preLoaderRoute: typeof NodesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/publications': {
@@ -417,6 +464,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TemplatesGroupsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/templates/modules': {
+      id: '/templates/modules'
+      path: '/templates/modules'
+      fullPath: '/templates/modules'
+      preLoaderRoute: typeof TemplatesModulesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/templates/new': {
       id: '/templates/new'
       path: '/templates/new'
@@ -436,6 +490,13 @@ declare module '@tanstack/react-router' {
       path: '/templates/scenes'
       fullPath: '/templates/scenes'
       preLoaderRoute: typeof TemplatesScenesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/subscriptions/publications/$id': {
+      id: '/subscriptions/publications/$id'
+      path: '/subscriptions/publications/$id'
+      fullPath: '/subscriptions/publications/$id'
+      preLoaderRoute: typeof SubscriptionsPublicationsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/templates/pools/': {
@@ -460,6 +521,7 @@ const rootRouteChildren: RootRouteChildren = {
   CardsRoute: CardsRoute,
   CatalogRoute: CatalogRoute,
   LoginRoute: LoginRoute,
+  NodesRoute: NodesRoute,
   PublicationsRoute: PublicationsRoute,
   PublishRoute: PublishRoute,
   RulesetsRoute: RulesetsRoute,
@@ -469,12 +531,14 @@ const rootRouteChildren: RootRouteChildren = {
   SubscriptionsIdRoute: SubscriptionsIdRoute,
   TemplatesIdRoute: TemplatesIdRoute,
   TemplatesGroupsRoute: TemplatesGroupsRoute,
+  TemplatesModulesRoute: TemplatesModulesRoute,
   TemplatesNewRoute: TemplatesNewRoute,
   TemplatesProRoute: TemplatesProRoute,
   TemplatesScenesRoute: TemplatesScenesRoute,
   RulesIndexRoute: RulesIndexRoute,
   SubscriptionsIndexRoute: SubscriptionsIndexRoute,
   TemplatesIndexRoute: TemplatesIndexRoute,
+  SubscriptionsPublicationsIdRoute: SubscriptionsPublicationsIdRoute,
   TemplatesPoolsIdRoute: TemplatesPoolsIdRoute,
   TemplatesPoolsIndexRoute: TemplatesPoolsIndexRoute,
 }

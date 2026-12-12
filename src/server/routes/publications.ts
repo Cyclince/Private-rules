@@ -1,6 +1,10 @@
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import {
+  bindCustomNodesToSlot,
+  clearCustomNodesForSlot,
+  compilePublicationDelivery,
+  resolvePublicationDelivery,
   createPublication,
   deleteNodeSlotBinding,
   deletePublication,
@@ -8,6 +12,7 @@ import {
   getPublicationById,
   listPublications,
   probeSubscriptionUrl,
+  revealNodeSlotBinding,
   updatePublication,
   upsertNodeSlotBinding,
   type PublicationDetail,
@@ -18,6 +23,7 @@ export type { PublicationClientLink, PublicationWithLinks } from '../../applicat
 import { requireAuth } from '../../lib/auth';
 import { json } from '../../lib/response';
 import { AppError } from '../../shared/errors';
+import { TEMPLATE_CLIENTS } from '../../shared/clients';
 import {
   outputProfileSchema,
   publicationAccessSchema,
@@ -37,6 +43,18 @@ function withPublicationLinks(c: AppContext, publication: PublicationDetail): Pu
     links: buildPublicationLinks(publication, baseUrl, ruleToken),
   };
 }
+
+/**
+ * Reveals plaintext airport subscription URLs, so it is restricted to the admin
+ * cookie session: an API key (automation) or a Telegram Mini App session must
+ * never be able to read a bound subscription URL (design §14).
+ */
+const requireAdminCookieSession: MiddlewareHandler<AppBindings> = async (c, next) => {
+  if (c.get('authType') !== 'session') {
+    throw new AppError('FORBIDDEN', '机场订阅原文仅允许管理员登录会话查看；API Key 与 Telegram 会话不可查看。');
+  }
+  await next();
+};
 
 const listPublicationsQuerySchema = z.object({
   q: z.string().optional(),
@@ -67,6 +85,17 @@ const upsertSlotBindingBodySchema = z.object({
   userAgent: z.string().max(256).nullish(),
   /** Opt-in D-02 pre-bind probe: fetch + parse before the URL is encrypted and stored. */
   verify: z.boolean().optional(),
+});
+
+/**
+ * Custom node binding body. Only stable node ids are accepted: a share link is
+ * never part of this API, so no URI can reach the template or the response.
+ */
+const customNodeBindingBodySchema = z.object({
+  nodeIds: z
+    .array(z.string().trim().min(1, '自定义节点 ID 不能为空。'))
+    .min(1, '请至少选择一个自定义节点。')
+    .max(100, '单个节点槽位最多绑定 100 个自定义节点。'),
 });
 
 const probeSubscriptionBodySchema = z.object({
@@ -110,6 +139,41 @@ export const publicationRoutes = new Hono<AppBindings>()
       ruleTokenConfigured: Boolean(c.env.RULE_TOKEN),
     });
   })
+  .post(
+    '/api/publications/:id/rule-references',
+    requireAuth,
+    validate('json', z.object({ client: z.enum(['loon', 'quantumult-x']) })),
+    async (c) => {
+      if (c.get('authType') !== 'session') throw new AppError('FORBIDDEN', '规则链接仅供管理员会话查看。');
+      const publication = await getPublicationById(c.env, c.req.param('id'));
+      const { client } = c.req.valid('json');
+      const baseUrl = externalBaseUrl(c);
+      c.header('Cache-Control', 'no-store');
+      if (publication.access === 'disabled' || (publication.access === 'token' && !c.env.RULE_TOKEN)) {
+        throw new AppError('NOT_FOUND', '该发布当前没有可用链接。');
+      }
+      const delivery = await resolvePublicationDelivery(c.env, {
+        slug: publication.slug,
+        file: TEMPLATE_CLIENTS[client].fileName,
+        access: publication.access,
+        ...(publication.access === 'token' ? { token: c.env.RULE_TOKEN } : {}),
+        baseUrl,
+      });
+      if (delivery.status !== 'ready') throw new AppError('NOT_FOUND', delivery.message);
+      if (publication.experimentalFullConfig || delivery.resolvedBody.ruleOutput?.profiles[client] !== 'url-rulesets') {
+        return json({ references: [], withheldCount: 0 });
+      }
+      const compiled = await compilePublicationDelivery(c.env, delivery, baseUrl, undefined, true);
+      if (compiled.report.items.some((item) => item.severity === 'error')) {
+        throw new AppError('CONFLICT', '此输出有兼容或访问问题，请先查看模板输出诊断。');
+      }
+      const references = compiled.manualRuleReferences ?? [];
+      return json({
+        references,
+        withheldCount: Math.max(0, (compiled.report.ruleOutputSummary?.remoteReferences ?? 0) - references.length),
+      });
+    },
+  )
   .patch(
     '/api/publications/:id',
     requireAuth,
@@ -171,6 +235,40 @@ export const publicationRoutes = new Hono<AppBindings>()
       purgePublicationCacheForSlugs(c.env, [result.publicationSlug]),
     ]);
     return json({ deleted: true, publicationId: result.publicationId, slotId: result.slotId });
+  })
+  // Custom node bindings are metadata-only (ids, never a share link), so the plain
+  // `requireAuth` + `rejectTelegramWrite` pair is enough — no admin-cookie gate needed.
+  .put(
+    '/api/publications/:id/slots/:slotId/custom-nodes',
+    requireAuth,
+    rejectTelegramWrite,
+    validate('json', customNodeBindingBodySchema),
+    async (c) => {
+      const publicationId = c.req.param('id');
+      const slotId = c.req.param('slotId');
+      const result = await bindCustomNodesToSlot(c.env, publicationId, slotId, c.req.valid('json'));
+      await Promise.all([
+        purgePublicationCacheForIds(c.env, [publicationId]),
+        purgePublicationCacheForSlugs(c.env, [result.publicationSlug]),
+      ]);
+      return json({ binding: result.binding });
+    },
+  )
+  .delete('/api/publications/:id/slots/:slotId/custom-nodes', requireAuth, rejectTelegramWrite, async (c) => {
+    const publicationId = c.req.param('id');
+    const slotId = c.req.param('slotId');
+    const result = await clearCustomNodesForSlot(c.env, publicationId, slotId);
+    await Promise.all([
+      purgePublicationCacheForIds(c.env, [publicationId]),
+      purgePublicationCacheForSlugs(c.env, [result.publicationSlug]),
+    ]);
+    return json({ deleted: true, publicationId: result.publicationId, slotId: result.slotId });
+  })
+  .post('/api/publications/:id/slots/:slotId/reveal', requireAuth, requireAdminCookieSession, async (c) => {
+    // Addresses the binding by publication + slot ID only: no subscription URL (or
+    // any other secret) is ever accepted as a request parameter.
+    const revealed = await revealNodeSlotBinding(c.env, c.req.param('id'), c.req.param('slotId'));
+    return json(revealed, { headers: { 'cache-control': 'no-store' } });
   })
   .post(
     '/api/publications/probe-subscription',

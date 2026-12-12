@@ -3,26 +3,22 @@ import { ENHANCEMENT_MODULE_METADATA } from '../../src/domain/templates/modules/
 import {
   aggregateDetectedRegions,
   applyScenarioPreset,
-  buildDefaultModuleStateForTier,
   buildQuickCreatePayload,
-  clampRouteForTier,
   createInitialWizardState,
   createSubscriptionRow,
   evaluateModuleSupport,
   getCandidateRegionList,
-  getDefaultScenariosForTier,
   getNextWizardStep,
   getPrevWizardStep,
   getStepStatuses,
   inferRulesetDefaultRoute,
-  isStepSkippedForTier,
   mapSelectedAppsToClients,
   toggleModuleWithConflicts,
   WIZARD_CORE_REGION_CODES,
-  WIZARD_TRAIT_POOL_PRESETS,
+  type WizardStepNumber,
 } from '../../src/web/components/templates/wizard/wizard-state';
 
-describe('R4a 8-step wizard state, tier skip logic & payload mapping', () => {
+describe('Official starter wizard state and payload mapping', () => {
   it('provides recommended defaults for every step in initial wizard state', () => {
     const state = createInitialWizardState({ platform: 'mac' });
     expect(state.step).toBe(1);
@@ -33,95 +29,47 @@ describe('R4a 8-step wizard state, tier skip logic & payload mapping', () => {
     expect(state.subscriptions[0]).toMatchObject({ id: 'sub-1', name: '机场 1', url: '' });
     expect(state.skipSubscription).toBe(false);
     expect(state.combineMode).toBe('merge');
-    expect(state.complexity).toBe('simple');
     expect(state.groupMode).toBe('region');
     expect(state.selectedRegions).toEqual([...WIZARD_CORE_REGION_CODES]);
-    expect(state.includeProviderPools).toBe(true);
-    expect(state.selectedTraitPoolIds).toEqual(WIZARD_TRAIT_POOL_PRESETS.map((p) => p.id));
+    expect(state.includeProviderPools).toBe(false);
+    expect(state.selectedTraitPoolIds).toEqual([]);
+    expect(state.scenarios).toEqual(applyScenarioPreset([], 'recommended'));
     expect(state.templateName).toBe('我的配置');
 
-    const proModules = buildDefaultModuleStateForTier('pro');
-    expect(state.modules).toEqual(proModules);
     // Conflict guard: dns-leak-guard wins over block-encrypted-dns by default
     expect(state.modules['dns-leak-guard']).toBe(true);
     expect(state.modules['block-encrypted-dns']).toBe(false);
   });
 
-  it('skips steps 4, 6, 7 for simple tier and walks all 8 steps for advanced and pro', () => {
-    expect([1, 2, 3, 4, 5, 6, 7, 8].map((s) => isStepSkippedForTier(s as 1, 'simple'))).toEqual([
-      false,
-      false,
-      false,
-      true,
-      false,
-      true,
-      true,
-      false,
+  it('navigates all seven steps and marks progress', () => {
+    const forward: WizardStepNumber[] = [1];
+    let current: WizardStepNumber | null = 1;
+    while ((current = getNextWizardStep(current)) !== null) forward.push(current);
+    expect(forward).toEqual([1, 2, 3, 4, 5, 6, 7]);
+
+    const backward: WizardStepNumber[] = [7];
+    current = 7;
+    while ((current = getPrevWizardStep(current)) !== null) backward.push(current);
+    expect(backward).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    expect(getStepStatuses(3).map(({ status }) => status)).toEqual([
+      'completed',
+      'completed',
+      'active',
+      'pending',
+      'pending',
+      'pending',
+      'pending',
     ]);
-    expect([1, 2, 3, 4, 5, 6, 7, 8].map((s) => isStepSkippedForTier(s as 1, 'advanced'))).toEqual([
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-    ]);
-
-    // Simple forward path: 1 -> 2 -> 3 -> 5 -> 8 -> null
-    const simpleForward: number[] = [1];
-    let cur: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | null = 1;
-    while ((cur = getNextWizardStep(cur, 'simple')) !== null) {
-      simpleForward.push(cur);
-    }
-    expect(simpleForward).toEqual([1, 2, 3, 5, 8]);
-
-    // Simple backward path: 8 -> 5 -> 3 -> 2 -> 1 -> null
-    const simpleBackward: number[] = [8];
-    cur = 8;
-    while ((cur = getPrevWizardStep(cur, 'simple')) !== null) {
-      simpleBackward.push(cur);
-    }
-    expect(simpleBackward).toEqual([8, 5, 3, 2, 1]);
-
-    // Advanced & pro visit all 8 steps
-    for (const tier of ['advanced', 'pro'] as const) {
-      const forward: number[] = [1];
-      let step: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | null = 1;
-      while ((step = getNextWizardStep(step, tier)) !== null) {
-        forward.push(step);
-      }
-      expect(forward).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    }
-
-    // Progress statuses mark skipped steps cleanly even when viewing step 5 or 8
-    const statuses = getStepStatuses(5, 'simple');
-    expect(statuses.map((s) => [s.step, s.status, s.skipped])).toEqual([
-      [1, 'completed', false],
-      [2, 'completed', false],
-      [3, 'completed', false],
-      [4, 'skipped', true],
-      [5, 'active', false],
-      [6, 'skipped', true],
-      [7, 'skipped', true],
-      [8, 'pending', false],
-    ]);
+    expect(getStepStatuses('done').every(({ status }) => status === 'completed')).toBe(true);
   });
 
-  it('preserves user inputs across summary jump-back, clamps routes for simple, and resolves module conflicts', () => {
+  it('infers custom rule routes and resolves module conflicts', () => {
     expect(inferRulesetDefaultRoute('Emby_Direct')).toBe('direct');
     expect(inferRulesetDefaultRoute('AD_Reject')).toBe('reject');
     expect(inferRulesetDefaultRoute('My_Custom')).toBe('proxy');
 
-    expect(clampRouteForTier('auto', 'simple')).toBe('proxy');
-    expect(clampRouteForTier('region:HK', 'simple')).toBe('proxy');
-    expect(clampRouteForTier('direct', 'simple')).toBe('direct');
-    expect(clampRouteForTier('reject', 'simple')).toBe('reject');
-    expect(clampRouteForTier('region:HK', 'advanced')).toBe('region:HK');
-
     // Enabling block-encrypted-dns automatically disables dns-leak-guard and vice versa
-    const baseModules = buildDefaultModuleStateForTier('pro');
+    const { modules: baseModules } = createInitialWizardState();
     const toggledBlock = toggleModuleWithConflicts(baseModules, 'block-encrypted-dns', true);
     expect(toggledBlock.next['block-encrypted-dns']).toBe(true);
     expect(toggledBlock.next['dns-leak-guard']).toBe(false);
@@ -177,58 +125,21 @@ describe('R4a 8-step wizard state, tier skip logic & payload mapping', () => {
     ]);
     expect(aggregateDetectedRegions([sub1, sub2], true)).toEqual([]);
 
-    const advCandidates = getCandidateRegionList([sub1, sub2], false, 'advanced');
-    expect(advCandidates.map((c) => c.code)).toEqual(['JP', 'HK', 'US']);
-
-    const proCandidates = getCandidateRegionList([sub1, sub2], false, 'pro');
-    expect(proCandidates.slice(0, 3).map((c) => c.code)).toEqual(['JP', 'HK', 'US']);
-    expect(proCandidates.length).toBeGreaterThan(3);
+    const candidates = getCandidateRegionList([sub1, sub2], false);
+    expect(candidates.slice(0, 3).map((c) => c.code)).toEqual(['JP', 'HK', 'US']);
+    expect(candidates).toContainEqual(expect.objectContaining({ code: 'AU' }));
+    expect(new Set(candidates.map((c) => c.code)).size).toBe(candidates.length);
   });
 
-  it('maps quick-create payload accurately for simple, advanced, and pro tiers', () => {
+  it('sends independently selected routes, modules and pools with multi-provider metadata', () => {
     const rulesets = [
       { id: 'rs-direct', name: 'Emby_Direct' },
       { id: 'rs-ai', name: 'My_AI' },
     ];
 
-    // 1. Simple payload: clamps routes to proxy/direct/reject, forces combineMode merge, omits pools & modules
-    const simpleState = createInitialWizardState({ platform: 'mac' });
-    simpleState.selectedAppIds = ['clash-verge-rev', 'flclash'];
-    simpleState.subscriptions = [
-      { ...createSubscriptionRow(0, 'sub-1'), name: '机场 A', url: 'https://a.example/sub' },
-      { ...createSubscriptionRow(1, 'sub-2'), name: '', url: 'https://b.example/sub' },
-    ];
-    simpleState.combineMode = 'perProvider';
-    simpleState.selectedRulesetIds = ['rs-direct', 'rs-ai'];
-    simpleState.rulesetRoutes = { 'rs-direct': 'direct', 'rs-ai': 'region:JP' };
-    simpleState.templateName = '小白配置';
-
-    const simplePayload = buildQuickCreatePayload(simpleState, rulesets);
-    expect(simplePayload.complexity).toBe('simple');
-    expect(simplePayload.clients).toEqual(['mihomo']);
-    expect(simplePayload.clientDisplayNames).toEqual(['Clash Verge Rev', 'FlClash']);
-    expect(simplePayload.combineMode).toBe('merge');
-    expect(simplePayload.groupMode).toBe('auto');
-    expect(simplePayload.scenarios).toEqual([
-      { id: 'domestic-direct', enabled: true },
-      { id: 'ad-block', enabled: true },
-    ]);
-    expect(simplePayload.rulesets).toEqual([
-      { rulesetId: 'rs-direct', route: 'direct' },
-      { rulesetId: 'rs-ai', route: 'proxy' },
-    ]);
-    expect(simplePayload.subscriptions).toEqual([
-      { name: '机场 A', url: 'https://a.example/sub' },
-      { name: '机场 2', url: 'https://b.example/sub' },
-    ]);
-    expect(simplePayload.nodePoolOptions).toBeUndefined();
-    expect(simplePayload.modules).toBeUndefined();
-
-    // 2. Advanced payload: preserves scenario routes, region selection, combineMode, ruleset region routes
-    const advState = createInitialWizardState({ platform: 'mac' });
-    advState.complexity = 'advanced';
-    advState.selectedAppIds = ['clash-verge-rev', 'shadowrocket'];
-    advState.subscriptions = [
+    const multiProviderState = createInitialWizardState({ platform: 'mac' });
+    multiProviderState.selectedAppIds = ['clash-verge-rev', 'flclash', 'shadowrocket'];
+    multiProviderState.subscriptions = [
       {
         ...createSubscriptionRow(0, 'sub-1'),
         name: '主力',
@@ -252,46 +163,62 @@ describe('R4a 8-step wizard state, tier skip logic & payload mapping', () => {
         },
       },
     ];
-    advState.combineMode = 'perProvider';
-    advState.scenarios = applyScenarioPreset(getDefaultScenariosForTier('advanced'), 'recommended').map((s) =>
+    multiProviderState.combineMode = 'perProvider';
+    multiProviderState.scenarios = multiProviderState.scenarios.map((s) =>
       s.id === 'ai' ? { ...s, enabled: true, route: 'region:JP' } : s,
     );
-    advState.selectedRulesetIds = ['rs-ai'];
-    advState.rulesetRoutes = { 'rs-ai': 'region:HK' };
-    advState.groupMode = 'region';
-    advState.selectedRegions = ['HK', 'JP'];
+    multiProviderState.selectedRulesetIds = ['rs-ai'];
+    multiProviderState.rulesetRoutes = { 'rs-ai': 'region:HK' };
+    multiProviderState.groupMode = 'region';
+    multiProviderState.selectedRegions = ['HK', 'JP'];
 
-    const advPayload = buildQuickCreatePayload(advState, rulesets);
-    expect(advPayload.complexity).toBe('advanced');
-    expect(advPayload.clients).toEqual(['mihomo', 'shadowrocket']);
-    expect(advPayload.combineMode).toBe('perProvider');
-    expect(advPayload.detectedRegions).toEqual(['HK', 'JP']);
-    expect(advPayload.rulesets).toEqual([{ rulesetId: 'rs-ai', route: 'region:HK' }]);
-    expect(advPayload.nodePoolOptions).toEqual({ selectedRegions: ['HK', 'JP'] });
-    expect(advPayload.modules).toBeUndefined();
+    const multiProviderPayload = buildQuickCreatePayload(multiProviderState, rulesets);
+    expect(multiProviderPayload.complexity).toBe('pro');
+    expect(multiProviderPayload.clients).toEqual(['mihomo', 'shadowrocket']);
+    expect(multiProviderPayload.combineMode).toBe('perProvider');
+    expect(multiProviderPayload.detectedRegions).toEqual(['HK', 'JP']);
+    expect(multiProviderPayload.rulesets).toEqual([{ rulesetId: 'rs-ai', route: 'region:HK' }]);
+    expect(multiProviderPayload.clientLabels).toEqual({
+      mihomo: 'Clash Verge Rev / FlClash',
+      shadowrocket: 'Shadowrocket',
+    });
+    expect(multiProviderPayload.subscriptions?.map((row) => [row.name, row.previewSummary?.nodeCount])).toEqual([
+      ['主力', 10],
+      ['备用', 5],
+    ]);
+    expect(multiProviderPayload.scenarios?.find((scenario) => scenario.id === 'ai')?.route).toBe('region:JP');
+    expect(multiProviderPayload.nodePoolOptions).toEqual({
+      selectedRegions: ['HK', 'JP'],
+      includeProviderPools: false,
+      traitPoolIds: [],
+    });
+    expect(multiProviderPayload.modules).toContainEqual({ id: 'dns-leak-guard', enabled: true });
+    const skipped = buildQuickCreatePayload({ ...multiProviderState, skipSubscription: true }, rulesets);
+    expect(skipped.combineMode).toBe('merge');
+    expect(skipped.subscriptions).toBeUndefined();
+    expect(skipped.detectedRegions).toBeUndefined();
 
-    // 3. Pro payload: maps provider pools, trait pools, and disables modules unsupported by selected apps
-    const proState = createInitialWizardState({ platform: 'iphone' });
-    proState.complexity = 'pro';
-    proState.selectedAppIds = ['shadowrocket'];
-    proState.includeProviderPools = false;
-    proState.selectedTraitPoolIds = ['pool-trait-low-rate', 'pool-trait-gaming'];
-    proState.selectedRegions = ['HK', 'SG'];
-    proState.modules = {
-      ...buildDefaultModuleStateForTier('pro'),
+    // Modules unsupported by the selected app are excluded from output.
+    const appleState = createInitialWizardState({ platform: 'iphone' });
+    appleState.selectedAppIds = ['shadowrocket'];
+    appleState.includeProviderPools = false;
+    appleState.selectedTraitPoolIds = ['pool-trait-low-rate', 'pool-trait-gaming'];
+    appleState.selectedRegions = ['HK', 'SG'];
+    appleState.modules = {
+      ...appleState.modules,
       sniffer: true, // mihomo-only -> must be forced false when only shadowrocket is selected
       'dns-leak-guard': true, // mihomo/sing-box only -> must be forced false
       'bt-direct': true, // supported by shadowrocket -> stays true
     };
 
-    const proPayload = buildQuickCreatePayload(proState, rulesets);
-    expect(proPayload.complexity).toBe('pro');
-    expect(proPayload.nodePoolOptions).toEqual({
+    const applePayload = buildQuickCreatePayload(appleState, rulesets);
+    expect(applePayload.complexity).toBe('pro');
+    expect(applePayload.nodePoolOptions).toEqual({
       selectedRegions: ['HK', 'SG'],
       includeProviderPools: false,
       traitPoolIds: ['pool-trait-low-rate', 'pool-trait-gaming'],
     });
-    const modMap = new Map((proPayload.modules ?? []).map((m) => [m.id, m.enabled]));
+    const modMap = new Map((applePayload.modules ?? []).map((m) => [m.id, m.enabled]));
     expect(modMap.get('sniffer')).toBe(false);
     expect(modMap.get('dns-leak-guard')).toBe(false);
     expect(modMap.get('bt-direct')).toBe(true);

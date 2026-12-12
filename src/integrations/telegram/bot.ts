@@ -1372,19 +1372,61 @@ export class TelegramBotApplication {
     if (!this.env.BACKGROUND_TASKS) await task;
   }
 
+  /**
+   * Answering the callback and rendering the menu are independent, so the ack is
+   * started right after authorization and awaited only when the handler is done: a
+   * slow `answerCallbackQuery` no longer delays the read-only menu query that
+   * follows it (design §12.1 / §13.7).
+   *
+   * The parallelism stops at the routing table:
+   * - `precheckCallback` (rate limit, payload validation) runs *before* the ack, so a
+   *   throttled or malformed tap owns exactly one `showAlert` answer instead of being
+   *   answered twice, and it runs no business operation at all;
+   * - inside `dispatchCallback`, one-time confirmations, writes and their audits stay
+   *   sequential, so a pending ack can never let a second tap slip past the limiter or
+   *   replay a confirmation.
+   */
   private async handleCallback(callback: TelegramCallbackPayload, user: TelegramUser) {
+    if (!(await this.precheckCallback(callback, user))) return;
+    // A failed ack is cosmetic: Telegram only keeps the button spinner running, so the
+    // error is swallowed. Failures of the main task still propagate to `handleUpdate`.
+    // The explicit `await` keeps the Node/Worker request lifecycle closed — nothing is
+    // left running in the background after this method returns.
+    const acknowledged = this.client.answerCallbackQuery(callback.id).catch(() => undefined);
+    try {
+      await this.dispatchCallback(callback, user);
+    } finally {
+      await acknowledged;
+    }
+  }
+
+  /**
+   * Local, cheap and safety-relevant: rate limiting and payload validation happen
+   * before any ack is sent, so the refusal is the only answer for that tap and no menu
+   * or write is ever started for it.
+   */
+  private async precheckCallback(callback: TelegramCallbackPayload, user: TelegramUser) {
     const chatId = String(callback.message?.chat.id ?? callback.from.id);
-    await this.client.answerCallbackQuery(callback.id).catch(() => undefined);
     const limited = await this.repository.consumeRateLimit(
       `${user.telegramUserId}:${chatId}`,
       'callback',
       this.env.TELEGRAM!.rateLimitPerMinute,
     );
-    if (!limited.allowed)
-      return this.client.answerCallbackQuery(callback.id, { text: '操作过于频繁', showAlert: true });
+    if (!limited.allowed) {
+      await this.client.answerCallbackQuery(callback.id, { text: '操作过于频繁', showAlert: true });
+      return false;
+    }
     const data = callback.data ?? '';
-    if (!data || data.length > 64 || !/^[A-Za-z0-9:_-]+$/.test(data))
-      return this.client.answerCallbackQuery(callback.id, { text: '无效操作', showAlert: true });
+    if (!data || data.length > 64 || !/^[A-Za-z0-9:_-]+$/.test(data)) {
+      await this.client.answerCallbackQuery(callback.id, { text: '无效操作', showAlert: true });
+      return false;
+    }
+    return true;
+  }
+
+  private async dispatchCallback(callback: TelegramCallbackPayload, user: TelegramUser) {
+    const chatId = String(callback.message?.chat.id ?? callback.from.id);
+    const data = callback.data ?? '';
     if (data === 'noop') return;
     if (data === 'home') return this.showHome(chatId, user, callback);
     if (data === 'panel') return this.showPanel(chatId);

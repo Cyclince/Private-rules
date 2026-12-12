@@ -215,8 +215,9 @@ test.describe('C3b1 Template Community Controls', () => {
     expect(cardsPatchCalls).toBe(0);
     await expect(emojiSwitch).toHaveAttribute('data-state', 'unchecked');
 
-    // Switch to advanced editor mode: upstream bar remains visible
-    await page.getByTestId('template-advanced-toggle').click();
+    // Switch to visual editor mode: upstream bar remains visible
+    await page.getByTestId('template-mode-visual').click();
+    await expect(page.getByTestId('template-editor-page')).toBeVisible();
     await expect(page.getByTestId('template-upstream-bar')).toBeVisible();
     await expect(page.getByTestId('upstream-source-name')).toContainText('Aethersailor · 标准版');
   });
@@ -636,7 +637,7 @@ test.describe('C3b1 Template Community Controls', () => {
     });
 
     await page.goto(`/admin/templates/${TEMPLATE_ID}`);
-    await page.getByTestId('template-advanced-toggle').click();
+    await page.getByTestId('template-mode-visual').click();
     await expect(page.getByTestId('template-editor-page')).toBeVisible();
 
     // Make an unsaved draft edit in Advanced Editor
@@ -721,5 +722,436 @@ test.describe('C3b1 Template Community Controls', () => {
       { op: 'setGroupMode', groupMode: 'fallback' },
       { op: 'setEmojiPrefix', emojiPrefix: false },
     ]);
+  });
+
+  test('C4 identity conflicts block sync until explicitly selected, send identityResolutions + check expectedUpdatedAt, and preserve choices on 409', async ({
+    page,
+  }) => {
+    await signInAdmin(page);
+
+    const checkUpdatedAt = '2026-12-01T10:05:00.000Z';
+    const syncPayloads: Array<Record<string, unknown>> = [];
+    let syncAttempt = 0;
+
+    const base = makeMockTemplate();
+    const storedCards = [
+      ...base.template.baseBody.embeddedCards!,
+      {
+        id: 'tpl:ai-1',
+        name: '🤖 AI 助手 (本地1)',
+        category: 'ai' as const,
+        stage: 'app' as const,
+        type: 'select' as const,
+        origin: 'user' as const,
+        group: { candidates: [{ kind: 'builtin' as const, id: 'DIRECT' as const }] },
+        matchers: [],
+      },
+      {
+        id: 'tpl:ai-2',
+        name: '🤖 AI 备用 (本地2)',
+        category: 'ai' as const,
+        stage: 'app' as const,
+        type: 'select' as const,
+        origin: 'user' as const,
+        group: { candidates: [{ kind: 'builtin' as const, id: 'DIRECT' as const }] },
+        matchers: [],
+      },
+    ];
+    const templateWithCandidates = {
+      template: {
+        ...base.template,
+        baseBody: {
+          ...base.template.baseBody,
+          embeddedCards: storedCards,
+        },
+      },
+      resolvedBody: {
+        ...base.resolvedBody,
+        embeddedCards: storedCards,
+      },
+    };
+
+    await page.route(`**/api/templates/${TEMPLATE_ID}/simple`, async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(makeSimpleView()) });
+    });
+
+    await page.route(`**/api/templates/${TEMPLATE_ID}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(templateWithCandidates),
+      });
+    });
+
+    await page.route(`**/api/templates/${TEMPLATE_ID}/check-upstream`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'update-available',
+          hasUpdate: true,
+          templateUpdatedAt: checkUpdatedAt,
+          upstreamMeta: makeMockTemplate({ hasUpdate: true }).template.upstreamMeta,
+          diff: {
+            addedCards: ['imp-ai-1', 'imp-ai-2'],
+            removedCards: [],
+            reorderedCards: false,
+            modifiedCards: [],
+            addedRegionGroups: [],
+            removedRegionGroups: [],
+            addedPools: [],
+            removedPools: [],
+            addedSlots: [],
+            removedSlots: [],
+            finalChanged: false,
+            dnsChanged: false,
+            groupModeChanged: false,
+            complexityChanged: false,
+            outputChanged: false,
+            modulesChanged: false,
+          },
+          conflicts: [],
+          hasConflicts: true,
+          identityConflicts: [
+            {
+              reason: 'ambiguous-duplicate-name',
+              originalName: '🤖 AI 服务',
+              importedCardIds: ['imp-ai-1', 'imp-ai-2'],
+              candidateCardIds: ['tpl:ai-1', 'tpl:ai-2'],
+            },
+          ],
+          resolvedBody: {
+            ...templateWithCandidates.resolvedBody,
+            embeddedCards: [
+              {
+                id: 'imp-ai-1',
+                name: '🤖 AI 服务 A',
+                category: 'ai',
+                stage: 'app',
+                type: 'select',
+                origin: 'user',
+                group: { candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+                matchers: [],
+              },
+              {
+                id: 'imp-ai-2',
+                name: '🤖 AI 服务 B',
+                category: 'ai',
+                stage: 'app',
+                type: 'select',
+                origin: 'user',
+                group: { candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+                matchers: [],
+              },
+            ],
+          },
+          report: { issues: [], summary: { errors: 0, warnings: 0, infos: 0 } },
+        }),
+      });
+    });
+
+    await page.route(`**/api/templates/${TEMPLATE_ID}/sync-upstream`, async (route) => {
+      syncAttempt += 1;
+      syncPayloads.push((route.request().postDataJSON() as Record<string, unknown>) ?? {});
+      if (syncAttempt === 1) {
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ok: false,
+            code: 'TEMPLATE_CONFLICT',
+            error: '模板已被其他操作更新，请刷新后重试',
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          applied: true,
+          template: makeMockTemplate({ hasUpdate: false, lastSyncStatus: 'ok' }).template,
+          resolvedBody: makeMockTemplate().resolvedBody,
+          diff: {
+            addedCards: [],
+            removedCards: [],
+            reorderedCards: false,
+            modifiedCards: [],
+            addedRegionGroups: [],
+            removedRegionGroups: [],
+            addedPools: [],
+            removedPools: [],
+            addedSlots: [],
+            removedSlots: [],
+            finalChanged: false,
+            dnsChanged: false,
+            groupModeChanged: false,
+            complexityChanged: false,
+            outputChanged: false,
+            modulesChanged: false,
+          },
+          conflicts: [],
+          upstreamMeta: makeMockTemplate({ hasUpdate: false, lastSyncStatus: 'ok' }).template.upstreamMeta,
+        }),
+      });
+    });
+
+    await page.goto(`/admin/templates/${TEMPLATE_ID}`);
+
+    // Check upstream -> no silent sync, dialog opens with identity conflicts and confirm disabled
+    await page.getByTestId('upstream-check-btn').click();
+    await expect(page.getByTestId('upstream-sync-dialog')).toBeVisible();
+    await expect(page.getByTestId('upstream-identity-conflicts-box')).toBeVisible();
+    await expect(page.getByTestId('upstream-identity-item-imp-ai-1')).toContainText('🤖 AI 服务 A');
+    await expect(page.getByTestId('upstream-identity-item-imp-ai-1')).toContainText('imp-ai-1');
+    await expect(page.getByTestId('upstream-identity-item-imp-ai-2')).toContainText('🤖 AI 服务 B');
+    await expect(page.getByTestId('upstream-identity-item-imp-ai-2')).toContainText('imp-ai-2');
+
+    const select1 = page.getByTestId('upstream-identity-select-imp-ai-1');
+    const select2 = page.getByTestId('upstream-identity-select-imp-ai-2');
+    await expect(select1).toHaveValue('');
+    await expect(select2).toHaveValue('');
+    await expect(page.getByTestId('upstream-sync-confirm-btn')).toBeDisabled();
+    expect(syncPayloads).toHaveLength(0);
+
+    // Select only first item -> still disabled
+    await select1.selectOption('tpl:ai-1');
+    await expect(page.getByTestId('upstream-identity-missing-hint')).toBeVisible();
+    await expect(page.getByTestId('upstream-sync-confirm-btn')).toBeDisabled();
+
+    // Select duplicate target on second item -> duplicate error shown, still disabled
+    await select2.selectOption('tpl:ai-1');
+    await expect(page.getByTestId('upstream-identity-duplicate-error')).toBeVisible();
+    await expect(page.getByTestId('upstream-sync-confirm-btn')).toBeDisabled();
+
+    // Choose "keep as new group" for second item -> confirm enabled
+    await select2.selectOption('__NEW_GROUP__');
+    await expect(page.getByTestId('upstream-identity-duplicate-error')).toBeHidden();
+    await expect(page.getByTestId('upstream-sync-confirm-btn')).toBeEnabled();
+
+    // Submit -> 409 preserves dialog and user selections
+    await page.getByTestId('upstream-sync-confirm-btn').click();
+    await expect.poll(() => syncPayloads.length).toBe(1);
+    expect(syncPayloads[0]).toEqual({
+      expectedUpdatedAt: checkUpdatedAt,
+      identityResolutions: [
+        { importedCardId: 'imp-ai-1', targetCardId: 'tpl:ai-1' },
+        { importedCardId: 'imp-ai-2', targetCardId: null },
+      ],
+    });
+    await expect(page.getByTestId('upstream-sync-dialog')).toBeVisible();
+    await expect(page.getByTestId('upstream-sync-error')).toBeVisible();
+    await expect(select1).toHaveValue('tpl:ai-1');
+    await expect(select2).toHaveValue('__NEW_GROUP__');
+
+    // Retry -> 200 closes dialog
+    await page.getByTestId('upstream-sync-confirm-btn').click();
+    await expect.poll(() => syncPayloads.length).toBe(2);
+    await expect(page.getByTestId('upstream-sync-dialog')).toBeHidden();
+  });
+
+  test('C4 simultaneous rename identityConflict + TARGET_MISSING overlay conflict unlocks mapped keep, sends both resolutions, and preserves both on 409', async ({
+    page,
+  }) => {
+    await signInAdmin(page);
+
+    const checkUpdatedAt = '2026-12-01T10:06:00.000Z';
+    const syncPayloads: Array<Record<string, unknown>> = [];
+    let syncAttempt = 0;
+
+    const base = makeMockTemplate();
+    const storedCards = [
+      ...base.template.baseBody.embeddedCards!,
+      {
+        id: 'tpl:ai-old',
+        name: '🤖 AI 助手 (旧)',
+        category: 'ai' as const,
+        stage: 'app' as const,
+        type: 'select' as const,
+        origin: 'user' as const,
+        group: { candidates: [{ kind: 'builtin' as const, id: 'DIRECT' as const }] },
+        matchers: [],
+      },
+    ];
+    const templateWithOldCard = {
+      template: {
+        ...base.template,
+        baseBody: {
+          ...base.template.baseBody,
+          embeddedCards: storedCards,
+        },
+        overlay: [{ op: 'setCardEnabled' as const, cardId: 'tpl:ai-old', enabled: false }],
+      },
+      resolvedBody: {
+        ...base.resolvedBody,
+        embeddedCards: storedCards,
+      },
+    };
+
+    await page.route(`**/api/templates/${TEMPLATE_ID}/simple`, async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(makeSimpleView()) });
+    });
+
+    await page.route(`**/api/templates/${TEMPLATE_ID}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(templateWithOldCard),
+      });
+    });
+
+    await page.route(`**/api/templates/${TEMPLATE_ID}/check-upstream`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'update-available',
+          hasUpdate: true,
+          templateUpdatedAt: checkUpdatedAt,
+          upstreamMeta: makeMockTemplate({ hasUpdate: true }).template.upstreamMeta,
+          diff: {
+            addedCards: ['imp-ai-new'],
+            removedCards: ['tpl:ai-old'],
+            reorderedCards: false,
+            modifiedCards: [],
+            addedRegionGroups: [],
+            removedRegionGroups: [],
+            addedPools: [],
+            removedPools: [],
+            addedSlots: [],
+            removedSlots: [],
+            finalChanged: false,
+            dnsChanged: false,
+            groupModeChanged: false,
+            complexityChanged: false,
+            outputChanged: false,
+            modulesChanged: false,
+          },
+          conflicts: [
+            {
+              opIndex: 0,
+              op: { op: 'setCardEnabled', cardId: 'tpl:ai-old', enabled: false },
+              reason: 'TARGET_MISSING',
+              targetId: 'tpl:ai-old',
+              message: '策略组 tpl:ai-old 在上游未匹配',
+              suggestedActions: ['drop'],
+            },
+          ],
+          hasConflicts: true,
+          identityConflicts: [
+            {
+              reason: 'ambiguous-rename',
+              originalName: '🤖 AI 助手',
+              importedCardIds: ['imp-ai-new'],
+              candidateCardIds: ['tpl:ai-old'],
+            },
+          ],
+          resolvedBody: {
+            ...templateWithOldCard.resolvedBody,
+            embeddedCards: [
+              {
+                id: 'imp-ai-new',
+                name: '🤖 AI 专用',
+                category: 'ai',
+                stage: 'app',
+                type: 'select',
+                origin: 'user',
+                group: { candidates: [{ kind: 'builtin', id: 'DIRECT' }] },
+                matchers: [],
+              },
+            ],
+          },
+          report: { issues: [], summary: { errors: 0, warnings: 0, infos: 0 } },
+        }),
+      });
+    });
+
+    await page.route(`**/api/templates/${TEMPLATE_ID}/sync-upstream`, async (route) => {
+      syncAttempt += 1;
+      syncPayloads.push((route.request().postDataJSON() as Record<string, unknown>) ?? {});
+      if (syncAttempt === 1) {
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ok: false,
+            code: 'TEMPLATE_CONFLICT',
+            error: '模板已被其他操作更新，请刷新后重试',
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          applied: true,
+          template: makeMockTemplate({ hasUpdate: false, lastSyncStatus: 'ok' }).template,
+          resolvedBody: makeMockTemplate().resolvedBody,
+          diff: {
+            addedCards: [],
+            removedCards: [],
+            reorderedCards: false,
+            modifiedCards: [],
+            addedRegionGroups: [],
+            removedRegionGroups: [],
+            addedPools: [],
+            removedPools: [],
+            addedSlots: [],
+            removedSlots: [],
+            finalChanged: false,
+            dnsChanged: false,
+            groupModeChanged: false,
+            complexityChanged: false,
+            outputChanged: false,
+            modulesChanged: false,
+          },
+          conflicts: [],
+          upstreamMeta: makeMockTemplate({ hasUpdate: false, lastSyncStatus: 'ok' }).template.upstreamMeta,
+        }),
+      });
+    });
+
+    await page.goto(`/admin/templates/${TEMPLATE_ID}`);
+
+    await page.getByTestId('upstream-check-btn').click();
+    await expect(page.getByTestId('upstream-sync-dialog')).toBeVisible();
+    await expect(page.getByTestId('upstream-identity-conflicts-box')).toBeVisible();
+    await expect(page.getByTestId('upstream-conflicts-box')).toBeVisible();
+    await expect(page.getByTestId('upstream-sync-confirm-btn')).toBeDisabled();
+
+    const identitySelect = page.getByTestId('upstream-identity-select-imp-ai-new');
+    const overlaySelect = page.getByTestId('upstream-conflict-select-0');
+    await expect(identitySelect).toHaveValue('');
+    await expect(overlaySelect).toHaveValue('');
+    // Before mapping imp-ai-new -> tpl:ai-old, keep is not offered
+    await expect(overlaySelect.locator('option[value="keep"]')).toHaveCount(0);
+
+    // Map imp-ai-new -> tpl:ai-old: mapped keep unlocks, but confirm stays disabled until overlay conflict is decided
+    await identitySelect.selectOption('tpl:ai-old');
+    await expect(overlaySelect.locator('option[value="keep"]')).toHaveCount(1);
+    await expect(page.getByTestId('upstream-sync-confirm-btn')).toBeDisabled();
+
+    // Explicitly select mapped keep -> confirm enabled
+    await overlaySelect.selectOption('keep');
+    await expect(page.getByTestId('upstream-sync-confirm-btn')).toBeEnabled();
+
+    // Submit -> 409 preserves both identity and overlay selections
+    await page.getByTestId('upstream-sync-confirm-btn').click();
+    await expect.poll(() => syncPayloads.length).toBe(1);
+    expect(syncPayloads[0]).toEqual({
+      expectedUpdatedAt: checkUpdatedAt,
+      identityResolutions: [{ importedCardId: 'imp-ai-new', targetCardId: 'tpl:ai-old' }],
+      resolutions: [{ opIndex: 0, action: 'keep' }],
+    });
+    await expect(page.getByTestId('upstream-sync-dialog')).toBeVisible();
+    await expect(page.getByTestId('upstream-sync-error')).toBeVisible();
+    await expect(identitySelect).toHaveValue('tpl:ai-old');
+    await expect(overlaySelect).toHaveValue('keep');
+
+    // Retry -> 200 closes dialog
+    await page.getByTestId('upstream-sync-confirm-btn').click();
+    await expect.poll(() => syncPayloads.length).toBe(2);
+    await expect(page.getByTestId('upstream-sync-dialog')).toBeHidden();
   });
 });

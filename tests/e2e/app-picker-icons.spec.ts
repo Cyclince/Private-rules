@@ -39,14 +39,17 @@ test.describe('B4-W1b software picker: real icons with badge fallback', () => {
     const starterToggle = page.getByTestId('official-starter-toggle');
     await expect(starterToggle).toBeVisible();
     await starterToggle.click();
-    await expect(page.getByTestId('app-picker')).toBeVisible();
+    await expect(page.getByTestId('app-picker').filter({ visible: true })).toBeVisible();
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.getByTestId('app-picker-platform-mac').click();
+    await page.getByTestId('app-picker-platform-mac').filter({ visible: true }).click();
 
     // Artwork rows: a real <img> with both variants, lazy and decorative.
     // The wizard's selected chips reuse AppIcon, so scope every lookup to the option card.
-    const vergeIcon = page.getByTestId('app-option-clash-verge-rev').getByTestId('app-icon-img-clash-verge-rev');
+    const vergeIcon = page
+      .getByTestId('app-option-clash-verge-rev')
+      .filter({ visible: true })
+      .getByTestId('app-icon-img-clash-verge-rev');
     await expect(vergeIcon).toBeVisible();
     await expect(vergeIcon).toHaveAttribute('src', '/app-icons/clash-verge-rev-128.png');
     await expect(vergeIcon).toHaveAttribute(
@@ -74,20 +77,19 @@ test.describe('B4-W1b software picker: real icons with badge fallback', () => {
       .toBe(true);
 
     // App Store artwork is registered for the Apple-family rows too.
-    await page.getByTestId('app-picker-platform-iphone').click();
-    await expect(page.getByTestId('app-option-shadowrocket').getByTestId('app-icon-img-shadowrocket')).toHaveAttribute(
-      'src',
-      '/app-icons/shadowrocket-128.png',
-    );
+    await page.getByTestId('app-picker-platform-iphone').filter({ visible: true }).click();
+    await expect(
+      page.getByTestId('app-option-shadowrocket').filter({ visible: true }).getByTestId('app-icon-img-shadowrocket'),
+    ).toHaveAttribute('src', '/app-icons/shadowrocket-128.png');
 
     // No official artwork: the letter badge stays, with no <img> at all.
-    await page.getByTestId('app-picker-platform-mac').click();
-    const sparkleCard = page.getByTestId('app-option-sparkle');
+    await page.getByTestId('app-picker-platform-mac').filter({ visible: true }).click();
+    const sparkleCard = page.getByTestId('app-option-sparkle').filter({ visible: true });
     await expect(sparkleCard.getByTestId('app-icon-fallback-sparkle')).toBeVisible();
     await expect(sparkleCard.getByTestId('app-icon-img-sparkle')).toHaveCount(0);
     await expect(sparkleCard.getByTestId('app-icon-fallback-sparkle')).toHaveText('S');
 
-    const pickerList = page.getByTestId('app-picker-list');
+    const pickerList = page.getByTestId('app-picker-list').filter({ visible: true });
     const iconCount = await pickerList.locator('[data-testid^="app-icon-img-"]').count();
     const fallbackCount = await pickerList.locator('[data-testid^="app-icon-fallback-"]').count();
     expect(iconCount).toBeGreaterThan(5);
@@ -103,9 +105,13 @@ test.describe('B4-W1b software picker: real icons with badge fallback', () => {
 
     // Grouped view renders the same artwork per family.
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.getByTestId('app-picker-view-family').click();
-    await expect(page.getByTestId('app-option-openclash').getByTestId('app-icon-img-openclash')).toBeVisible();
-    await expect(page.getByTestId('app-option-flclash').getByTestId('app-icon-img-flclash')).toBeVisible();
+    await page.getByTestId('app-picker-view-family').filter({ visible: true }).click();
+    await expect(
+      page.getByTestId('app-option-openclash').filter({ visible: true }).getByTestId('app-icon-img-openclash'),
+    ).toBeVisible();
+    await expect(
+      page.getByTestId('app-option-flclash').filter({ visible: true }).getByTestId('app-icon-img-flclash'),
+    ).toBeVisible();
     await expectNoHorizontalOverflow(page, 'family-1280');
     await page.screenshot({ path: join(BASELINE_DIR, 'family-desktop-icons.png'), fullPage: true });
   });

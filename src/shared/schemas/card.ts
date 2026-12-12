@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ruleOptionsSchema, ruleTypeSchema } from './rule';
+import { templateClientIdSchema } from './publication';
 
 // Category vocabulary lives in a dependency-free module so routes can import it without zod.
 export {
@@ -177,6 +178,9 @@ export const matcherSchema = z.discriminatedUnion('kind', [
     url: z.string().trim().url(),
     behavior: remoteRuleBehaviorSchema,
     format: remoteRuleFormatSchema.optional(),
+    nativeClient: templateClientIdSchema.optional(),
+    nativeDomainSet: z.boolean().optional(),
+    noResolve: z.boolean().optional(),
     updateIntervalSec: matcherInterval,
   }),
   z.object({
@@ -192,6 +196,8 @@ export const groupHealthCheckSchema = z.object({
   url: z.string().trim().url(),
   intervalSec: z.number().int().positive().max(86_400),
   toleranceMs: z.number().int().nonnegative().max(10_000).optional(),
+  quanxAliveChecking: z.boolean().optional(),
+  stashLazy: z.boolean().optional(),
 });
 export type GroupHealthCheck = z.output<typeof groupHealthCheckSchema>;
 
@@ -200,6 +206,10 @@ export const appCardGroupSchema = z.object({
   type: groupTypeSchema,
   candidates: z.array(policyRefSchema).min(1),
   test: groupHealthCheckSchema.optional(),
+  surgeSmart: z.boolean().optional(),
+  surgeIncludedGroupIds: z.array(z.string().trim().min(1)).optional(),
+  surgeFilter: z.string().max(512).optional(),
+  surgeIncludeAll: z.boolean().optional(),
 });
 export type AppCardGroup = z.output<typeof appCardGroupSchema>;
 
@@ -225,6 +235,7 @@ export const appCardBodySchema = z.object({
   starterTiers: z.array(policyGroupStarterTierSchema).optional(),
   description: optionalText,
   ruleOnly: z.boolean().optional(),
+  nativeBuiltinPolicy: builtinPolicyIdSchema.optional(),
   targetCardId: z
     .string()
     .trim()
@@ -235,6 +246,21 @@ export const appCardBodySchema = z.object({
   rawEmoji: optionalText,
 });
 export type AppCardBody = z.output<typeof appCardBodySchema>;
+
+/**
+ * Optional identity metadata for cards imported from an external template (C4).
+ * Lets a re-import or upstream sync re-align private strategy groups without
+ * renaming them or repointing references. Never carries credentials/raw URLs.
+ */
+export const cardSourceIdentitySchema = z.object({
+  /** Stable source identity: catalog id or hash of the credential-stripped canonical URL. */
+  sourceKey: z.string().trim().min(1),
+  /** Native group id when the source format actually carries one (omitted otherwise). */
+  nativeId: optionalText,
+  /** Group name as declared by the external source, used for one-to-one name alignment. */
+  originalName: z.string().trim().min(1),
+});
+export type CardSourceIdentity = z.output<typeof cardSourceIdentitySchema>;
 
 /** Full app card intermediate representation (design §10.2). */
 export const appCardSchema = z.object({
@@ -253,6 +279,7 @@ export const appCardSchema = z.object({
   starterTiers: z.array(policyGroupStarterTierSchema).optional(),
   description: optionalText,
   ruleOnly: z.boolean().optional(),
+  nativeBuiltinPolicy: builtinPolicyIdSchema.optional(),
   targetCardId: z
     .string()
     .trim()
@@ -261,6 +288,8 @@ export const appCardSchema = z.object({
     .transform((value) => value ?? undefined)
     .optional(),
   rawEmoji: optionalText,
+  /** External-source identity for template-private imported cards (C4). */
+  sourceIdentity: cardSourceIdentitySchema.optional(),
   origin: cardOriginSchema.optional(),
   edited: z.boolean().optional(),
   forkedFrom: optionalText,
@@ -327,6 +356,7 @@ export const backupCardBodySchema = z
     starterTiers: z.array(policyGroupStarterTierSchema).optional(),
     description: optionalText,
     ruleOnly: z.boolean().optional(),
+    nativeBuiltinPolicy: builtinPolicyIdSchema.optional(),
     targetCardId: z
       .string()
       .trim()

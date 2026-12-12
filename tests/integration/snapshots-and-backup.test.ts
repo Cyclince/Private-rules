@@ -1563,6 +1563,36 @@ function runSnapshotsAndBackupSuite(
       expect(await countBindings(remappedRow!.id)).toBe(0);
       expect(await readBindings(remappedRow!.id)).toEqual([]);
     });
+    it('atomically imports and restores a native template and its source hash', async () => {
+      const content = '[Proxy Group]\nA=select,DIRECT\n[Rule]\nDOMAIN,native.example,A\nFINAL,DIRECT';
+      const format = 'surge-conf';
+      const dryRun = await adminFetch('/api/templates/import', {
+        method: 'POST',
+        body: JSON.stringify({ content, format, save: false }),
+      });
+      expect(dryRun.status).toBe(200);
+      const { imported } = (await dryRun.json()) as { imported: { report: { native: { contentHash: string } } } };
+      const result = await adminFetch('/api/templates/import', {
+        method: 'POST',
+        body: JSON.stringify({
+          content,
+          format,
+          expectedContentHash: imported.report.native.contentHash,
+          name: 'Native D1 and SQLite verification',
+        }),
+      });
+      expect(result.status).toBe(201);
+      const { template } = (await result.json()) as { template: { id: string } };
+      const snapshots = await listSnapshots(env, 'template', template.id);
+      expect(snapshots).toHaveLength(1);
+      const backup = await getBackupData(env, { includeSnapshots: true });
+      await importBackupWithMetadata(env, backup);
+      const restored = await getTemplateById(env, template.id);
+      expect(restored.template.baseKind).toBe(format);
+      expect(restored.resolvedBody.importOrigin?.contentHash).toBe(imported.report.native.contentHash);
+      const removed = await adminFetch(`/api/templates/${template.id}`, { method: 'DELETE' });
+      expect(removed.status).toBe(200);
+    });
   });
 }
 

@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, Check, ChevronDown, Copy, FileText, Info, Settings, ShieldAlert } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { ruleLinkForApp } from '../../shared/apps';
+import { getApp, ruleLinkForApp } from '../../shared/apps';
 import { AppIcon } from '../components/apps/AppIcon';
 import { AppSelector } from '../components/apps/AppSelector';
 import { useSelectedApp } from '../components/apps/app-selection';
@@ -34,7 +34,16 @@ import {
 } from '../lib/query-core';
 import { useToast } from '../lib/toast';
 
+type SubscriptionDetailSearch = {
+  app?: string;
+};
+
 export const Route = createFileRoute('/subscriptions/$id')({
+  validateSearch: (search: Record<string, unknown>): SubscriptionDetailSearch => {
+    const rawApp = typeof search.app === 'string' ? search.app.trim() : '';
+    const app = rawApp && /^[a-z0-9-]{1,40}$/.test(rawApp) ? rawApp : undefined;
+    return app ? { app } : {};
+  },
   beforeLoad: async ({ context, location }) => {
     await Promise.all([requireAuthBeforeLoad(context.queryClient, location.href), loadPageTranslations()]);
   },
@@ -62,6 +71,8 @@ function readonlyPolicyLabelKey(policy: AccessPolicy): MessageKey {
 
 function SubscriptionDetailPage() {
   const { id } = Route.useParams();
+  const search = Route.useSearch();
+  const navigate = useNavigate();
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const queryClient = useQueryClient();
@@ -69,7 +80,25 @@ function SubscriptionDetailPage() {
   const authQuery = useQuery(authMeQueryOptions());
   const summaryQuery = useQuery(rulesetsListQueryOptions());
 
-  const { appId, app, selectApp } = useSelectedApp();
+  const { appId: storedAppId, selectApp: selectStoredApp } = useSelectedApp();
+  const rawUrlApp = search.app ? (getApp(search.app) ?? null) : null;
+  const urlApp = rawUrlApp && rawUrlApp.status !== 'planned' ? rawUrlApp : null;
+  const storedApp = storedAppId ? (getApp(storedAppId) ?? null) : null;
+  const validStoredApp = storedApp && storedApp.status !== 'planned' ? storedApp : null;
+  const app = urlApp ?? validStoredApp;
+  const appId = app?.id ?? null;
+  const backSearch = { kind: 'ruleset' as const, ...(urlApp ? { app: urlApp.id } : app ? { app: app.id } : {}) };
+
+  const selectApp = (nextAppId: string | null) => {
+    selectStoredApp(nextAppId);
+    const nextApp = nextAppId ? (getApp(nextAppId) ?? null) : null;
+    const sanitized = nextApp && nextApp.status !== 'planned' ? nextApp.id : undefined;
+    void navigate({
+      to: '/subscriptions/$id',
+      params: { id },
+      search: sanitized ? { app: sanitized } : {},
+    });
+  };
   const isTelegram = isTelegramSession(authQuery.data);
   const canEditPolicy = !isTelegram;
 
@@ -163,6 +192,7 @@ function SubscriptionDetailPage() {
         <div>
           <Link
             to="/subscriptions"
+            search={backSearch}
             data-testid="subscriptions-back-link"
             className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
           >
@@ -176,7 +206,9 @@ function SubscriptionDetailPage() {
             description={t('subscriptions.notFoundDesc')}
             action={
               <Button asChild size="sm">
-                <Link to="/subscriptions">{t('subscriptions.backToCenter')}</Link>
+                <Link to="/subscriptions" search={backSearch}>
+                  {t('subscriptions.backToCenter')}
+                </Link>
               </Button>
             }
           />
@@ -213,6 +245,7 @@ function SubscriptionDetailPage() {
         <div>
           <Link
             to="/subscriptions"
+            search={backSearch}
             data-testid="subscriptions-back-link"
             className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
           >

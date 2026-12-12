@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ExternalLink, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Plus, Trash2 } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { SimpleTemplateOutputItem, SimpleTemplateView } from '../../../application/templates';
 import type { PublicationAccess } from '../../../shared/schemas/publication';
@@ -13,6 +13,7 @@ import { appForTemplateClient, templateClientLabel } from '../publish/publish-he
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent } from '../ui/card';
+import { TemplateRuleConversionsCard } from './TemplateRuleConversionsCard';
 
 const AddClientDialog = lazy(() => import('./AddClientDialog').then((m) => ({ default: m.AddClientDialog })));
 const DeleteConfirmDialog = lazy(() =>
@@ -22,13 +23,14 @@ const DeleteConfirmDialog = lazy(() =>
 type TemplateSimpleOutputTabProps = {
   view: SimpleTemplateView;
   readOnly: boolean;
+  hasUnsavedChanges?: boolean;
 };
 
 /**
  * Output tab (design r3 §3): the publish center is the single place that shows links, so this tab
  * keeps only the per-publication settings (access, remove) and a "查看发布" jump per publication.
  */
-export function TemplateSimpleOutputTab({ view, readOnly }: TemplateSimpleOutputTabProps) {
+export function TemplateSimpleOutputTab({ view, readOnly, hasUnsavedChanges = false }: TemplateSimpleOutputTabProps) {
   const { t, locale } = useI18n();
   const { notify } = useToast();
   const queryClient = useQueryClient();
@@ -81,6 +83,17 @@ export function TemplateSimpleOutputTab({ view, readOnly }: TemplateSimpleOutput
           </Button>
         ) : null}
       </div>
+
+      {hasUnsavedChanges ? (
+        <div
+          role="status"
+          data-testid="output-unsaved-draft-notice"
+          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-warning/50 bg-warning/10 px-3.5 py-2.5 text-xs text-text"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <span>{t('templateDetail.outputSavedOnlyNotice')}</span>
+        </div>
+      ) : null}
 
       <p
         data-testid="output-links-moved-hint"
@@ -206,6 +219,12 @@ export function TemplateSimpleOutputTab({ view, readOnly }: TemplateSimpleOutput
           })}
         </div>
       )}
+
+      <TemplateRuleConversionsCard
+        templateId={view.template.id}
+        availableClients={Array.from(existingClientIds)}
+        hasUnsavedChanges={hasUnsavedChanges}
+      />
 
       {addOpen ? (
         <Suspense fallback={null}>

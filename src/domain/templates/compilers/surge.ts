@@ -1,4 +1,5 @@
 import type { OutputProfile } from '../../../shared/clients';
+import { buildRuleConversions } from './rule-conversions';
 import type {
   Condition,
   NodeFilter,
@@ -1185,7 +1186,9 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
           });
           continue;
         }
-        if (!explicitMembers.includes(targetName)) explicitMembers.push(targetName);
+        if (groupSpec.surgeIncludedGroupIds?.includes(candidate.cardId)) {
+          if (!includeOtherGroups.includes(targetName)) includeOtherGroups.push(targetName);
+        } else if (!explicitMembers.includes(targetName)) explicitMembers.push(targetName);
         continue;
       }
 
@@ -1293,11 +1296,16 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
       updateIntervalSec: directExternalSlot?.updateIntervalSec,
       udpRelay: directExternalSlot?.udpRelay,
       includeOtherGroups,
-      regexFilter: directRegexFilter,
+      regexFilter: groupSpec.surgeFilter ?? directRegexFilter,
       iconUrl,
     });
 
-    const rhs = [effectiveGroupType, ...explicitMembers, ...paramTokens];
+    const rhs = [
+      groupSpec.surgeSmart ? 'smart' : effectiveGroupType,
+      ...explicitMembers,
+      ...paramTokens,
+      ...(groupSpec.surgeIncludeAll ? ['include-all-proxies=true'] : []),
+    ];
     proxyGroupLines.push(`${groupName} = ${rhs.join(', ')}`);
     declaredGroupNames.push(groupName);
   }
@@ -1663,7 +1671,14 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
         activeRuleProviders += 1;
       }
       const appendNoResolve = resolvedRef.behavior === 'ipcidr' && (ipNoResolveEnabled || input.applyModules === false);
-      const parts = ['RULE-SET', resolvedRef.target, policyName];
+      const ruleType =
+        matcher.kind === 'remote' &&
+        matcher.nativeClient === 'surge' &&
+        matcher.nativeDomainSet &&
+        resolvedRef.kind === 'remote'
+          ? 'DOMAIN-SET'
+          : 'RULE-SET';
+      const parts = [ruleType, resolvedRef.target, policyName];
       if (appendNoResolve) parts.push('no-resolve');
       if (resolvedRef.kind === 'remote' && resolvedRef.updateIntervalSec !== undefined) {
         parts.push(`update-interval=${resolvedRef.updateIntervalSec}`);
@@ -1767,6 +1782,20 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
 
   const content = `${headerLines.join('\n')}\n\n${sectionBlocks.join('\n\n')}\n`;
 
+  // Per-source rule conversion details for the template output page (A3).
+  const ruleConversions = buildRuleConversions({
+    client: 'surge',
+    plan,
+    emissions: orderedEmissions,
+    items,
+    resolveAction: (card) => resolveRulePolicyName(card, cardGroupNameById),
+    // Providers whose body really went into a `[Ruleset ...]` section are inline, not a URL reference.
+    overrides: new Map([...inlineRulesetSections.keys()].map((id) => [id, 'inline' as const])),
+    // Surge has no native GeoSite keyword: the planner converts GeoSite into a self-hosted text ruleset,
+    // so a resolved GeoSite database rule is never emitted here. GeoIP is a native keyword.
+    resolveMatcherMode: ({ source }) => (source === 'geoip' ? 'native' : undefined),
+  });
+
   return {
     client: 'surge',
     output,
@@ -1777,6 +1806,7 @@ export function compileSurge(input: CompileTemplateInput): CompiledConfigResult 
       client: 'surge',
       output,
       items,
+      ruleConversions,
       stats: {
         proxyProviders: externalSlotCount,
         inlineProxies: proxySectionLines.length,

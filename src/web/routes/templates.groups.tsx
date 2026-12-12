@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { Copy, Eye, Pencil, Plus, Search, ShieldAlert, Trash2 } from 'lucide-react';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { Copy, ExternalLink, Eye, Pencil, Plus, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   CATALOG_CATEGORY_VALUES,
@@ -20,6 +20,7 @@ import {
   sameBuiltinCardOps,
 } from '../components/cards/card-edits';
 import { formatPolicyRefLabel } from '../components/cards/card-helpers';
+import { buildTemplateEmbeddedGroupCards } from '../components/templates/card-source-groups';
 import { RegionBlockIcon } from '../components/blocks/RegionBlockIcon';
 import { SectionSubNav } from '../components/layout/SectionSubNav';
 import { Badge } from '../components/ui/badge';
@@ -31,7 +32,14 @@ import { loadPageTranslations, useI18n, type MessageKey } from '../i18n';
 import { api, formatApiError, readApiJson } from '../lib/api';
 import { isTelegramSession, requireAuthBeforeLoad } from '../lib/auth-guard';
 import { formatMonthDayTime } from '../lib/date';
-import { authMeQueryOptions, builtinEditQueryOptions, cardsListQueryOptions, invalidateCards } from '../lib/query';
+import {
+  authMeQueryOptions,
+  builtinEditQueryOptions,
+  cardsListQueryOptions,
+  invalidateCards,
+  templateDetailQueryOptions,
+  templatesListQueryOptions,
+} from '../lib/query';
 import { useToast } from '../lib/toast';
 
 const CardDetailSheet = lazy(() =>
@@ -113,6 +121,7 @@ function PolicyGroupsPage() {
   const [deleteTarget, setDeleteTarget] = useState<AppCard | null>(null);
   const [forkingId, setForkingId] = useState<string | null>(null);
   const [historyCard, setHistoryCard] = useState<AppCard | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
 
   useEffect(() => {
     setQueryInput(searchQ);
@@ -134,6 +143,32 @@ function PolicyGroupsPage() {
     ...cardsListQueryOptions({ limit: 200 }),
     placeholderData: keepPreviousData,
   });
+  const templatesQuery = useQuery(templatesListQueryOptions({ limit: 100 }));
+  const selectedTemplateDetailQuery = useQuery({
+    ...templateDetailQueryOptions(selectedTemplateId),
+    enabled: Boolean(selectedTemplateId),
+  });
+
+  const allTemplates = useMemo(() => templatesQuery.data?.templates ?? [], [templatesQuery.data?.templates]);
+  const templateEmbeddedItems = useMemo(() => {
+    const detailBodies = new Map<string, NonNullable<typeof selectedTemplateDetailQuery.data>['resolvedBody']>();
+    if (selectedTemplateId && selectedTemplateDetailQuery.data?.resolvedBody) {
+      detailBodies.set(selectedTemplateId, selectedTemplateDetailQuery.data.resolvedBody);
+    }
+    const scopedTemplates = selectedTemplateId
+      ? allTemplates.filter((tpl) => tpl.id === selectedTemplateId)
+      : allTemplates;
+    const allEmbedded = buildTemplateEmbeddedGroupCards(scopedTemplates, detailBodies);
+    const needle = searchQ.trim().toLowerCase();
+    if (!needle) return allEmbedded;
+    return allEmbedded.filter(
+      (item) =>
+        item.name.toLowerCase().includes(needle) ||
+        item.cardId.toLowerCase().includes(needle) ||
+        item.templateName.toLowerCase().includes(needle) ||
+        item.sourceLabel.toLowerCase().includes(needle),
+    );
+  }, [allTemplates, searchQ, selectedTemplateDetailQuery.data?.resolvedBody, selectedTemplateId]);
 
   const allCards = useMemo(() => cardsQuery.data?.cards ?? [], [cardsQuery.data]);
   const cardNames = useMemo(() => new Map(allCards.map((card) => [card.id, card.name])), [allCards]);
@@ -571,6 +606,81 @@ function PolicyGroupsPage() {
           ))}
         </div>
       )}
+
+      <Card data-testid="groups-template-embedded-section">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">{t('cards.templateEmbeddedTitle')}</CardTitle>
+              <CardDescription>{t('cards.templateEmbeddedDesc')}</CardDescription>
+            </div>
+            <select
+              aria-label={t('cards.templateEmbeddedFilterLabel')}
+              data-testid="groups-template-select"
+              value={selectedTemplateId}
+              onChange={(e) => setSelectedTemplateId(e.target.value)}
+              className="h-9 rounded-[var(--radius-sm)] border border-border bg-surface px-2.5 text-xs text-text focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <option value="">{t('cards.templateEmbeddedAllTemplates')}</option>
+              {allTemplates.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tpl.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {templateEmbeddedItems.length === 0 ? (
+            <p className="py-4 text-center text-xs text-text-muted">{t('cards.templateEmbeddedEmpty')}</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              {templateEmbeddedItems.map((item) => (
+                <div
+                  key={`${item.templateId}:${item.cardId}`}
+                  data-testid={`groups-embedded-card-${item.templateId}-${item.cardId}`}
+                  className="flex items-start justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <RegionBlockIcon kind="group" name={item.name} icon={item.icon} size={22} />
+                      <span className="truncate text-sm font-medium text-text">{item.name}</span>
+                      <Badge variant="outline" className="font-mono text-[10px]">
+                        {item.cardId}
+                      </Badge>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-text-muted">
+                      <span>{t('cards.templateEmbeddedFrom').replace('{name}', item.sourceLabel)}</span>
+                      <span>·</span>
+                      <span>
+                        {t('templateDetail.simpleMatchersCount').replace('{count}', String(item.matcherCount))}
+                      </span>
+                      {item.fragmentCount > 0 ? (
+                        <>
+                          <span>·</span>
+                          <span>
+                            {t('cards.templateEmbeddedFragments').replace('{count}', String(item.fragmentCount))}
+                          </span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                  <Button size="sm" variant="outline" asChild>
+                    <Link
+                      to="/templates/$id"
+                      params={{ id: item.templateId }}
+                      data-testid={`groups-embedded-open-${item.templateId}-${item.cardId}`}
+                    >
+                      <span>{t('cards.templateEmbeddedOpenTemplate')}</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {selectedCard ? (
         <Suspense fallback={null}>

@@ -117,8 +117,8 @@ async function clearAllTemplatesAndPublications(page: Page) {
 }
 
 async function pickSingleApp(page: Page, platform: 'mac' | 'iphone', appId: string) {
-  await page.getByTestId(`app-picker-platform-${platform}`).click();
-  const option = page.getByTestId(`app-option-${appId}`);
+  await page.getByTestId(`app-picker-platform-${platform}`).filter({ visible: true }).click();
+  const option = page.getByTestId(`app-option-${appId}`).filter({ visible: true });
   await expect(option).toBeVisible();
   await option.click();
 }
@@ -133,8 +133,8 @@ async function openLegacyQuickCreateWizard(page: Page) {
 }
 
 async function ensureAppSelected(page: Page, platform: 'mac' | 'iphone', appId: string) {
-  await page.getByTestId(`app-picker-platform-${platform}`).click();
-  const option = page.getByTestId(`app-option-${appId}`);
+  await page.getByTestId(`app-picker-platform-${platform}`).filter({ visible: true }).click();
+  const option = page.getByTestId(`app-option-${appId}`).filter({ visible: true });
   await expect(option).toBeVisible();
   if ((await option.getAttribute('aria-selected')) !== 'true') {
     await option.click();
@@ -327,29 +327,35 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await expect(page).toHaveURL(/\/admin\/subscriptions\/?$/);
           await expectNoHorizontalOverflow(page, `A1-${viewport.name}-subs-list`);
 
-          const toggleBtn = page.getByTestId('subscriptions-app-selector-toggle');
+          const expectedPrivateUrl = `${ORIGIN}/sub/e2e-rule-token/private-proxy.yaml`;
+          const expectedPublicUrl = `${ORIGIN}/rules/public-direct.yaml`;
+
+          // Open private ruleset subscription detail -> pick Clash Verge Rev -> verify & copy link
+          await page.getByTestId(`subscription-card-${legacyPrivateId}`).click();
+          await expect(page).toHaveURL(new RegExp(`/admin/subscriptions/${legacyPrivateId}$`));
+          await expectNoHorizontalOverflow(page, `A1-${viewport.name}-subs-detail`);
+
+          const toggleBtn = page.getByTestId('subscription-app-selector-toggle');
           if ((await toggleBtn.getAttribute('aria-expanded')) !== 'true') {
             await toggleBtn.click();
           }
           await pickSingleApp(page, 'mac', 'clash-verge-rev');
-          await expect(page.getByTestId('subscriptions-app-hint')).toContainText('已记住 Clash Verge Rev');
+          await expect(page.getByTestId('subscription-app-selector-current')).toHaveText('Clash Verge Rev');
 
-          const expectedPrivateUrl = `${ORIGIN}/sub/e2e-rule-token/private-proxy.yaml`;
-          const expectedPublicUrl = `${ORIGIN}/rules/public-direct.yaml`;
-
-          await page.getByTestId(`copy-subscription-quick-${legacyPrivateId}`).click();
-          expect((await copiedTexts(page)).at(-1)).toBe(expectedPrivateUrl);
-
-          await page.getByTestId(`copy-subscription-quick-${legacyPublicId}`).click();
-          expect((await copiedTexts(page)).at(-1)).toBe(expectedPublicUrl);
-
-          // Also verify via rule subscription detail page
-          await page.getByTestId(`subscription-card-${legacyPrivateId}`).click();
-          await expect(page).toHaveURL(new RegExp(`/admin/subscriptions/${legacyPrivateId}$`));
-          await expectNoHorizontalOverflow(page, `A1-${viewport.name}-subs-detail`);
           await expect(page.getByTestId('subscription-app-link-url')).toHaveText(expectedPrivateUrl);
           await page.getByTestId('copy-subscription-link-app').click();
           expect((await copiedTexts(page)).at(-1)).toBe(expectedPrivateUrl);
+
+          // The first Back restores the detail's previous app choice; the second returns to the center.
+          await page.goBack();
+          await expect(page).toHaveURL(new RegExp(`/admin/subscriptions/${legacyPrivateId}(\\?.*)?$`));
+          await page.goBack();
+          await expect(page).toHaveURL(/\/admin\/subscriptions\/?(\?.*)?$/);
+          await page.getByTestId(`subscription-card-${legacyPublicId}`).click();
+          await expect(page).toHaveURL(new RegExp(`/admin/subscriptions/${legacyPublicId}(\\?.*)?$`));
+          await expect(page.getByTestId('subscription-app-link-url')).toHaveText(expectedPublicUrl);
+          await page.getByTestId('copy-subscription-link-app').click();
+          expect((await copiedTexts(page)).at(-1)).toBe(expectedPublicUrl);
 
           const rulePayloadRes = await page.request.get(expectedPrivateUrl);
           expect(rulePayloadRes.status()).toBe(200);
@@ -608,7 +614,7 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
         await expect(page.getByTestId('upstream-mirror-rules-list')).toContainText('149.154.160.0/20');
       });
 
-      test('A4: brand-new library -> new template -> simple wizard (Clash Verge Rev, 1 mock airport, simple) -> done link, <= 4 Next clicks, zero forbidden copy, .baseline/r5 screenshots', async ({
+      test('A4: brand-new library -> new template -> seven-step wizard (Clash Verge Rev, 1 mock airport) -> done link, <= 6 Next clicks, zero forbidden copy, .baseline/r5 screenshots', async ({
         page,
       }) => {
         test.setTimeout(90_000);
@@ -683,33 +689,42 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await captureBaselineScreenshot(page, `a4-step-2-${viewport.name}.png`);
           await clickWizardNext();
 
-          // Step 3: Simple tier selected
+          // Step 3: Policy groups (tier cards are gone; defaults are kept and walked through)
           await expect(page.getByTestId('wizard-step-3')).toBeVisible();
-          const simpleCard = page.getByTestId('wizard-tier-simple');
-          if ((await simpleCard.getAttribute('aria-pressed')) !== 'true') {
-            await simpleCard.click();
-          }
-          await expect(simpleCard).toHaveAttribute('aria-pressed', 'true');
           await expectNoBeginnerForbiddenWords(page, `A4-${viewport.name}-step-3`);
           await expectNoHorizontalOverflow(page, `A4-${viewport.name}-step-3`);
           await captureBaselineScreenshot(page, `a4-step-3-${viewport.name}.png`);
           await clickWizardNext();
 
-          // Step 5: My rules (Step 4 skipped)
+          // Step 4: My rules (defaults)
+          await expect(page.getByTestId('wizard-step-4')).toBeVisible();
+          await expectNoBeginnerForbiddenWords(page, `A4-${viewport.name}-step-4`);
+          await expectNoHorizontalOverflow(page, `A4-${viewport.name}-step-4`);
+          await captureBaselineScreenshot(page, `a4-step-4-${viewport.name}.png`);
+          await clickWizardNext();
+
+          // Step 5: Node pools (defaults)
           await expect(page.getByTestId('wizard-step-5')).toBeVisible();
           await expectNoBeginnerForbiddenWords(page, `A4-${viewport.name}-step-5`);
           await expectNoHorizontalOverflow(page, `A4-${viewport.name}-step-5`);
           await captureBaselineScreenshot(page, `a4-step-5-${viewport.name}.png`);
           await clickWizardNext();
 
-          // Step 8: Summary (Steps 6 & 7 skipped)
-          await expect(page.getByTestId('wizard-step-8')).toBeVisible();
-          await expectNoBeginnerForbiddenWords(page, `A4-${viewport.name}-step-8`);
-          await expectNoHorizontalOverflow(page, `A4-${viewport.name}-step-8`);
-          await captureBaselineScreenshot(page, `a4-step-8-${viewport.name}.png`);
+          // Step 6: Modules (defaults)
+          await expect(page.getByTestId('wizard-step-6')).toBeVisible();
+          await expectNoBeginnerForbiddenWords(page, `A4-${viewport.name}-step-6`);
+          await expectNoHorizontalOverflow(page, `A4-${viewport.name}-step-6`);
+          await captureBaselineScreenshot(page, `a4-step-6-${viewport.name}.png`);
+          await clickWizardNext();
 
-          // Generate (not a "下一步" click)
-          expect(nextClickCount).toBeLessThanOrEqual(4);
+          // Step 7: Summary
+          await expect(page.getByTestId('wizard-step-7')).toBeVisible();
+          await expectNoBeginnerForbiddenWords(page, `A4-${viewport.name}-step-7`);
+          await expectNoHorizontalOverflow(page, `A4-${viewport.name}-step-7`);
+          await captureBaselineScreenshot(page, `a4-step-7-${viewport.name}.png`);
+
+          // Generate (not a "下一步" click). Six Next clicks walk steps 1 -> 7 of the seven-step wizard.
+          expect(nextClickCount).toBeLessThanOrEqual(6);
           await page.getByTestId('wizard-generate-btn').click();
 
           // Done page
@@ -736,7 +751,7 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
         }
       });
 
-      test('A5: advanced tier -> AI routes to US pool, Emby_Direct ruleset set to direct compiles first pointing to DIRECT', async ({
+      test('A5: policy groups -> AI routes to US pool, Emby_Direct ruleset set to direct compiles first pointing to DIRECT', async ({
         page,
       }) => {
         test.setTimeout(90_000);
@@ -772,13 +787,8 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await expect(page.getByTestId('wizard-sub-preview-ok-0')).toBeVisible();
           await page.getByTestId('wizard-next-btn').click();
 
-          // Step 3: Advanced tier
+          // Step 3: Policy groups -> AI enabled -> route to US pool (old tier step is gone)
           await expect(page.getByTestId('wizard-step-3')).toBeVisible();
-          await page.getByTestId('wizard-tier-advanced').click();
-          await page.getByTestId('wizard-next-btn').click();
-
-          // Step 4: AI enabled -> route to US pool
-          await expect(page.getByTestId('wizard-step-4')).toBeVisible();
           const aiToggle = page.getByTestId('wizard-scenario-toggle-ai');
           if ((await aiToggle.getAttribute('aria-checked')) !== 'true') {
             await aiToggle.click();
@@ -786,23 +796,23 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await page.getByTestId('wizard-scenario-route-ai').selectOption('region:US');
           await page.getByTestId('wizard-next-btn').click();
 
-          // Step 5: Emby_Direct -> check & set direct
-          await expect(page.getByTestId('wizard-step-5')).toBeVisible();
+          // Step 4: Emby_Direct -> check & set direct
+          await expect(page.getByTestId('wizard-step-4')).toBeVisible();
           await page.getByTestId(`wizard-ruleset-toggle-${embyId}`).check();
           await page.getByTestId(`wizard-ruleset-route-${embyId}`).selectOption('direct');
           await page.getByTestId('wizard-next-btn').click();
 
-          // Step 6: Ensure US pool is checked
-          await expect(page.getByTestId('wizard-step-6')).toBeVisible();
+          // Step 5: Ensure US pool is checked
+          await expect(page.getByTestId('wizard-step-5')).toBeVisible();
           await expect(page.getByTestId('wizard-pool-region-toggle-US')).toBeChecked();
           await page.getByTestId('wizard-next-btn').click();
 
-          // Step 7: Modules (readonly)
-          await expect(page.getByTestId('wizard-step-7')).toBeVisible();
+          // Step 6: Modules (readonly)
+          await expect(page.getByTestId('wizard-step-6')).toBeVisible();
           await page.getByTestId('wizard-next-btn').click();
 
-          // Step 8: Name & generate
-          await expect(page.getByTestId('wizard-step-8')).toBeVisible();
+          // Step 7: Name & generate
+          await expect(page.getByTestId('wizard-step-7')).toBeVisible();
           await page.getByTestId('wizard-name-input').fill(`A5 进阶配置 ${viewport.name}`);
           await page.getByTestId('wizard-generate-btn').click();
 
@@ -951,11 +961,10 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await page.goto(`/admin/templates/${templateId}`);
           await expect(page.getByTestId('template-detail-page')).toBeVisible();
 
-          const advToggle = page.getByTestId('template-advanced-toggle');
-          if ((await advToggle.getAttribute('aria-checked')) !== 'true') {
-            await advToggle.click();
-          }
-          await expect(advToggle).toHaveAttribute('aria-checked', 'true');
+          const modeSwitch = page.getByTestId('template-mode-switch');
+          await expect(modeSwitch).toHaveAttribute('data-mode', 'simple');
+          await page.getByTestId('template-mode-visual').click();
+          await expect(modeSwitch).toHaveAttribute('data-mode', 'visual');
           await expect(page.getByTestId('template-editor-page')).toBeVisible();
           await expect(page.getByTestId('editor-version-badge')).toHaveCount(0);
           await expectNoHorizontalOverflow(page, `A7-${viewport.name}-editor`);
@@ -967,7 +976,8 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           };
 
           // Rules list & patches editor
-          await switchMobileStep(viewport.width < 1024 ? 'editor' : 'editor');
+          await switchMobileStep('editor');
+          await page.getByTestId('editor-center-tab-rules').click();
           await expect(page.getByTestId('template-card-row-domestic-direct')).toBeVisible();
           await page.getByTestId('editor-center-tab-patches').click();
           await expect(page.getByTestId('editor-patch-codemirror').locator('.cm-content')).toBeVisible();
@@ -1001,15 +1011,15 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await expect(historyDrawer).toHaveCount(0);
           await expectNoHorizontalOverflow(page, `A7-${viewport.name}-inspect`);
 
-          // Turn advanced mode off cleanly
-          await advToggle.click();
-          await expect(advToggle).toHaveAttribute('aria-checked', 'false');
+          // Switch back to simple mode cleanly
+          await page.getByTestId('template-mode-simple').click();
+          await expect(modeSwitch).toHaveAttribute('data-mode', 'simple');
         } finally {
           await page.request.delete(`/api/templates/${templateId}`, { headers: JSON_HEADERS }).catch(() => {});
         }
       });
 
-      test('A8: pro tier -> 2 airports + low-rate trait pool + disable-quic module -> 2 provider prefixes, low-rate pool, no DIRECT in speed-test groups, QUIC rule present, no TUN', async ({
+      test('A8: 2 airports + low-rate trait pool + disable-quic module -> 2 provider prefixes, low-rate pool, no DIRECT in speed-test groups, QUIC rule present, no TUN', async ({
         page,
       }) => {
         test.setTimeout(90_000);
@@ -1038,19 +1048,16 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await expect(page.getByTestId('wizard-sub-preview-ok-1')).toBeVisible();
           await page.getByTestId('wizard-next-btn').click();
 
-          // Step 3: Pro tier
+          // Step 3: Policy groups (tier cards are gone) -> walk the defaults
           await expect(page.getByTestId('wizard-step-3')).toBeVisible();
-          await page.getByTestId('wizard-tier-pro').click();
           await page.getByTestId('wizard-next-btn').click();
 
-          // Step 4 & 5
+          // Step 4: My rules (defaults)
           await expect(page.getByTestId('wizard-step-4')).toBeVisible();
           await page.getByTestId('wizard-next-btn').click();
-          await expect(page.getByTestId('wizard-step-5')).toBeVisible();
-          await page.getByTestId('wizard-next-btn').click();
 
-          // Step 6: Ensure low-rate trait pool is enabled
-          await expect(page.getByTestId('wizard-step-6')).toBeVisible();
+          // Step 5: Ensure low-rate trait pool is enabled
+          await expect(page.getByTestId('wizard-step-5')).toBeVisible();
           await expect(page.getByTestId('wizard-pool-traits-section')).toBeVisible();
           const lowRateCheckbox = page.getByTestId('wizard-pool-trait-toggle-pool-trait-low-rate');
           if (!(await lowRateCheckbox.isChecked())) {
@@ -1059,8 +1066,8 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await expect(lowRateCheckbox).toBeChecked();
           await page.getByTestId('wizard-next-btn').click();
 
-          // Step 7: Ensure disable-quic is enabled and tun-mode stays disabled
-          await expect(page.getByTestId('wizard-step-7')).toBeVisible();
+          // Step 6: Ensure disable-quic is enabled and tun-mode stays disabled
+          await expect(page.getByTestId('wizard-step-6')).toBeVisible();
           const disableQuicSwitch = page.getByTestId('wizard-module-switch-disable-quic');
           if ((await disableQuicSwitch.getAttribute('aria-checked')) !== 'true') {
             await disableQuicSwitch.click();
@@ -1069,8 +1076,8 @@ test.describe('R5 beta.3 Beginner Acceptance Suite (A1–A9, Desktop 1280 & Mobi
           await expect(page.getByTestId('wizard-module-switch-tun-mode')).toHaveAttribute('aria-checked', 'false');
           await page.getByTestId('wizard-next-btn').click();
 
-          // Step 8: Generate
-          await expect(page.getByTestId('wizard-step-8')).toBeVisible();
+          // Step 7: Generate
+          await expect(page.getByTestId('wizard-step-7')).toBeVisible();
           await page.getByTestId('wizard-name-input').fill(`A8 专业双机场 ${viewport.name}`);
           await page.getByTestId('wizard-generate-btn').click();
 

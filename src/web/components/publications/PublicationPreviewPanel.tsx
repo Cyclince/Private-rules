@@ -16,6 +16,7 @@ import { api, formatApiError, readApiJson } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { RuleConversionsTable } from '../templates/RuleConversionsTable';
 
 type PublicationPreviewPanelProps = {
   publication: PublicationWithLinks;
@@ -41,12 +42,15 @@ export function PublicationPreviewPanel({ publication }: PublicationPreviewPanel
   }, [publication.id, publication.effectiveOutput]);
 
   const supported = isTemplateClientSupported(client);
+  const isPinned = Boolean(
+    publication.pinnedSnapshotId || (publication.pinnedVersion !== undefined && publication.pinnedVersion !== null),
+  );
   const isSafeDefaultClient = client === 'loon' || client === 'quantumult-x';
   const experimentalFullConfig = Boolean(publication.experimentalFullConfig);
 
   const previewQuery = useQuery({
     queryKey: ['template-preview', publication.templateId, client, output, experimentalFullConfig] as const,
-    enabled: supported && Boolean(publication.templateId),
+    enabled: supported && Boolean(publication.templateId) && !isPinned,
     queryFn: async () =>
       readApiJson<{ preview: CompiledConfigResult }>(
         await api.api.templates[':id'].preview.$post({
@@ -175,7 +179,16 @@ export function PublicationPreviewPanel({ publication }: PublicationPreviewPanel
         </div>
       ) : null}
 
-      {!supported ? (
+      {isPinned ? (
+        <div
+          role="status"
+          data-testid="publication-preview-pinned-notice"
+          className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-warning/50 bg-warning/10 p-4 text-xs text-text"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <span>{t('publications.previewPinnedHistoryNotice')}</span>
+        </div>
+      ) : !supported ? (
         <div
           data-testid="preview-unsupported-notice"
           className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface-muted/60 p-4 text-xs text-text-muted"
@@ -285,6 +298,16 @@ export function PublicationPreviewPanel({ publication }: PublicationPreviewPanel
                   </li>
                 ))}
               </ul>
+            ) : null}
+
+            {preview.report.ruleConversions && preview.report.ruleConversions.length > 0 ? (
+              <div className="border-t border-border/60 pt-2">
+                <div className="mb-1.5 text-[11px] font-semibold text-text">{t('ruleConversions.cardTitle')}</div>
+                <RuleConversionsTable
+                  entries={preview.report.ruleConversions}
+                  testIdPrefix="publication-preview-conversions"
+                />
+              </div>
             ) : null}
           </div>
         </div>

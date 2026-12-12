@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, redirect } from '@tanstack/react-router';
 import { lazy, Suspense } from 'react';
 import { loadPageTranslations } from '../i18n';
 import { requireAuthBeforeLoad } from '../lib/auth-guard';
@@ -18,7 +18,15 @@ export const Route = createFileRoute('/templates/pro')({
     const templateId = typeof search.templateId === 'string' && search.templateId ? search.templateId : undefined;
     return templateId ? { templateId } : {};
   },
-  beforeLoad: async ({ context, location }) => {
+  beforeLoad: async ({ context, location, search }) => {
+    if (search.templateId) {
+      throw redirect({
+        to: '/templates/$id',
+        params: { id: search.templateId },
+        search: { mode: 'code' },
+        replace: true,
+      });
+    }
     await Promise.all([requireAuthBeforeLoad(context.queryClient, location.href), loadPageTranslations()]);
   },
   component: TemplatesProPage,

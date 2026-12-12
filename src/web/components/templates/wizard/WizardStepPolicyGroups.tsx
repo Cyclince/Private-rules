@@ -49,7 +49,7 @@ export function WizardStepPolicyGroups({
   const scenarioMap = new Map(scenarios.map((item) => [item.id, item]));
 
   return (
-    <Card data-testid="wizard-step-4">
+    <Card data-testid="wizard-step-3">
       <CardHeader>
         <CardTitle className="text-lg">{t('wizard.step4Title')}</CardTitle>
         <CardDescription>{t('wizard.step4Desc')}</CardDescription>

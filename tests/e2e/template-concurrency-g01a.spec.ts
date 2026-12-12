@@ -35,14 +35,10 @@ test.describe('G-01a Template CAS Concurrency E2E', () => {
     const initialUpdatedAt = createdJson.template.updatedAt;
 
     try {
-      // 1. Advanced Editor: open template detail -> enable advanced mode via template-advanced-toggle -> concurrent update advances server updatedAt -> save sends stale expectedUpdatedAt -> 409 preserves draft/inputs
+      // 1. Visual Editor: open template detail -> switch to visual mode via template-mode-visual -> concurrent update advances server updatedAt -> save sends stale expectedUpdatedAt -> 409 preserves draft/inputs
       await page.goto(`/admin/templates/${templateId}`);
       await expect(page.getByTestId('template-detail-page')).toBeVisible();
-      const advToggle = page.getByTestId('template-advanced-toggle');
-      await expect(advToggle).toBeVisible();
-      if ((await advToggle.getAttribute('aria-checked')) !== 'true') {
-        await advToggle.click();
-      }
+      await page.getByTestId('template-mode-visual').click();
       await expect(page.getByTestId('template-editor-page')).toBeVisible();
 
       await page.getByTestId('editor-meta-toggle').click();
@@ -83,9 +79,39 @@ test.describe('G-01a Template CAS Concurrency E2E', () => {
 
       await page.unroute(`**/api/templates/${templateId}`);
 
-      // 2. Reload fresh state -> TemplateUpstreamBar Emoji PATCH sends fresh expectedUpdatedAt -> TemplateModificationsDrawer DELETE sends fresh expectedUpdatedAt
+      // 2. Reload fresh state (with upstreamMeta surfaced on GET so TemplateUpstreamBar renders) -> Emoji PATCH sends fresh expectedUpdatedAt -> TemplateModificationsDrawer DELETE sends fresh expectedUpdatedAt
+      await page.route(`**/api/templates/${templateId}`, async (route) => {
+        if (route.request().method() === 'GET') {
+          const response = await route.fetch();
+          const json = (await response.json()) as {
+            template: Record<string, unknown>;
+            resolvedBody: Record<string, unknown>;
+          };
+          await route.fulfill({
+            status: response.status(),
+            contentType: 'application/json',
+            body: JSON.stringify({
+              ...json,
+              template: {
+                ...json.template,
+                upstreamMeta: {
+                  sourceName: 'G01a CAS Upstream',
+                  format: 'acl4ssr-ini',
+                  sourceUrl: 'https://community.example.test/g01a.ini',
+                  lastSyncStatus: 'up-to-date',
+                  hasUpdate: false,
+                },
+              },
+            }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+
       await page.goto(`/admin/templates/${templateId}`);
       await expect(page.getByTestId('template-detail-page')).toBeVisible();
+      await expect(page.getByTestId('template-upstream-bar')).toBeVisible();
 
       const freshRes = await page.request.get(`/api/templates/${templateId}`);
       expect(freshRes.status()).toBe(200);

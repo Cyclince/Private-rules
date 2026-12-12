@@ -1,12 +1,23 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { encode } from 'uqr';
 import { describe, expect, it } from 'vitest';
 import type { PublicationWithLinks } from '../../src/server/routes/publications';
-import { PublicationCard } from '../../src/web/components/publish/PublicationCard';
+import { PublicationDetailPage } from '../../src/web/components/publish/PublicationDetailPage';
 import { QrCodeButton } from '../../src/web/components/ui/QrCodeButton';
 import { generateQrCodeSvg } from '../../src/web/components/ui/QrCodeDialog';
 import { I18nProvider, loadPageTranslations } from '../../src/web/i18n';
+import { queryKeys } from '../../src/web/lib/query';
+import { coreQueryKeys } from '../../src/web/lib/query-core';
+import { ToastStateProvider } from '../../src/web/lib/toast';
 
 describe('Q1 local QR code SVG generation and lazy QrCodeButton', () => {
   it('generates a non-empty local SVG matching uqr encode() matrix for the target URL', () => {
@@ -82,10 +93,66 @@ describe('Q1 local QR code SVG generation and lazy QrCodeButton', () => {
     }
   });
 
-  it('puts a lazily loading QR button beside every copy link on a publish center card', async () => {
+  async function renderPublicationDetail(publication: PublicationWithLinks, searchApp?: string): Promise<string> {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    queryClient.setQueryData(coreQueryKeys.auth.me(), {
+      authenticated: true,
+      authType: 'session',
+      passwordConfigured: true,
+      ruleTokenConfigured: true,
+      sessionSecretConfigured: true,
+      apiKeyConfigured: false,
+      d1Ready: true,
+      appVersion: '1.1.0-beta.4',
+    });
+    queryClient.setQueryData(queryKeys.publications.detail(publication.id), {
+      publication,
+      ruleTokenConfigured: true,
+    });
+    queryClient.setQueryData(['stats', 'pulls'], {
+      days: [],
+      daily: [],
+      total: 0,
+      totalNotModified: 0,
+      top: [],
+      lastPull: [],
+    });
+
+    const rootRoute = createRootRoute();
+    const detailRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/subscriptions/publications/$id',
+      validateSearch: (search: Record<string, unknown>): { app?: string } =>
+        typeof search.app === 'string' && search.app ? { app: search.app } : {},
+      component: PublicationDetailPage,
+    });
+    const routeTree = rootRoute.addChildren([detailRoute]);
+    const path = searchApp
+      ? `/subscriptions/publications/${publication.id}?app=${encodeURIComponent(searchApp)}`
+      : `/subscriptions/publications/${publication.id}`;
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: [path] }),
+    });
+    await router.load();
+
+    return renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          I18nProvider,
+          { initialLocale: 'zh-CN' },
+          createElement(ToastStateProvider, null, createElement(RouterProvider, { router })),
+        ),
+      ),
+    );
+  }
+
+  it('puts a lazily loading QR button beside the copy button on the publication detail page', async () => {
     await loadPageTranslations();
-    // The publish center is the only place that shows links now (beta.4 W4), so the QR/copy pair is
-    // asserted on its card instead of the template output tab.
     const publication = {
       id: 'pub-1',
       slug: 'qr-output',
@@ -119,19 +186,9 @@ describe('Q1 local QR code SVG generation and lazy QrCodeButton', () => {
       ],
     } as unknown as PublicationWithLinks;
 
-    const html = renderToStaticMarkup(
-      createElement(
-        I18nProvider,
-        { initialLocale: 'zh-CN' },
-        createElement(PublicationCard, {
-          publication,
-          copiedKey: null,
-          onCopy: () => undefined,
-        }),
-      ),
-    );
+    const mihomoHtml = await renderPublicationDetail(publication, 'clash-verge-rev');
 
-    const qrButton = (testId: string) => {
+    const buttonTag = (html: string, testId: string) => {
       const index = html.indexOf(`data-testid="${testId}"`);
       expect(index, testId).toBeGreaterThan(-1);
       return html.slice(html.lastIndexOf('<button', index), html.indexOf('>', index) + 1);
@@ -139,15 +196,18 @@ describe('Q1 local QR code SVG generation and lazy QrCodeButton', () => {
 
     const isDisabled = (tag: string) => /\sdisabled(?:=""|\s|>)/.test(tag);
 
-    // The token link gets an enabled QR button next to its copy button.
-    expect(qrButton('publication-qr-pub-1-mihomo')).toContain('aria-label="二维码"');
-    expect(isDisabled(qrButton('publication-qr-pub-1-mihomo'))).toBe(false);
-    expect(isDisabled(qrButton('publication-copy-pub-1-mihomo'))).toBe(false);
-    // A client without a URL keeps the button visible but disabled instead of hiding it.
-    expect(isDisabled(qrButton('publication-qr-pub-1-shadowrocket'))).toBe(true);
-    expect(isDisabled(qrButton('publication-copy-pub-1-shadowrocket'))).toBe(true);
+    // The active client with a usable token link gets an enabled QR button next to its copy button.
+    expect(buttonTag(mihomoHtml, 'publication-qr-app')).toContain('aria-label="二维码"');
+    expect(isDisabled(buttonTag(mihomoHtml, 'publication-qr-app'))).toBe(false);
+    expect(isDisabled(buttonTag(mihomoHtml, 'publication-copy-app'))).toBe(false);
     // No dialog markup on the first render: the dialog only arrives on the first click.
-    expect(html).not.toContain('data-testid="qr-code-dialog"');
-    expect(html).not.toContain('用手机扫码导入');
+    expect(mihomoHtml).not.toContain('data-testid="qr-code-dialog"');
+    expect(mihomoHtml).not.toContain('用手机扫码导入');
+
+    // A client without a usable URL does not render copy or QR actions on the detail page.
+    const unavailableHtml = await renderPublicationDetail(publication, 'shadowrocket');
+    expect(unavailableHtml).toContain('data-testid="publication-app-unavailable"');
+    expect(unavailableHtml).not.toContain('data-testid="publication-qr-app"');
+    expect(unavailableHtml).not.toContain('data-testid="publication-copy-app"');
   });
 });

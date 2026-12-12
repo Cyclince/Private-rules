@@ -549,11 +549,11 @@ export function buildAlignOrderMoveOps(
 }
 
 /**
- * Builds the overlay operations (`addCard` with `embeddedCard`, plus alignment `moveCard`
- * and `setManualCardOrder` when switching from auto-order) without mutating `baseBody` or global cards.
+ * Builds the ordered overlay operations (`addCard` with `embeddedCard`, plus alignment
+ * `moveCard` and `setManualCardOrder` when switching from auto-order) without mutating
+ * `baseBody` or global cards.
  */
-export function buildInsertUserRulesetOverlay(input: {
-  latestOverlay: TemplateOverlay;
+export function buildInsertUserRulesetOps(input: {
   latestBody: TemplateBody;
   latestResolvedCards: readonly ResolvedTemplateCard[];
   cardId: string;
@@ -563,7 +563,7 @@ export function buildInsertUserRulesetOverlay(input: {
   position: InsertRulesetPosition;
   anchorCardId?: string;
 }): {
-  overlay: TemplateOverlay;
+  ops: TemplateOverlayOp[];
   targetCard: ResolvedTemplateCard;
   enabledManualOrder: boolean;
 } {
@@ -602,7 +602,7 @@ export function buildInsertUserRulesetOverlay(input: {
     targetCard,
   });
 
-  let nextOverlay = [...input.latestOverlay];
+  const ops: TemplateOverlayOp[] = [];
   const enabledManualOrder = needsManualCardOrderForInsert(input.latestBody, input.latestResolvedCards);
   if (enabledManualOrder) {
     // Materialize the template's effective compiled order via anchor-based moveCard ops
@@ -611,12 +611,10 @@ export function buildInsertUserRulesetOverlay(input: {
       input.latestBody.cards.map((c) => c.cardId),
       orderedCards.map((c) => c.cardId),
     );
-    for (const alignOp of alignOps) {
-      nextOverlay = appendOverlayOp(nextOverlay, alignOp);
-    }
+    ops.push(...alignOps);
   }
 
-  nextOverlay = appendOverlayOp(nextOverlay, {
+  ops.push({
     op: 'addCard',
     cardId: input.cardId,
     enabled: true,
@@ -626,12 +624,40 @@ export function buildInsertUserRulesetOverlay(input: {
   });
 
   if (enabledManualOrder) {
-    nextOverlay = appendOverlayOp(nextOverlay, {
+    ops.push({
       op: 'setManualCardOrder',
       manualCardOrder: true,
     });
   }
 
+  return {
+    ops,
+    targetCard,
+    enabledManualOrder,
+  };
+}
+
+/**
+ * Builds the overlay operations (`addCard` with `embeddedCard`, plus alignment `moveCard`
+ * and `setManualCardOrder` when switching from auto-order) without mutating `baseBody` or global cards.
+ */
+export function buildInsertUserRulesetOverlay(input: {
+  latestOverlay: TemplateOverlay;
+  latestBody: TemplateBody;
+  latestResolvedCards: readonly ResolvedTemplateCard[];
+  cardId: string;
+  rulesetId: string;
+  rulesetName: string;
+  targetCardId: string;
+  position: InsertRulesetPosition;
+  anchorCardId?: string;
+}): {
+  overlay: TemplateOverlay;
+  targetCard: ResolvedTemplateCard;
+  enabledManualOrder: boolean;
+} {
+  const { ops, targetCard, enabledManualOrder } = buildInsertUserRulesetOps(input);
+  const nextOverlay = ops.reduce((acc, op) => appendOverlayOp(acc, op), [...input.latestOverlay]);
   return {
     overlay: nextOverlay,
     targetCard,

@@ -1,16 +1,14 @@
-import { createFileRoute, redirect } from '@tanstack/react-router';
+import { createFileRoute, lazyRouteComponent } from '@tanstack/react-router';
 import { loadPageTranslations } from '../i18n';
 import { requireAuthBeforeLoad } from '../lib/auth-guard';
 
-/** Legacy `/welcome` entry: preserved for old bookmarks, redirects to `/` after auth. */
+/**
+ * Welcome & client directory entry (`/welcome`): keeps the route module free of catalog/picker
+ * imports so `src/shared/apps.ts` stays in the lazy route chunk rather than the entry bundle.
+ */
 export const Route = createFileRoute('/welcome')({
   beforeLoad: async ({ context, location }) => {
     await Promise.all([requireAuthBeforeLoad(context.queryClient, location.href), loadPageTranslations()]);
-    throw redirect({ to: '/' });
   },
-  component: WelcomeRedirectFallback,
+  component: lazyRouteComponent(() => import('../components/apps/WelcomePage'), 'WelcomePage'),
 });
-
-function WelcomeRedirectFallback() {
-  return null;
-}

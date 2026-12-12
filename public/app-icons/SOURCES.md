@@ -31,12 +31,19 @@ and adding a dependency is out of scope), 64px and 128px, ≤ 6KB and ≤ 12KB p
 | Surfboard (`surfboard`) | https://raw.githubusercontent.com/lige47/QuanX-icon-rule/main/icon/02ProxySoftLogo/Surfboard.png | lige | 2026-11-28 |
 | Surge (`surge`) | https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/1c/f1/78/1cf1787e-2c50-5a38-390c-6de0bd5d0ef8/AppIconClassic-0-0-1x_U007emarketing-0-7-0-sRGB-85-220.png/512x512bb.jpg | App Store | 2026-11-28 |
 
+## Project-original identification icons
+
+The following icons are original identification illustrations created for this project (source SVGs in `assets/app-icons/original/`), not official logos, trademarks, or endorsed artwork of the respective upstream projects.
+
+| App | Source SVG | Source type | Created |
+| --- | --- | --- | --- |
+| HomeProxy (`homeproxy`) | `assets/app-icons/original/homeproxy.svg` | project-original (non-official) | 2026-12-11 |
+| Nikki (`nikki`) | `assets/app-icons/original/nikki.svg` | project-original (non-official) | 2026-12-11 |
+| ShellCrash (`shellcrash`) | `assets/app-icons/original/shellcrash.svg` | project-original (non-official) | 2026-12-11 |
+
 ## Apps that keep the letter badge
 
 No official artwork could be fetched for these apps, and no Qure/lige match was found.
 They keep the letter badge rather than borrowing artwork from a third-party site.
 
-- HomeProxy (`homeproxy`): the official repository ships no logo image (LuCI package only), not in Qure or lige
-- Nikki (`nikki`): the official repository ships no logo image, not in Qure or lige
-- ShellCrash (`shellcrash`): the official repository ships no logo image, not in Qure or lige
 - Sparkle (`sparkle`): no verified official repository, no App Store listing, not in Qure or lige

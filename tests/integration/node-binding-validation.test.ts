@@ -3,8 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { setNodeProbeFetchForTest } from '../../src/application/publications';
+import { bindingAad, setNodeProbeFetchForTest } from '../../src/application/publications';
 import { createRepositories } from '../../src/data/repositories';
+import { encryptNodeSecret } from '../../src/infrastructure/crypto/node-secrets';
+import { createApiKey } from '../../src/lib/auth';
+import { resolveSessionSecret } from '../../src/lib/runtime-secrets';
 import type { DnsResolver } from '../../src/infrastructure/http/fetch';
 import { SqliteDatabaseAdapter } from '../../src/infrastructure/database/sqlite/adapter';
 import { migrateSqliteDatabase } from '../../src/infrastructure/database/sqlite/migrations';
@@ -466,5 +469,138 @@ describe('C4/D-01 + D-02 node slot subscription hardening', () => {
     });
     expect(tgVerifyBind.status).toBe(403);
     expect(await listBindings(publicationId)).toHaveLength(0);
+  });
+
+  it('reveals a bound airport URL to the admin cookie session only, and never in list/detail responses', async () => {
+    const { slotId, publicationId } = await seedPublication('c4-reveal-pub');
+    const plaintextUrl = 'https://airport.reveal.example/api/v1/client/subscribe?token=REVEAL_SUB_SECRET_9F3';
+
+    const bind = await adminRequest(`/api/publications/${publicationId}/slots/${slotId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ subscriptionUrl: plaintextUrl, userAgent: 'clash-verge/2.0' }),
+    });
+    expect(bind.status).toBe(200);
+    const bindText = await bind.text();
+    expect(bindText).not.toContain('REVEAL_SUB_SECRET_9F3');
+    expect(bindText).toContain('https://airport.reveal.example/***');
+
+    // 1) The admin cookie session reads the plaintext, with an explicit no-store response.
+    const reveal = await adminRequest(`/api/publications/${publicationId}/slots/${slotId}/reveal`, {
+      method: 'POST',
+    });
+    expect(reveal.status).toBe(200);
+    expect(reveal.headers.get('cache-control')).toBe('no-store');
+    expect(await reveal.json()).toEqual({
+      publicationId,
+      slotId,
+      subscriptionUrl: plaintextUrl,
+      userAgent: 'clash-verge/2.0',
+    });
+
+    // 2) Detail and list responses keep masking: plaintext never enters cached views.
+    const detail = await adminRequest(`/api/publications/${publicationId}`);
+    expect(detail.status).toBe(200);
+    const detailText = await detail.text();
+    expect(detailText).not.toContain('REVEAL_SUB_SECRET_9F3');
+    expect(detailText).toContain('https://airport.reveal.example/***');
+
+    const list = await adminRequest('/api/publications');
+    expect(list.status).toBe(200);
+    expect(await list.text()).not.toContain('REVEAL_SUB_SECRET_9F3');
+
+    // 3) Anonymous callers never reach the plaintext.
+    const anonymous = await app.request(
+      `/api/publications/${publicationId}/slots/${slotId}/reveal`,
+      { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://rules.example.com' } },
+      env,
+    );
+    expect(anonymous.status).toBe(401);
+    expect(await anonymous.text()).not.toContain('REVEAL_SUB_SECRET_9F3');
+
+    // 4) An API Key is authenticated but still refused (403 FORBIDDEN).
+    const { apiKey } = await createApiKey(env, 'reveal-bot');
+    const apiKeyReveal = await app.request(
+      `/api/publications/${publicationId}/slots/${slotId}/reveal`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+      },
+      env,
+    );
+    expect(apiKeyReveal.status).toBe(403);
+    const apiKeyText = await apiKeyReveal.text();
+    expect((JSON.parse(apiKeyText) as { code: string }).code).toBe('FORBIDDEN');
+    expect(apiKeyText).not.toContain('REVEAL_SUB_SECRET_9F3');
+
+    // 5) A read-only Telegram Mini App session is authenticated too, and also refused.
+    const exchange = await app.request(
+      '/api/telegram/session',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://rules.example.com' },
+        body: JSON.stringify({
+          initData: buildTelegramInitData(botToken, 2026, Math.floor(Date.now() / 1000) - 5),
+        }),
+      },
+      env,
+    );
+    expect(exchange.status).toBe(201);
+    const tgCookie = exchange.headers.get('set-cookie')!.split(';')[0];
+    const tgReveal = await app.request(
+      `/api/publications/${publicationId}/slots/${slotId}/reveal`,
+      {
+        method: 'POST',
+        headers: {
+          cookie: tgCookie,
+          'content-type': 'application/json',
+          origin: 'https://rules.example.com',
+        },
+      },
+      env,
+    );
+    expect(tgReveal.status).toBe(403);
+    const tgText = await tgReveal.text();
+    expect((JSON.parse(tgText) as { code: string }).code).toBe('FORBIDDEN');
+    expect(tgText).not.toContain('REVEAL_SUB_SECRET_9F3');
+
+    // 6) An unbound slot reports 404 without echoing anything.
+    const empty = await seedPublication('c4-reveal-empty');
+    const noBinding = await adminRequest(`/api/publications/${empty.publicationId}/slots/${empty.slotId}/reveal`, {
+      method: 'POST',
+    });
+    expect(noBinding.status).toBe(404);
+    expect((JSON.parse(await noBinding.text()) as { code: string }).code).toBe('NOT_FOUND');
+
+    // 7) A row written under a different AAD fails closed: sanitized rebind error, no
+    //    ciphertext, no AAD, no plaintext.
+    const secret = await resolveSessionSecret(env);
+    const foreignPlaintext = 'https://airport.reveal.example/sub?token=FOREIGN_AAD_SECRET';
+    const foreignCiphertext = await encryptNodeSecret(
+      foreignPlaintext,
+      secret,
+      bindingAad(empty.publicationId, 'slot-somewhere-else'),
+    );
+    await createRepositories(env.DB).nodeBindings.upsert(
+      {
+        publicationId: empty.publicationId,
+        slotId: empty.slotId,
+        subscriptionUrlEnc: foreignCiphertext,
+        userAgent: null,
+      },
+      new Date().toISOString(),
+    );
+    const undecryptable = await adminRequest(`/api/publications/${empty.publicationId}/slots/${empty.slotId}/reveal`, {
+      method: 'POST',
+    });
+    expect(undecryptable.status).toBe(400);
+    const undecryptableText = await undecryptable.text();
+    expect(JSON.parse(undecryptableText) as unknown).toMatchObject({
+      ok: false,
+      code: 'VALIDATION_FAILED',
+      details: { needsRebind: true },
+    });
+    expect(undecryptableText).not.toContain('FOREIGN_AAD_SECRET');
+    expect(undecryptableText).not.toContain(foreignCiphertext);
+    expect(undecryptableText).not.toContain(bindingAad(empty.publicationId, empty.slotId));
   });
 });
